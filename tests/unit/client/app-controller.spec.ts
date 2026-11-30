@@ -1,0 +1,868 @@
+import { describe, expect, it } from "vitest";
+import { createWebCryptoCipher } from "../../../src/client/adapters/web-crypto-cipher";
+import {
+  createAppController,
+  type AppController,
+} from "../../../src/client/application/app-controller";
+import type {
+  ActivityPageDto,
+  ClientApiPort,
+  DiscreetPreferencesPort,
+  HouseholdStateDto,
+  KeyStorePort,
+  LiveSyncCallbacks,
+  LiveSyncPort,
+  OfflineCachePort,
+  OfflineWorkspaceSnapshot,
+  OnlineStatusPort,
+  PlatformInfoPort,
+  PrivacyLockPort,
+  QrCodeGeneratorPort,
+  ThemePreferencesPort,
+} from "../../../src/client/application/ports";
+import { createPrivacyLockService } from "../../../src/client/application/privacy-lock-service";
+import type { ActivityEntry } from "../../../src/shared/domain/activity/activity-entry";
+import {
+  DEFAULT_PRIVACY_LOCK_CONFIG,
+  DEFAULT_THEME_PREFERENCE,
+  type PrivacyLockConfig,
+  type ThemePreference,
+} from "../../../src/shared/domain/device/device-preferences";
+import {
+  DEFAULT_HOUSEHOLD_PROFILE,
+  type HouseholdSnapshot,
+} from "../../../src/shared/domain/household/household";
+import type {
+  AuthenticatedPartner,
+  PartnerSlot,
+} from "../../../src/shared/domain/household/partner-slot";
+import {
+  DEFAULT_DISCREET_CONFIG,
+  type DiscreetModeConfig,
+  type NotificationEventType,
+  type PushSubscriptionRecord,
+} from "../../../src/shared/domain/notifications/notification-event";
+import type { QuestSnapshot } from "../../../src/shared/domain/quests/quest";
+import type { RedemptionSnapshot } from "../../../src/shared/domain/rewards/redemption";
+import type { RewardSnapshot } from "../../../src/shared/domain/rewards/reward";
+
+interface FakeBackend {
+  partner: AuthenticatedPartner;
+  household: HouseholdSnapshot | null;
+  activity: ActivityEntry[];
+  quests: QuestSnapshot[];
+  rewards: RewardSnapshot[];
+  redemptions: RedemptionSnapshot[];
+  pushSubscriptions: PushSubscriptionRecord[];
+  notifiedEvents: NotificationEventType[];
+  listActivityCalls: number;
+  getHouseholdStateDelay: (() => Promise<void>) | null;
+}
+
+function createTestHarness() {
+  const cipher = createWebCryptoCipher();
+  const keys = new Map<string, Uint8Array>();
+  const offlineSnapshots = new Map<string, OfflineWorkspaceSnapshot>();
+  let lastPartner: AuthenticatedPartner | null = null;
+  let online = true;
+  let onlineListener: ((nextOnline: boolean) => void) | null = null;
+  let liveCallbacks: LiveSyncCallbacks | null = null;
+  let currentTheme: ThemePreference = DEFAULT_THEME_PREFERENCE;
+  let lockConfig: PrivacyLockConfig = DEFAULT_PRIVACY_LOCK_CONFIG;
+  let discreetConfig: DiscreetModeConfig = DEFAULT_DISCREET_CONFIG;
+  let idCounter = 0;
+  let seqCounter = 0;
+  let nowMs = 1_700_000_000_000;
+
+  const backend: FakeBackend = {
+    partner: { slot: "partner_a", devMode: true },
+    household: null,
+    activity: [],
+    quests: [],
+    rewards: [],
+    redemptions: [],
+    pushSubscriptions: [],
+    notifiedEvents: [],
+    listActivityCalls: 0,
+    getHouseholdStateDelay: null,
+  };
+
+  function nextId(): string {
+    idCounter += 1;
+    return `id-${idCounter}`;
+  }
+
+  function bumpHousehold(
+    mutate: (current: HouseholdSnapshot) => Partial<HouseholdSnapshot>,
+  ): HouseholdSnapshot {
+    if (backend.household === null) {
+      throw new Error("Household not initialized");
+    }
+    nowMs += 1000;
+    backend.household = {
+      ...backend.household,
+      ...mutate(backend.household),
+      version: backend.household.version + 1,
+      updatedAt: nowMs,
+    };
+    return backend.household;
+  }
+
+  const api: ClientApiPort = {
+    getDevPartnerOverride(): PartnerSlot {
+      return backend.partner.slot;
+    },
+    setDevPartnerOverride(slot: PartnerSlot): void {
+      backend.partner = { slot, devMode: true };
+    },
+    getCurrentPartner(): Promise<AuthenticatedPartner> {
+      return Promise.resolve(backend.partner);
+    },
+    async getHouseholdState(): Promise<HouseholdStateDto> {
+      if (backend.getHouseholdStateDelay !== null) {
+        const delay = backend.getHouseholdStateDelay;
+        backend.getHouseholdStateDelay = null;
+        await delay();
+      }
+      if (backend.household === null) {
+        return { initialized: false };
+      }
+      return { initialized: true, household: backend.household };
+    },
+    initializeHousehold(req): Promise<HouseholdStateDto> {
+      nowMs += 1000;
+      backend.household = {
+        assignerSlot: req.assignerSlot,
+        balance: 0,
+        keyFingerprint: req.keyFingerprint,
+        encryptedProfile: req.encryptedProfile,
+        timezone: req.timezone,
+        version: 1,
+        updatedAt: nowMs,
+      };
+      return Promise.resolve({ initialized: true, household: backend.household });
+    },
+    updateHouseholdProfile(req): Promise<HouseholdStateDto> {
+      const next = bumpHousehold((current) => ({
+        encryptedProfile: req.encryptedProfile,
+        timezone: req.timezone ?? current.timezone,
+      }));
+      return Promise.resolve({ initialized: true, household: next });
+    },
+    swapRoles(req) {
+      if (backend.household === null) {
+        throw new Error("Household not initialized");
+      }
+      const nextAssigner: PartnerSlot =
+        backend.household.assignerSlot === "partner_a" ? "partner_b" : "partner_a";
+      const entries: ActivityEntry[] = [];
+      let balance = backend.household.balance;
+      if (req.balanceMode === "reset" && balance !== 0) {
+        seqCounter += 1;
+        const delta = -balance;
+        balance = 0;
+        const resetEntry: ActivityEntry = {
+          seq: seqCounter,
+          id: req.resetEntryId,
+          entryType: "balance_reset",
+          delta,
+          balanceAfter: 0,
+          actorSlot: backend.partner.slot,
+          refId: null,
+          encryptedMeta: null,
+          createdAt: nowMs + 1000,
+        };
+        backend.activity.unshift(resetEntry);
+        entries.push(resetEntry);
+      }
+      seqCounter += 1;
+      const swapEntry: ActivityEntry = {
+        seq: seqCounter,
+        id: req.swapEntryId,
+        entryType: "role_swapped",
+        delta: 0,
+        balanceAfter: balance,
+        actorSlot: backend.partner.slot,
+        refId: null,
+        encryptedMeta: null,
+        createdAt: nowMs + 1000,
+      };
+      backend.activity.unshift(swapEntry);
+      entries.push(swapEntry);
+      const next = bumpHousehold(() => ({
+        assignerSlot: nextAssigner,
+        balance,
+      }));
+      return Promise.resolve({ household: next, entries });
+    },
+    adjustPoints(req) {
+      if (backend.household === null) {
+        throw new Error("Household not initialized");
+      }
+      const delta = req.kind === "bonus" ? req.amount : -req.amount;
+      const nextBalance = backend.household.balance + delta;
+      seqCounter += 1;
+      const entry: ActivityEntry = {
+        seq: seqCounter,
+        id: req.entryId,
+        entryType: req.kind === "bonus" ? "bonus_awarded" : "points_deducted",
+        delta,
+        balanceAfter: nextBalance,
+        actorSlot: backend.partner.slot,
+        refId: null,
+        encryptedMeta: req.encryptedMeta,
+        createdAt: nowMs + 1000,
+      };
+      backend.activity.unshift(entry);
+      const next = bumpHousehold(() => ({ balance: nextBalance }));
+      return Promise.resolve({ household: next, entry });
+    },
+    listActivity(limit = 30, beforeSeq?: number): Promise<ActivityPageDto> {
+      backend.listActivityCalls += 1;
+      const filtered =
+        beforeSeq === undefined
+          ? backend.activity
+          : backend.activity.filter((entry) => entry.seq < beforeSeq);
+      return Promise.resolve({
+        entries: filtered.slice(0, limit),
+        hasMore: filtered.length > limit,
+      });
+    },
+    listQuests(includeArchived = false) {
+      const quests = includeArchived
+        ? backend.quests
+        : backend.quests.filter((q) => q.status !== "archived");
+      return Promise.resolve({ quests: [...quests] });
+    },
+    createQuest(req) {
+      const next = bumpHousehold(() => ({}));
+      const quest: QuestSnapshot = {
+        id: req.id,
+        encryptedPayload: req.encryptedPayload,
+        points: req.points,
+        requiresApproval: req.requiresApproval,
+        recurrence: req.recurrence,
+        status: "open",
+        currentCycleKey: "2026-11-30",
+        streakCount: 0,
+        lastCompletedCycle: null,
+        pendingSubmissionId: null,
+        pendingNoteEnc: null,
+        lastRejectionNoteEnc: null,
+        sortOrder: backend.quests.length,
+        createdAt: nowMs,
+        updatedAt: nowMs,
+      };
+      backend.quests.push(quest);
+      return Promise.resolve({ quest, version: next.version });
+    },
+    updateQuest(questId, req) {
+      const next = bumpHousehold(() => ({}));
+      const idx = backend.quests.findIndex((q) => q.id === questId);
+      const existing = backend.quests[idx];
+      if (existing === undefined) {
+        throw new Error("Quest not found");
+      }
+      const updated: QuestSnapshot = {
+        ...existing,
+        encryptedPayload: req.encryptedPayload,
+        points: req.points,
+        requiresApproval: req.requiresApproval,
+        recurrence: req.recurrence,
+        updatedAt: nowMs,
+      };
+      backend.quests[idx] = updated;
+      return Promise.resolve({ quest: updated, version: next.version });
+    },
+    archiveQuest(questId) {
+      const next = bumpHousehold(() => ({}));
+      const idx = backend.quests.findIndex((q) => q.id === questId);
+      const existing = backend.quests[idx];
+      if (existing === undefined) {
+        throw new Error("Quest not found");
+      }
+      const archived: QuestSnapshot = { ...existing, status: "archived", updatedAt: nowMs };
+      backend.quests[idx] = archived;
+      return Promise.resolve({ quest: archived, version: next.version });
+    },
+    completeQuest(questId, req) {
+      const idx = backend.quests.findIndex((q) => q.id === questId);
+      const existing = backend.quests[idx];
+      if (existing === undefined || backend.household === null) {
+        throw new Error("Quest not found");
+      }
+      if (existing.requiresApproval) {
+        const pending: QuestSnapshot = {
+          ...existing,
+          status: "pending_approval",
+          pendingSubmissionId: req.submissionId,
+          pendingNoteEnc: req.encryptedNote,
+          updatedAt: nowMs + 1000,
+        };
+        backend.quests[idx] = pending;
+        const next = bumpHousehold(() => ({}));
+        return Promise.resolve({ household: next, quest: pending, entry: null });
+      }
+      const nextBalance = backend.household.balance + existing.points;
+      seqCounter += 1;
+      const entry: ActivityEntry = {
+        seq: seqCounter,
+        id: req.entryId,
+        entryType: "quest_completed",
+        delta: existing.points,
+        balanceAfter: nextBalance,
+        actorSlot: backend.partner.slot,
+        refId: questId,
+        encryptedMeta: req.encryptedActivityMeta,
+        createdAt: nowMs + 1000,
+      };
+      backend.activity.unshift(entry);
+      const done: QuestSnapshot = {
+        ...existing,
+        status: "completed",
+        streakCount: existing.streakCount + 1,
+        lastCompletedCycle: existing.currentCycleKey,
+        updatedAt: nowMs + 1000,
+      };
+      backend.quests[idx] = done;
+      const next = bumpHousehold(() => ({ balance: nextBalance }));
+      return Promise.resolve({ household: next, quest: done, entry });
+    },
+    approveQuest(questId, req) {
+      const idx = backend.quests.findIndex((q) => q.id === questId);
+      const existing = backend.quests[idx];
+      if (existing === undefined || backend.household === null) {
+        throw new Error("Quest not found");
+      }
+      const nextBalance = backend.household.balance + existing.points;
+      seqCounter += 1;
+      const entry: ActivityEntry = {
+        seq: seqCounter,
+        id: req.entryId,
+        entryType: "quest_approved",
+        delta: existing.points,
+        balanceAfter: nextBalance,
+        actorSlot: backend.partner.slot,
+        refId: questId,
+        encryptedMeta: req.encryptedActivityMeta,
+        createdAt: nowMs + 1000,
+      };
+      backend.activity.unshift(entry);
+      const done: QuestSnapshot = {
+        ...existing,
+        status: "completed",
+        streakCount: existing.streakCount + 1,
+        pendingSubmissionId: null,
+        pendingNoteEnc: null,
+        updatedAt: nowMs + 1000,
+      };
+      backend.quests[idx] = done;
+      const next = bumpHousehold(() => ({ balance: nextBalance }));
+      return Promise.resolve({ household: next, quest: done, entry });
+    },
+    rejectQuest(questId, req) {
+      const idx = backend.quests.findIndex((q) => q.id === questId);
+      const existing = backend.quests[idx];
+      if (existing === undefined) {
+        throw new Error("Quest not found");
+      }
+      const rejected: QuestSnapshot = {
+        ...existing,
+        status: "open",
+        pendingSubmissionId: null,
+        pendingNoteEnc: null,
+        lastRejectionNoteEnc: req.encryptedRejectionNote,
+        updatedAt: nowMs + 1000,
+      };
+      backend.quests[idx] = rejected;
+      const next = bumpHousehold(() => ({}));
+      return Promise.resolve({ household: next, quest: rejected, entry: null });
+    },
+    listShop(includeInactive = false) {
+      const rewards = includeInactive ? backend.rewards : backend.rewards.filter((r) => r.active);
+      return Promise.resolve({
+        rewards: [...rewards],
+        redemptions: [...backend.redemptions],
+      });
+    },
+    createReward(req) {
+      const next = bumpHousehold(() => ({}));
+      const reward: RewardSnapshot = {
+        id: req.id,
+        encryptedPayload: req.encryptedPayload,
+        cost: req.cost,
+        stockRemaining: req.stockRemaining,
+        cooldownHours: req.cooldownHours,
+        lastRedeemedAt: null,
+        active: true,
+        sortOrder: backend.rewards.length,
+        createdAt: nowMs,
+        updatedAt: nowMs,
+      };
+      backend.rewards.push(reward);
+      return Promise.resolve({ reward, version: next.version });
+    },
+    updateReward(rewardId, req) {
+      const next = bumpHousehold(() => ({}));
+      const idx = backend.rewards.findIndex((r) => r.id === rewardId);
+      const existing = backend.rewards[idx];
+      if (existing === undefined) {
+        throw new Error("Reward not found");
+      }
+      const updated: RewardSnapshot = {
+        ...existing,
+        encryptedPayload: req.encryptedPayload,
+        cost: req.cost,
+        stockRemaining: req.stockRemaining,
+        cooldownHours: req.cooldownHours,
+        active: req.active,
+        updatedAt: nowMs,
+      };
+      backend.rewards[idx] = updated;
+      return Promise.resolve({ reward: updated, version: next.version });
+    },
+    redeemReward(rewardId, req) {
+      const idx = backend.rewards.findIndex((r) => r.id === rewardId);
+      const existing = backend.rewards[idx];
+      if (existing === undefined || backend.household === null) {
+        throw new Error("Reward not found");
+      }
+      const nextBalance = backend.household.balance - existing.cost;
+      seqCounter += 1;
+      const entry: ActivityEntry = {
+        seq: seqCounter,
+        id: req.entryId,
+        entryType: "reward_redeemed",
+        delta: -existing.cost,
+        balanceAfter: nextBalance,
+        actorSlot: backend.partner.slot,
+        refId: req.redemptionId,
+        encryptedMeta: req.encryptedActivityMeta,
+        createdAt: nowMs + 1000,
+      };
+      backend.activity.unshift(entry);
+      const updatedReward: RewardSnapshot = {
+        ...existing,
+        stockRemaining: existing.stockRemaining === null ? null : existing.stockRemaining - 1,
+        lastRedeemedAt: nowMs + 1000,
+        updatedAt: nowMs + 1000,
+      };
+      backend.rewards[idx] = updatedReward;
+      const redemption: RedemptionSnapshot = {
+        id: req.redemptionId,
+        rewardId,
+        encryptedSnapshot: req.encryptedSnapshot,
+        cost: existing.cost,
+        status: "pending",
+        redeemedBy: backend.partner.slot,
+        resolvedNoteEnc: null,
+        createdAt: nowMs + 1000,
+        resolvedAt: null,
+      };
+      backend.redemptions.unshift(redemption);
+      const next = bumpHousehold(() => ({ balance: nextBalance }));
+      return Promise.resolve({ household: next, reward: updatedReward, redemption, entry });
+    },
+    fulfillRedemption(redemptionId, req) {
+      const idx = backend.redemptions.findIndex((r) => r.id === redemptionId);
+      const existing = backend.redemptions[idx];
+      if (existing === undefined) {
+        throw new Error("Redemption not found");
+      }
+      const updated: RedemptionSnapshot = {
+        ...existing,
+        status: "fulfilled",
+        resolvedNoteEnc: req.encryptedResolvedNote,
+        resolvedAt: nowMs + 1000,
+      };
+      backend.redemptions[idx] = updated;
+      const next = bumpHousehold(() => ({}));
+      return Promise.resolve({ household: next, reward: null, redemption: updated, entry: null });
+    },
+    refundRedemption(redemptionId, req) {
+      const idx = backend.redemptions.findIndex((r) => r.id === redemptionId);
+      const existing = backend.redemptions[idx];
+      if (existing === undefined || backend.household === null) {
+        throw new Error("Redemption not found");
+      }
+      const nextBalance = backend.household.balance + existing.cost;
+      seqCounter += 1;
+      const entry: ActivityEntry = {
+        seq: seqCounter,
+        id: req.entryId,
+        entryType: "reward_refunded",
+        delta: existing.cost,
+        balanceAfter: nextBalance,
+        actorSlot: backend.partner.slot,
+        refId: redemptionId,
+        encryptedMeta: req.encryptedActivityMeta,
+        createdAt: nowMs + 1000,
+      };
+      backend.activity.unshift(entry);
+      const updated: RedemptionSnapshot = {
+        ...existing,
+        status: "refunded",
+        resolvedNoteEnc: req.encryptedResolvedNote,
+        resolvedAt: nowMs + 1000,
+      };
+      backend.redemptions[idx] = updated;
+      const next = bumpHousehold(() => ({ balance: nextBalance }));
+      return Promise.resolve({ household: next, reward: null, redemption: updated, entry });
+    },
+    getPushConfig() {
+      return Promise.resolve({ vapidPublicKey: null, configured: false });
+    },
+    listPushSubscriptions() {
+      return Promise.resolve([...backend.pushSubscriptions]);
+    },
+    savePushSubscription(req) {
+      const record: PushSubscriptionRecord = {
+        id: nextId(),
+        partnerSlot: backend.partner.slot,
+        endpoint: req.endpoint,
+        p256dh: req.p256dh,
+        auth: req.auth,
+        enabledEvents: [...req.enabledEvents],
+        createdAt: nowMs,
+        lastSeenAt: nowMs,
+      };
+      backend.pushSubscriptions.push(record);
+      return Promise.resolve(record);
+    },
+    deletePushSubscription(endpoint) {
+      backend.pushSubscriptions = backend.pushSubscriptions.filter(
+        (sub) => sub.endpoint !== endpoint,
+      );
+      return Promise.resolve();
+    },
+    notifyPush(req) {
+      backend.notifiedEvents.push(req.eventType);
+      return Promise.resolve({ sent: 1, pruned: 0, skipped: 0 });
+    },
+  };
+
+  const keyStore: KeyStorePort = {
+    loadKey: (scope) => Promise.resolve(keys.get(scope) ?? null),
+    saveKey: (scope, rawKey) => {
+      keys.set(scope, rawKey);
+      return Promise.resolve();
+    },
+    clearKey: (scope) => {
+      keys.delete(scope);
+      return Promise.resolve();
+    },
+  };
+
+  const liveSync: LiveSyncPort = {
+    connect(callbacks) {
+      liveCallbacks = callbacks;
+      callbacks.onStatusChange(true);
+      return () => {
+        if (liveCallbacks === callbacks) {
+          liveCallbacks = null;
+        }
+      };
+    },
+  };
+
+  const offlineCache: OfflineCachePort = {
+    saveLastPartner(partner) {
+      lastPartner = partner;
+    },
+    loadLastPartner() {
+      return lastPartner;
+    },
+    save(scope, _rawKey, snapshot) {
+      offlineSnapshots.set(scope, snapshot);
+      return Promise.resolve();
+    },
+    load(scope) {
+      return Promise.resolve(offlineSnapshots.get(scope) ?? null);
+    },
+    clear(scope) {
+      offlineSnapshots.delete(scope);
+      return Promise.resolve();
+    },
+  };
+
+  const onlineStatus: OnlineStatusPort = {
+    isOnline: () => online,
+    subscribe(onChange) {
+      onlineListener = onChange;
+      return () => {
+        onlineListener = null;
+      };
+    },
+  };
+
+  const themeStore: ThemePreferencesPort = {
+    load: () => currentTheme,
+    save: (pref) => {
+      currentTheme = pref;
+    },
+    apply: () => undefined,
+  };
+
+  const privacyLockPort: PrivacyLockPort = {
+    load: () => Promise.resolve(lockConfig),
+    save: (next) => {
+      lockConfig = next;
+      return Promise.resolve();
+    },
+    generateSaltHex: () => "00112233445566778899aabbccddeeff",
+    hashPin: (pin, saltHex) => Promise.resolve(`hash:${saltHex}:${pin}`),
+  };
+
+  const discreetStore: DiscreetPreferencesPort = {
+    load: () => Promise.resolve(discreetConfig),
+    save: (next) => {
+      discreetConfig = next;
+      return Promise.resolve();
+    },
+  };
+
+  const qrGenerator: QrCodeGeneratorPort = {
+    toDataUrl: (payload) => Promise.resolve(`data:image/png;base64,${payload}`),
+  };
+
+  const platform: PlatformInfoPort = {
+    isIosNonStandalone: () => false,
+    detectTimezone: () => "America/Los_Angeles",
+  };
+
+  const controller: AppController = createAppController({
+    api,
+    cipher,
+    keyStore,
+    liveSync,
+    offlineCache,
+    onlineStatus,
+    themeStore,
+    privacyLockService: createPrivacyLockService(privacyLockPort),
+    discreetStore,
+    qrGenerator,
+    platform,
+    createId: nextId,
+    now: () => nowMs,
+  });
+
+  return {
+    controller,
+    backend,
+    keys,
+    setOnline(next: boolean) {
+      online = next;
+      onlineListener?.(next);
+    },
+    emitLiveVersion(version: number) {
+      liveCallbacks?.onVersionChanged(version);
+    },
+  };
+}
+
+describe("AppController headless client workflows", () => {
+  it("initializes household, generates recovery key & QR without leaking rawKey in state, and pairs partner B", async () => {
+    const h = createTestHarness();
+    await h.controller.start();
+
+    expect(h.controller.getState().session?.kind).toBe("uninitialized");
+
+    const ok = await h.controller.initializeHousehold("partner_a", {
+      ...DEFAULT_HOUSEHOLD_PROFILE,
+      partnerAName: "Sam",
+      partnerBName: "Alex",
+      currencyName: "Stars",
+    });
+    expect(ok).toBe(true);
+
+    const ready = h.controller.getState().session;
+    expect(ready?.kind).toBe("ready");
+    if (ready?.kind === "ready") {
+      expect(ready.profile.partnerAName).toBe("Sam");
+      expect(ready.profile.currencyName).toBe("Stars");
+      expect("rawKey" in ready).toBe(false);
+    }
+
+    const recoveryKey = h.controller.getRecoveryKey();
+    expect(recoveryKey).not.toBeNull();
+    const qrDataUrl = await h.controller.generatePairingQr();
+    expect(qrDataUrl).toContain("our-points:v1:");
+
+    // Switch to Partner B (unpaired device)
+    await h.controller.switchDevPartner("partner_b");
+    expect(h.controller.getState().session?.kind).toBe("needs_pairing");
+
+    // Wrong key fails cleanly
+    const badPair = await h.controller.pairWithKeyInput("NOT-A-VALID-KEY");
+    expect(badPair).toBe(false);
+    expect(h.controller.getState().errorMessage).not.toBeNull();
+
+    // Valid recovery key pairs and decrypts profile
+    const goodPair = await h.controller.pairWithKeyInput(recoveryKey ?? "");
+    expect(goodPair).toBe(true);
+    const bSession = h.controller.getState().session;
+    expect(bSession?.kind).toBe("ready");
+    if (bSession?.kind === "ready") {
+      expect(bSession.profile.partnerBName).toBe("Alex");
+    }
+  });
+
+  it("adjusts points, dispatches push notification, and swaps roles with inline Activity patch (zero redundant listActivity)", async () => {
+    const h = createTestHarness();
+    await h.controller.start();
+    await h.controller.initializeHousehold("partner_a");
+
+    const adjusted = await h.controller.adjustPoints({
+      kind: "bonus",
+      amount: 40,
+      note: "Made dinner",
+    });
+    expect(adjusted).toBe(true);
+    expect(h.controller.getState().activityItems[0]?.note).toBe("Made dinner");
+    expect(h.controller.getState().activityItems[0]?.entry.delta).toBe(40);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(h.backend.notifiedEvents).toContain("points_adjusted");
+
+    // Reset activity call counter before role swap
+    const callsBeforeSwap = h.backend.listActivityCalls;
+    const swapped = await h.controller.swapRoles("reset");
+    expect(swapped).toBe(true);
+
+    // Inline Activity patch: zero extra listActivity() call needed!
+    expect(h.backend.listActivityCalls).toBe(callsBeforeSwap);
+    const session = h.controller.getState().session;
+    expect(session?.kind).toBe("ready");
+    if (session?.kind === "ready") {
+      expect(session.household.assignerSlot).toBe("partner_b");
+      expect(session.household.balance).toBe(0);
+    }
+    const entryTypes = h.controller.getState().activityItems.map((i) => i.entry.entryType);
+    expect(entryTypes.slice(0, 2)).toEqual(["role_swapped", "balance_reset"]);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(h.backend.notifiedEvents).toContain("role_swapped");
+  });
+
+  it("runs quests and shop redemptions end-to-end across partner switches", async () => {
+    const h = createTestHarness();
+    await h.controller.start();
+    await h.controller.initializeHousehold("partner_a");
+    const key = h.controller.getRecoveryKey() ?? "";
+
+    // Assigner creates an approval-gated quest and a reward
+    expect(
+      await h.controller.saveQuest(null, {
+        title: "Morning Walk",
+        description: "20 minutes outside",
+        points: 30,
+        requiresApproval: true,
+        recurrence: { type: "daily" },
+      }),
+    ).toBe(true);
+    expect(
+      await h.controller.saveReward(null, {
+        title: "Movie Night Pick",
+        description: "Any movie you want",
+        cost: 20,
+        stockRemaining: 2,
+        cooldownHours: null,
+        active: true,
+      }),
+    ).toBe(true);
+
+    // Partner B pairs, completes quest (pending approval)
+    await h.controller.switchDevPartner("partner_b");
+    await h.controller.pairWithKeyInput(key);
+    const quest = h.controller.getState().questItems[0];
+    expect(quest?.payload.title).toBe("Morning Walk");
+    if (quest !== undefined) {
+      expect(await h.controller.completeQuest(quest, "Walked 3km!")).toBe(true);
+    }
+    expect(h.controller.getState().questItems[0]?.quest.status).toBe("pending_approval");
+    expect(h.controller.getState().questItems[0]?.pendingNote).toBe("Walked 3km!");
+
+    // Partner A approves quest -> balance becomes +30
+    await h.controller.switchDevPartner("partner_a");
+    const pending = h.controller.getState().questItems[0];
+    if (pending !== undefined) {
+      expect(await h.controller.approveQuest(pending)).toBe(true);
+    }
+    const sessionAfterApprove = h.controller.getState().session;
+    expect(sessionAfterApprove?.kind === "ready" ? sessionAfterApprove.household.balance : -1).toBe(
+      30,
+    );
+
+    // Partner B redeems reward -> balance becomes 10
+    await h.controller.switchDevPartner("partner_b");
+    const reward = h.controller.getState().rewardItems[0];
+    if (reward !== undefined) {
+      expect(await h.controller.redeemReward(reward)).toBe(true);
+    }
+    expect(h.controller.getState().redemptionItems[0]?.redemption.status).toBe("pending");
+    expect(h.controller.getState().redemptionItems[0]?.snapshot.title).toBe("Movie Night Pick");
+
+    // Partner A fulfills redemption
+    await h.controller.switchDevPartner("partner_a");
+    const pendingRedemption = h.controller.getState().redemptionItems[0];
+    if (pendingRedemption !== undefined) {
+      expect(await h.controller.fulfillRedemption(pendingRedemption, "Popcorn ready!")).toBe(true);
+    }
+    expect(h.controller.getState().redemptionItems[0]?.redemption.status).toBe("fulfilled");
+    expect(h.controller.getState().redemptionItems[0]?.resolvedNote).toBe("Popcorn ready!");
+  });
+
+  it("ignores stale live-sync versions and discards stale in-flight refreshes across partner switch", async () => {
+    const h = createTestHarness();
+    await h.controller.start();
+    await h.controller.initializeHousehold("partner_a");
+
+    // Stale/duplicate version does NOT trigger a refresh
+    const activityCallsBefore = h.backend.listActivityCalls;
+    h.emitLiveVersion(1);
+    await Promise.resolve();
+    expect(h.backend.listActivityCalls).toBe(activityCallsBefore);
+
+    // Start a slow live-sync refresh while on partner_a, then switch to partner_b before it resolves
+    let releaseStaleRefresh: () => void = () => undefined;
+    h.backend.getHouseholdStateDelay = () =>
+      new Promise<void>((resolve) => {
+        releaseStaleRefresh = resolve;
+      });
+    h.emitLiveVersion(99);
+    await Promise.resolve();
+
+    // Switch partner while stale refresh is still in flight
+    await h.controller.switchDevPartner("partner_b");
+    expect(h.controller.getState().partner?.slot).toBe("partner_b");
+    expect(h.controller.getState().session?.kind).toBe("needs_pairing");
+
+    // Resolve the stale partner_a refresh — epoch guard must discard it
+    releaseStaleRefresh();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    expect(h.controller.getState().partner?.slot).toBe("partner_b");
+    expect(h.controller.getState().session?.kind).toBe("needs_pairing");
+  });
+
+  it("restores encrypted offline workspace snapshot when starting offline", async () => {
+    const h = createTestHarness();
+    await h.controller.start();
+    await h.controller.initializeHousehold("partner_a", {
+      ...DEFAULT_HOUSEHOLD_PROFILE,
+      partnerAName: "OfflineTest",
+    });
+    await h.controller.adjustPoints({ kind: "bonus", amount: 15, note: "Cached bonus" });
+
+    // Go offline and start cleanly
+    h.setOnline(false);
+    await h.controller.start();
+
+    const state = h.controller.getState();
+    expect(state.isOffline).toBe(true);
+    expect(state.session?.kind).toBe("ready");
+    if (state.session?.kind === "ready") {
+      expect(state.session.profile.partnerAName).toBe("OfflineTest");
+      expect(state.session.household.balance).toBe(15);
+    }
+    expect(state.activityItems[0]?.note).toBe("Cached bonus");
+  });
+});

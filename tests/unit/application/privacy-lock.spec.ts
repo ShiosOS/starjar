@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { PrivacyLockPort } from "../../../src/application/device/device-ports";
-import { createPrivacyLockService } from "../../../src/application/device/privacy-lock-service";
+import type { PrivacyLockPort } from "../../../src/client/application/ports";
+import { createPrivacyLockService } from "../../../src/client/application/privacy-lock-service";
 import {
   DEFAULT_PRIVACY_LOCK_CONFIG,
   type PrivacyLockConfig,
-} from "../../../src/domain/device/device-preferences";
+} from "../../../src/shared/domain/device/device-preferences";
 
 describe("PrivacyLockService", () => {
   it("stores salted PIN hash, accepts valid PIN, rejects wrong PIN, and preserves blur setting on disable", async () => {

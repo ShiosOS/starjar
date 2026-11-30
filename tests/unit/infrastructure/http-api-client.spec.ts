@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createHttpApiClient } from "../../../src/infrastructure/sync/http-api-client";
+import { createHttpApiClient } from "../../../src/client/adapters/http-api-client";
 
 describe("Unified HttpApiClient", () => {
   it("injects X-Dev-Partner and Idempotency-Key headers and validates responses via shared Valibot schemas", async () => {
@@ -88,7 +88,7 @@ describe("Unified HttpApiClient", () => {
         ),
     });
 
-    await expect(errorClient.getState()).rejects.toThrow("Assigner only.");
+    await expect(errorClient.getHouseholdState()).rejects.toThrow("Assigner only.");
 
     const corruptClient = createHttpApiClient({
       storage: null,

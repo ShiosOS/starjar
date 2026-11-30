@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createHealthStatus } from "../../../src/domain/shared/health";
+import { createHealthStatus } from "../../../src/shared/domain/shared/health";
 
 describe("createHealthStatus", () => {
   it("constructs a healthy status when SQLite returns 1", () => {

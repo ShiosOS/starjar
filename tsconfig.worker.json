@@ -5,10 +5,8 @@
   },
   "include": [
     "worker-configuration.d.ts",
-    "src/domain/**/*.ts",
-    "src/shared/contracts/**/*.ts",
-    "src/application/**/*.ts",
-    "src/infrastructure/cloudflare/**/*.ts",
+    "src/shared/**/*.ts",
+    "src/server/**/*.ts",
     "tests/acceptance/worker/**/*.ts"
   ]
 }

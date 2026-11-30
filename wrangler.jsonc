@@ -1,7 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "our-points",
-  "main": "./src/infrastructure/cloudflare/worker.ts",
+  "main": "./src/server/cloudflare/worker.ts",
   "compatibility_date": "2026-11-01",
   "workers_dev": false,
   "assets": {

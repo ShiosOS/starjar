@@ -5,8 +5,8 @@ import {
   shouldDeliverPush,
   validateDiscreetConfig,
   type PushSubscriptionRecord,
-} from "../../../src/domain/notifications/notification-event";
-import { DomainError } from "../../../src/domain/shared/errors";
+} from "../../../src/shared/domain/notifications/notification-event";
+import { DomainError } from "../../../src/shared/domain/shared/errors";
 
 describe("Notifications domain policy (Discreet Mode & Server Event Filtering)", () => {
   const sampleSub: PushSubscriptionRecord = {

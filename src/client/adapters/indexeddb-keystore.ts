@@ -1,0 +1,41 @@
+import { createStore, del, get, set } from "idb-keyval";
+import type { KeyStorePort } from "../application/ports";
+
+export function createIndexedDbKeyStore(): KeyStorePort {
+  const store = createStore("our-points-keystore", "keys");
+  const memoryFallback = new Map<string, Uint8Array>();
+
+  return {
+    async loadKey(scope: string): Promise<Uint8Array | null> {
+      try {
+        const stored = await get<unknown>(scope, store);
+        if (stored instanceof Uint8Array && stored.length === 32) {
+          return new Uint8Array(stored);
+        }
+        return null;
+      } catch (_error) {
+        const cached = memoryFallback.get(scope);
+        return cached === undefined ? null : new Uint8Array(cached);
+      }
+    },
+
+    async saveKey(scope: string, rawKey: Uint8Array): Promise<void> {
+      const copy = new Uint8Array(rawKey);
+      memoryFallback.set(scope, copy);
+      try {
+        await set(scope, copy, store);
+      } catch (_error) {
+        return;
+      }
+    },
+
+    async clearKey(scope: string): Promise<void> {
+      memoryFallback.delete(scope);
+      try {
+        await del(scope, store);
+      } catch (_error) {
+        return;
+      }
+    },
+  };
+}

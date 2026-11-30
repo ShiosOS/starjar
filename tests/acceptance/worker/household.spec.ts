@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
 import * as v from "valibot";
 import { describe, expect, it } from "vitest";
-import type { CipherEnvelope } from "../../../src/domain/privacy/cipher-envelope";
-import { createWorkerApp, type WorkerEnv } from "../../../src/infrastructure/cloudflare/worker";
+import type { CipherEnvelope } from "../../../src/shared/domain/privacy/cipher-envelope";
+import { createWorkerApp, type WorkerEnv } from "../../../src/server/cloudflare/worker";
 
 const cipherEnvelopeSchema = v.object({
   v: v.literal(1),

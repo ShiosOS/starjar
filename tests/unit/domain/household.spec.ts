@@ -8,9 +8,9 @@ import {
   partnerDisplayName,
   roleLabelForPartner,
   validateHouseholdProfile,
-} from "../../../src/domain/household/household";
-import { formatAad, type CipherEnvelope } from "../../../src/domain/privacy/cipher-envelope";
-import { DomainError } from "../../../src/domain/shared/errors";
+} from "../../../src/shared/domain/household/household";
+import { formatAad, type CipherEnvelope } from "../../../src/shared/domain/privacy/cipher-envelope";
+import { DomainError } from "../../../src/shared/domain/shared/errors";
 
 const SAMPLE_ENVELOPE: CipherEnvelope = {
   v: 1,

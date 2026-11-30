@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import type { CipherEnvelope } from "../../../src/domain/privacy/cipher-envelope";
-import { Quest, validateQuestPayload } from "../../../src/domain/quests/quest";
+import type { CipherEnvelope } from "../../../src/shared/domain/privacy/cipher-envelope";
+import { Quest, validateQuestPayload } from "../../../src/shared/domain/quests/quest";
 import {
   computeLocalDateKey,
   formatRecurrenceSummary,
   validateRecurrenceSchedule,
-} from "../../../src/domain/quests/recurrence";
-import { DomainError } from "../../../src/domain/shared/errors";
+} from "../../../src/shared/domain/quests/recurrence";
+import { DomainError } from "../../../src/shared/domain/shared/errors";
 
 const SAMPLE_PAYLOAD: CipherEnvelope = {
   v: 1,
