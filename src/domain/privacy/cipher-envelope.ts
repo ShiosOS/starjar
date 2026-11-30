@@ -1,0 +1,36 @@
+import { DomainError } from "../shared/errors";
+
+export interface CipherEnvelope {
+  readonly v: 1;
+  readonly iv: string;
+  readonly ct: string;
+}
+
+export type AadEntity = "household" | "quest" | "reward" | "redemption" | "activity" | "push";
+
+export interface AadContext {
+  readonly entity: AadEntity;
+  readonly id: string;
+  readonly field: string;
+}
+
+const KEY_FINGERPRINT_PATTERN = /^[0-9a-f]{32}$/;
+
+export function formatAad(context: AadContext): string {
+  const id = context.id.trim();
+  const field = context.field.trim();
+  if (id.length === 0 || field.length === 0) {
+    throw new DomainError("INVALID_INPUT", "AAD id and field must be non-empty.");
+  }
+  return `our-points:v1:${context.entity}:${id}:${field}`;
+}
+
+export function assertValidKeyFingerprint(fingerprint: string): string {
+  if (!KEY_FINGERPRINT_PATTERN.test(fingerprint)) {
+    throw new DomainError(
+      "INVALID_INPUT",
+      "Key fingerprint must be a 32-character lowercase hex string.",
+    );
+  }
+  return fingerprint;
+}
