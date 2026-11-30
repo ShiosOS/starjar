@@ -18,14 +18,21 @@ import {
   type UpdateHouseholdProfileCommand,
 } from "../../application/household/use-cases";
 import {
+  approveQuest,
   archiveQuest,
+  completeQuest,
   createQuest,
   listQuests,
+  rejectQuest,
   updateQuest,
+  type ApproveQuestCommand,
   type ArchiveQuestCommand,
+  type CompleteQuestCommand,
   type CreateQuestCommand,
+  type QuestActionResult,
   type QuestListDto,
   type QuestMutationDto,
+  type RejectQuestCommand,
   type UpdateQuestCommand,
 } from "../../application/quests/use-cases";
 import { DomainError } from "../../domain/shared/errors";
@@ -133,7 +140,7 @@ export class HouseholdDurableObject extends DurableObject<Env> {
   }
 
   public listQuests(includeArchived?: boolean): DoResult<QuestListDto> {
-    return executeDomainAction(() => listQuests(this.#uow, includeArchived));
+    return executeDomainAction(() => listQuests(this.#uow, Date.now(), includeArchived));
   }
 
   public createQuest(command: CreateQuestCommand): DoResult<QuestMutationDto> {
@@ -156,6 +163,30 @@ export class HouseholdDurableObject extends DurableObject<Env> {
     const result = executeDomainAction(() => archiveQuest(this.#uow, command, Date.now()));
     if (result.ok) {
       this.#broadcastStateUpdated(result.data.version);
+    }
+    return result;
+  }
+
+  public completeQuest(command: CompleteQuestCommand): DoResult<QuestActionResult> {
+    const result = executeDomainAction(() => completeQuest(this.#uow, command, Date.now()));
+    if (result.ok && !result.data.replayed) {
+      this.#broadcastStateUpdated(result.data.household.version);
+    }
+    return result;
+  }
+
+  public approveQuest(command: ApproveQuestCommand): DoResult<QuestActionResult> {
+    const result = executeDomainAction(() => approveQuest(this.#uow, command, Date.now()));
+    if (result.ok && !result.data.replayed) {
+      this.#broadcastStateUpdated(result.data.household.version);
+    }
+    return result;
+  }
+
+  public rejectQuest(command: RejectQuestCommand): DoResult<QuestActionResult> {
+    const result = executeDomainAction(() => rejectQuest(this.#uow, command, Date.now()));
+    if (result.ok) {
+      this.#broadcastStateUpdated(result.data.household.version);
     }
     return result;
   }

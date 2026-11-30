@@ -1,8 +1,12 @@
 import * as v from "valibot";
 import type { AuthSessionClientPort } from "../../application/auth/auth-port";
 import type {
+  ApproveQuestRequest,
+  CompleteQuestRequest,
   CreateQuestRequest,
+  QuestActionResponseDto,
   QuestClientPort,
+  RejectQuestRequest,
   UpdateQuestRequest,
 } from "../../application/quests/quest-client-port";
 import type { QuestListDto, QuestMutationDto } from "../../application/quests/use-cases";
@@ -43,6 +47,37 @@ const questSnapshotSchema = v.object({
   updatedAt: v.number(),
 });
 
+const householdSnapshotSchema = v.object({
+  assignerSlot: v.picklist(["partner_a", "partner_b"]),
+  balance: v.number(),
+  keyFingerprint: v.string(),
+  encryptedProfile: cipherEnvelopeSchema,
+  timezone: v.string(),
+  version: v.number(),
+  updatedAt: v.number(),
+});
+
+const activityEntrySchema = v.object({
+  seq: v.number(),
+  id: v.string(),
+  entryType: v.picklist([
+    "quest_completed",
+    "quest_approved",
+    "bonus_awarded",
+    "points_deducted",
+    "reward_redeemed",
+    "reward_refunded",
+    "role_swapped",
+    "balance_reset",
+  ]),
+  delta: v.number(),
+  balanceAfter: v.number(),
+  actorSlot: v.picklist(["partner_a", "partner_b"]),
+  refId: v.nullable(v.string()),
+  encryptedMeta: v.nullable(cipherEnvelopeSchema),
+  createdAt: v.number(),
+});
+
 const questListSchema = v.object({
   quests: v.array(questSnapshotSchema),
 });
@@ -50,6 +85,12 @@ const questListSchema = v.object({
 const questMutationSchema = v.object({
   quest: questSnapshotSchema,
   version: v.number(),
+});
+
+const questActionSchema = v.object({
+  household: householdSnapshotSchema,
+  quest: questSnapshotSchema,
+  entry: v.nullable(activityEntrySchema),
 });
 
 export function createHttpQuestClient(authClient: AuthSessionClientPort): QuestClientPort {
@@ -111,6 +152,85 @@ export function createHttpQuestClient(authClient: AuthSessionClientPort): QuestC
         );
       }
       return v.parse(questMutationSchema, await response.json());
+    },
+
+    async completeQuest(
+      questId: string,
+      request: CompleteQuestRequest,
+    ): Promise<QuestActionResponseDto> {
+      const response: Response = await rpc.api.quests[":id"].complete.$post(
+        { param: { id: questId } },
+        {
+          headers: {
+            "Content-Type": "application/json",
+            "Idempotency-Key": request.idempotencyKey,
+          },
+          init: {
+            body: JSON.stringify({
+              entryId: request.entryId,
+              submissionId: request.submissionId,
+              encryptedNote: request.encryptedNote,
+              encryptedActivityMeta: request.encryptedActivityMeta,
+            }),
+          },
+        },
+      );
+      if (!response.ok) {
+        throw new Error(
+          await readApiErrorMessage(response, `Failed to complete quest (${response.status}).`),
+        );
+      }
+      return v.parse(questActionSchema, await response.json());
+    },
+
+    async approveQuest(
+      questId: string,
+      request: ApproveQuestRequest,
+    ): Promise<QuestActionResponseDto> {
+      const response: Response = await rpc.api.quests[":id"].approve.$post(
+        { param: { id: questId } },
+        {
+          headers: {
+            "Content-Type": "application/json",
+            "Idempotency-Key": request.idempotencyKey,
+          },
+          init: {
+            body: JSON.stringify({
+              entryId: request.entryId,
+              encryptedActivityMeta: request.encryptedActivityMeta,
+            }),
+          },
+        },
+      );
+      if (!response.ok) {
+        throw new Error(
+          await readApiErrorMessage(response, `Failed to approve quest (${response.status}).`),
+        );
+      }
+      return v.parse(questActionSchema, await response.json());
+    },
+
+    async rejectQuest(
+      questId: string,
+      request: RejectQuestRequest,
+    ): Promise<QuestActionResponseDto> {
+      const response: Response = await rpc.api.quests[":id"].reject.$post(
+        { param: { id: questId } },
+        {
+          headers: { "Content-Type": "application/json" },
+          init: {
+            body: JSON.stringify({
+              encryptedRejectionNote: request.encryptedRejectionNote,
+            }),
+          },
+        },
+      );
+      if (!response.ok) {
+        throw new Error(
+          await readApiErrorMessage(response, `Failed to send back quest (${response.status}).`),
+        );
+      }
+      return v.parse(questActionSchema, await response.json());
     },
   };
 }
