@@ -28,6 +28,7 @@ import BalanceHeader from "../components/BalanceHeader.vue";
 import BottomTabBar from "../components/BottomTabBar.vue";
 import type { AppTab } from "../components/navigation";
 import DevPartnerSwitcher from "../components/DevPartnerSwitcher.vue";
+import QuestActionSheet from "../components/QuestActionSheet.vue";
 import QuestFormSheet from "../components/QuestFormSheet.vue";
 import QuickAdjustSheet from "../components/QuickAdjustSheet.vue";
 import RoleSwapSheet from "../components/RoleSwapSheet.vue";
@@ -65,6 +66,10 @@ const roleSwapSheetKey = ref(0);
 const questSheetOpen = ref(false);
 const questSheetKey = ref(0);
 const editingQuest = ref<DecryptedQuestItem | null>(null);
+const questActionSheetOpen = ref(false);
+const questActionSheetKey = ref(0);
+const questActionMode = ref<"complete" | "reject">("complete");
+const questActionItem = ref<DecryptedQuestItem | null>(null);
 const liveConnected = ref(false);
 
 const loading = ref(true);
@@ -185,6 +190,7 @@ async function switchDevPartner(slot: PartnerSlot): Promise<void> {
   adjustSheetOpen.value = false;
   roleSwapSheetOpen.value = false;
   questSheetOpen.value = false;
+  questActionSheetOpen.value = false;
   props.authClient.setDevPartnerOverride(slot);
   await loadAll();
 }
@@ -393,6 +399,74 @@ async function handleArchiveQuest(questId: string): Promise<void> {
   }
 }
 
+function openCompleteQuestSheet(item: DecryptedQuestItem): void {
+  errorMessage.value = null;
+  questActionMode.value = "complete";
+  questActionItem.value = item;
+  questActionSheetKey.value += 1;
+  questActionSheetOpen.value = true;
+}
+
+function openRejectQuestSheet(item: DecryptedQuestItem): void {
+  errorMessage.value = null;
+  questActionMode.value = "reject";
+  questActionItem.value = item;
+  questActionSheetKey.value += 1;
+  questActionSheetOpen.value = true;
+}
+
+async function handleQuestActionConfirm(payload: {
+  mode: "complete" | "reject";
+  item: DecryptedQuestItem;
+  note: string;
+}): Promise<void> {
+  if (session.value?.kind !== "ready") {
+    return;
+  }
+  busy.value = true;
+  errorMessage.value = null;
+  try {
+    const result =
+      payload.mode === "complete"
+        ? await props.questService.completeQuest(session.value.rawKey, payload.item, payload.note)
+        : await props.questService.rejectQuest(
+            session.value.rawKey,
+            payload.item.quest.id,
+            payload.note,
+          );
+    session.value = {
+      ...session.value,
+      household: result.household,
+    };
+    questActionSheetOpen.value = false;
+    await refreshWorkspaceData(session.value.rawKey);
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : "Quest action failed.";
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function handleApproveQuest(item: DecryptedQuestItem): Promise<void> {
+  if (session.value?.kind !== "ready") {
+    return;
+  }
+  busy.value = true;
+  errorMessage.value = null;
+  try {
+    const result = await props.questService.approveQuest(session.value.rawKey, item);
+    session.value = {
+      ...session.value,
+      household: result.household,
+    };
+    await refreshWorkspaceData(session.value.rawKey);
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : "Failed to approve quest.";
+  } finally {
+    busy.value = false;
+  }
+}
+
 onMounted(() => {
   void loadAll();
 });
@@ -487,6 +561,9 @@ onUnmounted(() => {
           @open-create="openCreateQuestSheet"
           @open-edit="openEditQuestSheet"
           @archive="handleArchiveQuest"
+          @open-complete="openCompleteQuestSheet"
+          @approve="handleApproveQuest"
+          @open-reject="openRejectQuestSheet"
         />
 
         <ActivityPage
@@ -549,6 +626,18 @@ onUnmounted(() => {
           @update:open="questSheetOpen = $event"
           @submit="handleSaveQuest"
           @archive="handleArchiveQuest"
+        />
+
+        <QuestActionSheet
+          :key="questActionSheetKey"
+          :open="questActionSheetOpen"
+          :mode="questActionMode"
+          :item="questActionItem"
+          :profile="session.profile"
+          :busy="busy"
+          :error-message="errorMessage"
+          @update:open="questActionSheetOpen = $event"
+          @confirm="handleQuestActionConfirm"
         />
       </template>
     </div>
