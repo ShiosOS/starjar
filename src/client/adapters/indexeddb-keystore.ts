@@ -2,7 +2,7 @@ import { createStore, del, get, set } from "idb-keyval";
 import type { KeyStorePort } from "../application/ports";
 
 export function createIndexedDbKeyStore(): KeyStorePort {
-  const store = createStore("our-points-keystore", "keys");
+  const store = createStore("starjar-keystore", "keys");
   const memoryFallback = new Map<string, Uint8Array>();
 
   return {

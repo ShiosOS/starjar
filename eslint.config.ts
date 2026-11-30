@@ -101,7 +101,7 @@ const noHardcodedTailwindColorsRule: Rule.RuleModule = {
   },
 };
 
-const ourPointsPlugin = {
+const starjarPlugin = {
   rules: {
     "no-hardcoded-tailwind-colors": noHardcodedTailwindColorsRule,
   },
@@ -484,10 +484,10 @@ export default defineConfig(
   {
     files: ["src/client/ui/**/*.vue"],
     plugins: {
-      "our-points": ourPointsPlugin,
+      starjar: starjarPlugin,
     },
     rules: {
-      "our-points/no-hardcoded-tailwind-colors": "error",
+      "starjar/no-hardcoded-tailwind-colors": "error",
     },
   },
 );

@@ -26,7 +26,7 @@ const emit = defineEmits<{
             Safari
           </li>
           <li>Tap <strong>Add to Home Screen</strong></li>
-          <li>Open <strong>Our Points</strong> from your Home Screen before pairing</li>
+          <li>Open <strong>Starjar</strong> from your Home Screen before pairing</li>
         </ol>
         <div class="pt-1">
           <AppButton variant="ghost" size="sm" @click="emit('dismiss')">

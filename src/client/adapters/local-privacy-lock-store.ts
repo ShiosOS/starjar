@@ -35,7 +35,7 @@ function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
 }
 
 export function createLocalPrivacyLockStore(): PrivacyLockPort {
-  const store = createStore("our-points-device-prefs", "prefs");
+  const store = createStore("starjar-device-prefs", "prefs");
   const encoder = new TextEncoder();
   let memoryFallback: PrivacyLockConfig = DEFAULT_PRIVACY_LOCK_CONFIG;
 
@@ -72,7 +72,7 @@ export function createLocalPrivacyLockStore(): PrivacyLockPort {
     async hashPin(pin: string, saltHex: string): Promise<string> {
       const keyMaterial = await crypto.subtle.importKey(
         "raw",
-        encoder.encode(`our-points:v1:pin:${pin}`),
+        encoder.encode(`starjar:v1:pin:${pin}`),
         { name: "PBKDF2" },
         false,
         ["deriveBits"],

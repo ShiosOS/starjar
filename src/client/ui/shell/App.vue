@@ -285,7 +285,7 @@ onUnmounted(() => {
             >
               <Sparkles class="h-5 w-5" />
             </div>
-            <h1 class="text-lg font-semibold tracking-tight text-ink">Our Points</h1>
+            <h1 class="text-lg font-semibold tracking-tight text-ink">Starjar</h1>
           </div>
 
           <button

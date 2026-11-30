@@ -8,7 +8,7 @@ import {
   type ThemePreference,
 } from "../../shared/domain/device/device-preferences";
 
-const THEME_STORAGE_KEY = "our-points:theme-pref";
+const THEME_STORAGE_KEY = "starjar:theme-pref";
 
 const storedThemeSchema = v.object({
   preset: v.string(),

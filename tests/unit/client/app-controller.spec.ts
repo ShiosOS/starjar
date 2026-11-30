@@ -686,7 +686,7 @@ describe("AppController headless client workflows", () => {
     const recoveryKey = h.controller.getRecoveryKey();
     expect(recoveryKey).not.toBeNull();
     const qrDataUrl = await h.controller.generatePairingQr();
-    expect(qrDataUrl).toContain("our-points:v1:");
+    expect(qrDataUrl).toContain("starjar:v1:");
 
     // Switch to Member B (unpaired device)
     await h.controller.switchDevMember("member_b");

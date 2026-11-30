@@ -1,4 +1,4 @@
-# Our Points
+# Starjar
 
 Private, $0/month, end-to-end encrypted two-person household tasks, rules, and rewards app (for parent & kid, partners, or roommates) running on Cloudflare Workers + SQLite Durable Objects.
 

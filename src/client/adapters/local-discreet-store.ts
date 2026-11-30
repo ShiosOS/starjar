@@ -16,7 +16,7 @@ const discreetConfigSchema = v.object({
 });
 
 export function createLocalDiscreetStore(): DiscreetPreferencesPort {
-  const store = createStore("our-points-device-prefs", "prefs");
+  const store = createStore("starjar-device-prefs", "prefs");
   let memoryFallback: DiscreetModeConfig = DEFAULT_DISCREET_CONFIG;
 
   return {

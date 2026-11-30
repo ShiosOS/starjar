@@ -1,4 +1,4 @@
-# Our Points — Engineering Rules
+# Starjar — Engineering Rules
 
 - Run `pnpm check` before every commit (`cf-typegen`, `typecheck`, `lint`, `deadcode`, `format:check`, `test`, `build`).
 - Runtime-split architecture enforced mechanically by `eslint.config.ts` and `tsconfig.*.json`:

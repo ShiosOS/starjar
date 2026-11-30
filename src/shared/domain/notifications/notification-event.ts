@@ -54,7 +54,7 @@ export interface DiscreetModeConfig {
 
 export const DEFAULT_DISCREET_CONFIG: DiscreetModeConfig = {
   enabled: false,
-  coverTitle: "Our Points",
+  coverTitle: "Starjar",
   coverBody: "New update available",
 };
 

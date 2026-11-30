@@ -5,7 +5,7 @@ describe("createHealthStatus", () => {
   it("constructs a healthy status when SQLite returns 1", () => {
     expect(createHealthStatus(1)).toEqual({
       ok: true,
-      service: "our-points",
+      service: "starjar",
       sqlite: 1,
     });
   });

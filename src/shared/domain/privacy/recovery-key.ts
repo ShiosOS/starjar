@@ -4,7 +4,7 @@ const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 const KEY_BYTE_LENGTH = 32;
 const PAYLOAD_BYTE_LENGTH = KEY_BYTE_LENGTH + 2;
 const ENCODED_CHAR_LENGTH = 55;
-const QR_PREFIX = "our-points:v1:";
+const QR_PREFIX = "starjar:v1:";
 
 function computeCrc16Ccitt(bytes: Uint8Array): number {
   let crc = 0xffff;

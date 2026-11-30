@@ -113,15 +113,15 @@ describe("Deterministic Runtime-Split, Domain & Anti-Slop Guardrails", () => {
       CLIENT_UI_FILE,
       '<script setup lang="ts">\n</script>\n<template><div class="bg-slate-900 text-emerald-400">Bad</div></template>\n',
     );
-    expect(
-      hardcodedPalette.some((m) => m.ruleId === "our-points/no-hardcoded-tailwind-colors"),
-    ).toBe(true);
+    expect(hardcodedPalette.some((m) => m.ruleId === "starjar/no-hardcoded-tailwind-colors")).toBe(
+      true,
+    );
 
     const arbitraryHex = await lintSnippet(
       CLIENT_UI_FILE,
       '<script setup lang="ts">\n</script>\n<template><div class="bg-[#123456]">Bad</div></template>\n',
     );
-    expect(arbitraryHex.some((m) => m.ruleId === "our-points/no-hardcoded-tailwind-colors")).toBe(
+    expect(arbitraryHex.some((m) => m.ruleId === "starjar/no-hardcoded-tailwind-colors")).toBe(
       true,
     );
   });

@@ -1,4 +1,4 @@
-"""Thin end-to-end browser smoke test for Our Points.
+"""Thin end-to-end browser smoke test for Starjar.
 
 Boots the production Cloudflare Worker + built Vue app bundle once in real headless
 Chromium to verify real WebCrypto AES-256-GCM encryption, IndexedDB keystore & offline
@@ -35,7 +35,7 @@ def wait_for_health(url: str, timeout_s: float = 30.0) -> None:
 
 
 def main() -> None:
-    wrangler_config = REPO_ROOT / "dist" / "our_points" / "wrangler.json"
+    wrangler_config = REPO_ROOT / "dist" / "starjar" / "wrangler.json"
     if not wrangler_config.exists():
         raise FileNotFoundError(
             f"Missing built Worker bundle at {wrangler_config}. Run `pnpm build` first."
@@ -44,7 +44,7 @@ def main() -> None:
     if SCREENSHOT_DIR:
         os.makedirs(SCREENSHOT_DIR, exist_ok=True)
 
-    persist_dir = Path(tempfile.mkdtemp(prefix="our-points-smoke-"))
+    persist_dir = Path(tempfile.mkdtemp(prefix="starjar-smoke-"))
     server = subprocess.Popen(
         [
             "node",

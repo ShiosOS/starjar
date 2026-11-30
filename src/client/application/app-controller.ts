@@ -1545,7 +1545,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         currentRawKey,
         pushPayloadAad(eventId),
         {
-          title: `${state.session.profile.currencyEmoji} Our Points Test`,
+          title: `${state.session.profile.currencyEmoji} Starjar Test`,
           body: "End-to-end encrypted push decrypted locally on your device.",
           url: "/",
         },

@@ -32,8 +32,8 @@ export const DEFAULT_HOUSEHOLD_PROFILE: HouseholdProfile = {
   memberBName: "Sam",
   assignerRoleLabel: "Organizer",
   earnerRoleLabel: "Earner",
-  currencyName: "Points",
-  currencyEmoji: "✨",
+  currencyName: "Stars",
+  currencyEmoji: "⭐",
 };
 
 export type HouseholdPresetId = "parent_kid" | "partners" | "roommates" | "custom";
