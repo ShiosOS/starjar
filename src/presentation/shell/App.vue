@@ -17,13 +17,14 @@ import type {
 } from "../../application/household/household-session";
 import type { LiveSyncPort } from "../../application/sync/live-sync-port";
 import type { PointAdjustmentKind } from "../../domain/activity/activity-entry";
-import type { HouseholdProfile } from "../../domain/household/household";
+import type { HouseholdProfile, RoleSwapBalanceMode } from "../../domain/household/household";
 import type { AuthenticatedPartner, PartnerSlot } from "../../domain/household/partner-slot";
 import BalanceHeader from "../components/BalanceHeader.vue";
 import BottomTabBar from "../components/BottomTabBar.vue";
 import type { AppTab } from "../components/navigation";
 import DevPartnerSwitcher from "../components/DevPartnerSwitcher.vue";
 import QuickAdjustSheet from "../components/QuickAdjustSheet.vue";
+import RoleSwapSheet from "../components/RoleSwapSheet.vue";
 import AppCard from "../components/ui/AppCard.vue";
 import ActivityPage from "../pages/ActivityPage.vue";
 import OnboardingPage from "../pages/OnboardingPage.vue";
@@ -49,6 +50,8 @@ const activeTab = ref<AppTab>("activity");
 const adjustSheetOpen = ref(false);
 const adjustSheetKind = ref<PointAdjustmentKind>("bonus");
 const adjustSheetKey = ref(0);
+const roleSwapSheetOpen = ref(false);
+const roleSwapSheetKey = ref(0);
 const liveConnected = ref(false);
 
 const loading = ref(true);
@@ -153,6 +156,7 @@ async function loadAll(): Promise<void> {
 async function switchDevPartner(slot: PartnerSlot): Promise<void> {
   justInitialized.value = false;
   adjustSheetOpen.value = false;
+  roleSwapSheetOpen.value = false;
   props.authClient.setDevPartnerOverride(slot);
   await loadAll();
 }
@@ -255,6 +259,35 @@ async function handleAdjustPoints(payload: {
     activeTab.value = "activity";
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : "Failed to adjust points.";
+  } finally {
+    busy.value = false;
+  }
+}
+
+function openRoleSwapSheet(): void {
+  errorMessage.value = null;
+  roleSwapSheetKey.value += 1;
+  roleSwapSheetOpen.value = true;
+}
+
+async function handleSwapRoles(balanceMode: RoleSwapBalanceMode): Promise<void> {
+  if (session.value?.kind !== "ready") {
+    return;
+  }
+  busy.value = true;
+  errorMessage.value = null;
+  try {
+    const nextSession = await props.sessionService.swapRoles(
+      session.value.rawKey,
+      session.value.profile,
+      balanceMode,
+    );
+    session.value = nextSession;
+    roleSwapSheetOpen.value = false;
+    activeTab.value = "activity";
+    await refreshActivity(nextSession.rawKey);
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : "Failed to swap roles.";
   } finally {
     busy.value = false;
   }
@@ -366,6 +399,7 @@ onUnmounted(() => {
           :error-message="errorMessage"
           :saved-notice="savedNotice"
           @save-profile="handleSaveProfile"
+          @open-role-swap="openRoleSwapSheet"
         />
 
         <QuickAdjustSheet
@@ -378,6 +412,17 @@ onUnmounted(() => {
           :error-message="errorMessage"
           @update:open="adjustSheetOpen = $event"
           @submit="handleAdjustPoints"
+        />
+
+        <RoleSwapSheet
+          :key="roleSwapSheetKey"
+          :open="roleSwapSheetOpen"
+          :household="session.household"
+          :profile="session.profile"
+          :busy="busy"
+          :error-message="errorMessage"
+          @update:open="roleSwapSheetOpen = $event"
+          @confirm="handleSwapRoles"
         />
       </template>
     </div>

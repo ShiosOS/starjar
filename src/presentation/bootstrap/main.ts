@@ -27,6 +27,7 @@ const sessionService = createHouseholdSessionService({
   cipher,
   keyStore,
   platform,
+  createId: () => crypto.randomUUID(),
 });
 
 const activityService = createActivitySessionService({

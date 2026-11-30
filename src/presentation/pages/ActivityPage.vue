@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { ArrowDownLeft, ArrowUpRight, History, RefreshCw } from "@lucide/vue";
+import {
+  ArrowDownLeft,
+  ArrowLeftRight,
+  ArrowUpRight,
+  History,
+  RefreshCw,
+  RotateCcw,
+} from "@lucide/vue";
 import type { DecryptedActivityItem } from "../../application/activity/activity-session";
 import type { ActivityType } from "../../domain/activity/activity-entry";
 import type { HouseholdProfile } from "../../domain/household/household";
@@ -47,6 +54,29 @@ function titleForType(type: ActivityType): string {
   }
 }
 
+function badgeClass(type: ActivityType, delta: number): string {
+  if (type === "role_swapped") {
+    return "bg-accent-soft text-accent";
+  }
+  if (type === "balance_reset") {
+    return "bg-warning/15 text-warning";
+  }
+  return delta >= 0 ? "bg-positive/15 text-positive" : "bg-danger/15 text-danger";
+}
+
+function deltaClass(type: ActivityType, delta: number): string {
+  if (type === "role_swapped") {
+    return "text-accent";
+  }
+  if (delta > 0) {
+    return "text-positive";
+  }
+  if (delta < 0) {
+    return "text-danger";
+  }
+  return "text-ink-muted";
+}
+
 function formatTimestamp(ms: number): string {
   return new Intl.DateTimeFormat(undefined, {
     month: "short",
@@ -56,8 +86,13 @@ function formatTimestamp(ms: number): string {
   }).format(new Date(ms));
 }
 
-function formatDelta(delta: number): string {
-  return delta > 0 ? `+${delta}` : String(delta);
+function formatDelta(type: ActivityType, delta: number): string {
+  if (type === "role_swapped") {
+    return "Swapped";
+  }
+  return delta > 0
+    ? `+${delta} ${props.profile.currencyEmoji}`
+    : `${delta} ${props.profile.currencyEmoji}`;
 }
 </script>
 
@@ -88,10 +123,12 @@ function formatDelta(delta: number): string {
           <div
             :class="[
               'mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl',
-              item.entry.delta >= 0 ? 'bg-positive/15 text-positive' : 'bg-danger/15 text-danger',
+              badgeClass(item.entry.entryType, item.entry.delta),
             ]"
           >
-            <ArrowUpRight v-if="item.entry.delta >= 0" class="h-4 w-4" />
+            <ArrowLeftRight v-if="item.entry.entryType === 'role_swapped'" class="h-4 w-4" />
+            <RotateCcw v-else-if="item.entry.entryType === 'balance_reset'" class="h-4 w-4" />
+            <ArrowUpRight v-else-if="item.entry.delta >= 0" class="h-4 w-4" />
             <ArrowDownLeft v-else class="h-4 w-4" />
           </div>
           <div class="min-w-0">
@@ -107,10 +144,8 @@ function formatDelta(delta: number): string {
         </div>
 
         <div class="shrink-0 text-right tabular-nums">
-          <p
-            :class="['text-sm font-bold', item.entry.delta >= 0 ? 'text-positive' : 'text-danger']"
-          >
-            {{ formatDelta(item.entry.delta) }} {{ profile.currencyEmoji }}
+          <p :class="['text-sm font-bold', deltaClass(item.entry.entryType, item.entry.delta)]">
+            {{ formatDelta(item.entry.entryType, item.entry.delta) }}
           </p>
           <p class="mt-0.5 text-xs text-ink-subtle">Bal {{ item.entry.balanceAfter }}</p>
         </div>
