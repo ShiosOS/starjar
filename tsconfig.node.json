@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "include": [
+    "vite.config.ts",
+    "vitest.config.ts",
+    "eslint.config.ts",
+    "tests/guardrails/**/*.ts",
+    "tests/unit/**/*.ts",
+    "tests/acceptance/pwa-assets.spec.ts"
+  ]
+}
