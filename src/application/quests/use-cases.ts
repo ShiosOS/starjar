@@ -5,9 +5,9 @@ import type { CipherEnvelope } from "../../domain/privacy/cipher-envelope";
 import { Quest, type QuestSnapshot } from "../../domain/quests/quest";
 import type { RecurrenceSchedule } from "../../domain/quests/recurrence";
 import { DomainError } from "../../domain/shared/errors";
+import { questActionResponseSchema } from "../../shared/contracts/wire-schemas";
 import type { HouseholdUnitOfWork } from "../household/household-repository";
-
-const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
+import { requireInitializedHousehold, runIdempotentCommand } from "../household/idempotent-command";
 
 export interface CreateQuestCommand {
   readonly actor: PartnerSlot;
@@ -72,92 +72,6 @@ export interface QuestActionResult {
   readonly replayed: boolean;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
-function isCipherEnvelope(value: unknown): value is CipherEnvelope {
-  return (
-    isRecord(value) &&
-    value["v"] === 1 &&
-    typeof value["iv"] === "string" &&
-    typeof value["ct"] === "string"
-  );
-}
-
-function isHouseholdSnapshot(value: unknown): value is HouseholdSnapshot {
-  return (
-    isRecord(value) &&
-    (value["assignerSlot"] === "partner_a" || value["assignerSlot"] === "partner_b") &&
-    typeof value["balance"] === "number" &&
-    typeof value["keyFingerprint"] === "string" &&
-    isCipherEnvelope(value["encryptedProfile"]) &&
-    typeof value["timezone"] === "string" &&
-    typeof value["version"] === "number" &&
-    typeof value["updatedAt"] === "number"
-  );
-}
-
-function isActivityEntry(value: unknown): value is ActivityEntry {
-  return (
-    isRecord(value) &&
-    typeof value["seq"] === "number" &&
-    typeof value["id"] === "string" &&
-    typeof value["entryType"] === "string" &&
-    typeof value["delta"] === "number" &&
-    typeof value["balanceAfter"] === "number" &&
-    (value["actorSlot"] === "partner_a" || value["actorSlot"] === "partner_b") &&
-    (value["refId"] === null || typeof value["refId"] === "string") &&
-    (value["encryptedMeta"] === null || isCipherEnvelope(value["encryptedMeta"])) &&
-    typeof value["createdAt"] === "number"
-  );
-}
-
-function isQuestSnapshot(value: unknown): value is QuestSnapshot {
-  return (
-    isRecord(value) &&
-    typeof value["id"] === "string" &&
-    isCipherEnvelope(value["encryptedPayload"]) &&
-    typeof value["points"] === "number" &&
-    typeof value["requiresApproval"] === "boolean" &&
-    isRecord(value["recurrence"]) &&
-    typeof value["status"] === "string" &&
-    typeof value["currentCycleKey"] === "string" &&
-    typeof value["streakCount"] === "number" &&
-    typeof value["sortOrder"] === "number" &&
-    typeof value["createdAt"] === "number" &&
-    typeof value["updatedAt"] === "number"
-  );
-}
-
-function parseCachedActionPayload(json: string): {
-  readonly household: HouseholdSnapshot;
-  readonly quest: QuestSnapshot;
-  readonly entry: ActivityEntry | null;
-} | null {
-  try {
-    const parsed: unknown = JSON.parse(json);
-    if (
-      !isRecord(parsed) ||
-      !isHouseholdSnapshot(parsed["household"]) ||
-      !isQuestSnapshot(parsed["quest"])
-    ) {
-      return null;
-    }
-    const rawEntry = parsed["entry"];
-    if (rawEntry !== null && !isActivityEntry(rawEntry)) {
-      return null;
-    }
-    return {
-      household: parsed["household"],
-      quest: parsed["quest"],
-      entry: rawEntry,
-    };
-  } catch {
-    return null;
-  }
-}
-
 export function listQuests(
   uow: HouseholdUnitOfWork,
   nowMs: number,
@@ -184,10 +98,7 @@ export function createQuest(
   nowMs: number,
 ): QuestMutationDto {
   return uow.run((repo) => {
-    const household = repo.get();
-    if (household === null) {
-      throw new DomainError("INVALID_STATE_TRANSITION", "Household has not been initialized.");
-    }
+    const household = requireInitializedHousehold(repo);
     household.assertAssigner(command.actor);
     if (repo.getQuest(command.id) !== null) {
       throw new DomainError("INVALID_STATE_TRANSITION", "A quest with this ID already exists.");
@@ -220,10 +131,7 @@ export function updateQuest(
   nowMs: number,
 ): QuestMutationDto {
   return uow.run((repo) => {
-    const household = repo.get();
-    if (household === null) {
-      throw new DomainError("INVALID_STATE_TRANSITION", "Household has not been initialized.");
-    }
+    const household = requireInitializedHousehold(repo);
     household.assertAssigner(command.actor);
 
     const quest = repo.getQuest(command.id);
@@ -255,10 +163,7 @@ export function archiveQuest(
   nowMs: number,
 ): QuestMutationDto {
   return uow.run((repo) => {
-    const household = repo.get();
-    if (household === null) {
-      throw new DomainError("INVALID_STATE_TRANSITION", "Household has not been initialized.");
-    }
+    const household = requireInitializedHousehold(repo);
     household.assertAssigner(command.actor);
 
     const quest = repo.getQuest(command.id);
@@ -283,77 +188,53 @@ export function completeQuest(
   command: CompleteQuestCommand,
   nowMs: number,
 ): QuestActionResult {
-  const idempotencyKey = command.idempotencyKey.trim();
-  if (idempotencyKey.length === 0 || idempotencyKey.length > 128) {
-    throw new DomainError("INVALID_INPUT", "Idempotency-Key header is required.");
-  }
+  return runIdempotentCommand(uow, {
+    idempotencyKey: command.idempotencyKey,
+    actor: command.actor,
+    nowMs,
+    schema: questActionResponseSchema,
+    execute(repo, household) {
+      household.assertEarner(command.actor);
 
-  return uow.run((repo) => {
-    repo.pruneIdempotencyKeys(nowMs - IDEMPOTENCY_TTL_MS);
-
-    const existing = repo.getIdempotentResult(idempotencyKey, command.actor);
-    if (existing !== null) {
-      const cached = parseCachedActionPayload(existing.responseJson);
-      if (cached !== null) {
-        return { ...cached, replayed: true };
+      const quest = repo.getQuest(command.questId);
+      if (quest === null) {
+        throw new DomainError("INVALID_STATE_TRANSITION", "Quest not found.");
       }
-    }
 
-    const household = repo.get();
-    if (household === null) {
-      throw new DomainError("INVALID_STATE_TRANSITION", "Household has not been initialized.");
-    }
-    household.assertEarner(command.actor);
+      quest.syncCycle(nowMs, household.toSnapshot().timezone);
+      const snapshotBefore = quest.toSnapshot();
+      let savedEntry: ActivityEntry | null = null;
 
-    const quest = repo.getQuest(command.questId);
-    if (quest === null) {
-      throw new DomainError("INVALID_STATE_TRANSITION", "Quest not found.");
-    }
+      if (snapshotBefore.requiresApproval) {
+        quest.submitForApproval({
+          submissionId: command.submissionId,
+          pendingNoteEnc: command.encryptedNote,
+          nowMs,
+        });
+        household.touchVersion(nowMs);
+      } else {
+        quest.completeDirect(nowMs);
+        const newEntry = household.creditQuestPoints({
+          actor: command.actor,
+          entryType: "quest_completed",
+          points: snapshotBefore.points,
+          questId: snapshotBefore.id,
+          entryId: command.entryId,
+          encryptedMeta: command.encryptedActivityMeta,
+          nowMs,
+        });
+        savedEntry = repo.appendActivity(newEntry);
+      }
 
-    quest.syncCycle(nowMs, household.toSnapshot().timezone);
-    const snapshotBefore = quest.toSnapshot();
-    let savedEntry: ActivityEntry | null = null;
+      repo.saveQuest(quest);
+      repo.save(household);
 
-    if (snapshotBefore.requiresApproval) {
-      quest.submitForApproval({
-        submissionId: command.submissionId,
-        pendingNoteEnc: command.encryptedNote,
-        nowMs,
-      });
-      household.touchVersion(nowMs);
-    } else {
-      quest.completeDirect(nowMs);
-      const newEntry = household.creditQuestPoints({
-        actor: command.actor,
-        entryType: "quest_completed",
-        points: snapshotBefore.points,
-        questId: snapshotBefore.id,
-        entryId: command.entryId,
-        encryptedMeta: command.encryptedActivityMeta,
-        nowMs,
-      });
-      savedEntry = repo.appendActivity(newEntry);
-    }
-
-    repo.saveQuest(quest);
-    repo.save(household);
-    const householdSnap = household.toSnapshot();
-    const questSnap = quest.toSnapshot();
-
-    repo.saveIdempotentResult(
-      idempotencyKey,
-      command.actor,
-      200,
-      JSON.stringify({ household: householdSnap, quest: questSnap, entry: savedEntry }),
-      nowMs,
-    );
-
-    return {
-      household: householdSnap,
-      quest: questSnap,
-      entry: savedEntry,
-      replayed: false,
-    };
+      return {
+        household: household.toSnapshot(),
+        quest: quest.toSnapshot(),
+        entry: savedEntry,
+      };
+    },
   });
 }
 
@@ -362,65 +243,41 @@ export function approveQuest(
   command: ApproveQuestCommand,
   nowMs: number,
 ): QuestActionResult {
-  const idempotencyKey = command.idempotencyKey.trim();
-  if (idempotencyKey.length === 0 || idempotencyKey.length > 128) {
-    throw new DomainError("INVALID_INPUT", "Idempotency-Key header is required.");
-  }
+  return runIdempotentCommand(uow, {
+    idempotencyKey: command.idempotencyKey,
+    actor: command.actor,
+    nowMs,
+    schema: questActionResponseSchema,
+    execute(repo, household) {
+      household.assertAssigner(command.actor);
 
-  return uow.run((repo) => {
-    repo.pruneIdempotencyKeys(nowMs - IDEMPOTENCY_TTL_MS);
-
-    const existing = repo.getIdempotentResult(idempotencyKey, command.actor);
-    if (existing !== null) {
-      const cached = parseCachedActionPayload(existing.responseJson);
-      if (cached !== null) {
-        return { ...cached, replayed: true };
+      const quest = repo.getQuest(command.questId);
+      if (quest === null) {
+        throw new DomainError("INVALID_STATE_TRANSITION", "Quest not found.");
       }
-    }
 
-    const household = repo.get();
-    if (household === null) {
-      throw new DomainError("INVALID_STATE_TRANSITION", "Household has not been initialized.");
-    }
-    household.assertAssigner(command.actor);
+      const snapshotBefore = quest.toSnapshot();
+      quest.approve(nowMs);
+      const newEntry = household.creditQuestPoints({
+        actor: command.actor,
+        entryType: "quest_approved",
+        points: snapshotBefore.points,
+        questId: snapshotBefore.id,
+        entryId: command.entryId,
+        encryptedMeta: command.encryptedActivityMeta,
+        nowMs,
+      });
+      const savedEntry = repo.appendActivity(newEntry);
 
-    const quest = repo.getQuest(command.questId);
-    if (quest === null) {
-      throw new DomainError("INVALID_STATE_TRANSITION", "Quest not found.");
-    }
+      repo.saveQuest(quest);
+      repo.save(household);
 
-    const snapshotBefore = quest.toSnapshot();
-    quest.approve(nowMs);
-    const newEntry = household.creditQuestPoints({
-      actor: command.actor,
-      entryType: "quest_approved",
-      points: snapshotBefore.points,
-      questId: snapshotBefore.id,
-      entryId: command.entryId,
-      encryptedMeta: command.encryptedActivityMeta,
-      nowMs,
-    });
-    const savedEntry = repo.appendActivity(newEntry);
-
-    repo.saveQuest(quest);
-    repo.save(household);
-    const householdSnap = household.toSnapshot();
-    const questSnap = quest.toSnapshot();
-
-    repo.saveIdempotentResult(
-      idempotencyKey,
-      command.actor,
-      200,
-      JSON.stringify({ household: householdSnap, quest: questSnap, entry: savedEntry }),
-      nowMs,
-    );
-
-    return {
-      household: householdSnap,
-      quest: questSnap,
-      entry: savedEntry,
-      replayed: false,
-    };
+      return {
+        household: household.toSnapshot(),
+        quest: quest.toSnapshot(),
+        entry: savedEntry,
+      };
+    },
   });
 }
 
@@ -430,10 +287,7 @@ export function rejectQuest(
   nowMs: number,
 ): QuestActionResult {
   return uow.run((repo) => {
-    const household = repo.get();
-    if (household === null) {
-      throw new DomainError("INVALID_STATE_TRANSITION", "Household has not been initialized.");
-    }
+    const household = requireInitializedHousehold(repo);
     household.assertAssigner(command.actor);
 
     const quest = repo.getQuest(command.questId);

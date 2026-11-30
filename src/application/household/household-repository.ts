@@ -7,7 +7,6 @@ import type { Redemption } from "../../domain/rewards/redemption";
 import type { Reward } from "../../domain/rewards/reward";
 
 export interface StoredIdempotencyRecord {
-  readonly statusCode: number;
   readonly responseJson: string;
 }
 
@@ -31,13 +30,7 @@ export interface HouseholdRepository {
   upsertPushSubscription(subscription: PushSubscriptionRecord): void;
   deletePushSubscription(endpoint: string, partnerSlot?: PartnerSlot): void;
   getIdempotentResult(key: string, actor: PartnerSlot): StoredIdempotencyRecord | null;
-  saveIdempotentResult(
-    key: string,
-    actor: PartnerSlot,
-    statusCode: number,
-    responseJson: string,
-    nowMs: number,
-  ): void;
+  saveIdempotentResult(key: string, actor: PartnerSlot, responseJson: string, nowMs: number): void;
   pruneIdempotencyKeys(olderThanMs: number): void;
 }
 

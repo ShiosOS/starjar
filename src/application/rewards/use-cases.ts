@@ -5,9 +5,9 @@ import type { CipherEnvelope } from "../../domain/privacy/cipher-envelope";
 import { Redemption, type RedemptionSnapshot } from "../../domain/rewards/redemption";
 import { Reward, type RewardSnapshot } from "../../domain/rewards/reward";
 import { DomainError } from "../../domain/shared/errors";
+import { redemptionActionResponseSchema } from "../../shared/contracts/wire-schemas";
 import type { HouseholdUnitOfWork } from "../household/household-repository";
-
-const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
+import { requireInitializedHousehold, runIdempotentCommand } from "../household/idempotent-command";
 
 export interface CreateRewardCommand {
   readonly actor: PartnerSlot;
@@ -72,100 +72,6 @@ export interface RedemptionActionResult {
   readonly replayed: boolean;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
-function isCipherEnvelope(value: unknown): value is CipherEnvelope {
-  return (
-    isRecord(value) &&
-    value["v"] === 1 &&
-    typeof value["iv"] === "string" &&
-    typeof value["ct"] === "string"
-  );
-}
-
-function isHouseholdSnapshot(value: unknown): value is HouseholdSnapshot {
-  return (
-    isRecord(value) &&
-    (value["assignerSlot"] === "partner_a" || value["assignerSlot"] === "partner_b") &&
-    typeof value["balance"] === "number" &&
-    typeof value["keyFingerprint"] === "string" &&
-    isCipherEnvelope(value["encryptedProfile"]) &&
-    typeof value["timezone"] === "string" &&
-    typeof value["version"] === "number" &&
-    typeof value["updatedAt"] === "number"
-  );
-}
-
-function isRewardSnapshot(value: unknown): value is RewardSnapshot {
-  return (
-    isRecord(value) &&
-    typeof value["id"] === "string" &&
-    isCipherEnvelope(value["encryptedPayload"]) &&
-    typeof value["cost"] === "number" &&
-    typeof value["active"] === "boolean" &&
-    typeof value["sortOrder"] === "number"
-  );
-}
-
-function isRedemptionSnapshot(value: unknown): value is RedemptionSnapshot {
-  return (
-    isRecord(value) &&
-    typeof value["id"] === "string" &&
-    typeof value["rewardId"] === "string" &&
-    isCipherEnvelope(value["encryptedSnapshot"]) &&
-    typeof value["cost"] === "number" &&
-    typeof value["status"] === "string" &&
-    (value["redeemedBy"] === "partner_a" || value["redeemedBy"] === "partner_b")
-  );
-}
-
-function isActivityEntry(value: unknown): value is ActivityEntry {
-  return (
-    isRecord(value) &&
-    typeof value["seq"] === "number" &&
-    typeof value["id"] === "string" &&
-    typeof value["entryType"] === "string" &&
-    typeof value["delta"] === "number" &&
-    typeof value["balanceAfter"] === "number"
-  );
-}
-
-function parseCachedRedemptionAction(json: string): {
-  readonly household: HouseholdSnapshot;
-  readonly reward: RewardSnapshot | null;
-  readonly redemption: RedemptionSnapshot;
-  readonly entry: ActivityEntry | null;
-} | null {
-  try {
-    const parsed: unknown = JSON.parse(json);
-    if (
-      !isRecord(parsed) ||
-      !isHouseholdSnapshot(parsed["household"]) ||
-      !isRedemptionSnapshot(parsed["redemption"])
-    ) {
-      return null;
-    }
-    const rawReward = parsed["reward"];
-    if (rawReward !== null && !isRewardSnapshot(rawReward)) {
-      return null;
-    }
-    const rawEntry = parsed["entry"];
-    if (rawEntry !== null && !isActivityEntry(rawEntry)) {
-      return null;
-    }
-    return {
-      household: parsed["household"],
-      reward: rawReward,
-      redemption: parsed["redemption"],
-      entry: rawEntry,
-    };
-  } catch {
-    return null;
-  }
-}
-
 export function listShop(uow: HouseholdUnitOfWork, includeInactive = false): ShopDto {
   return uow.run((repo) => ({
     rewards: repo.listRewards(includeInactive).map((reward) => reward.toSnapshot()),
@@ -179,10 +85,7 @@ export function createReward(
   nowMs: number,
 ): RewardMutationDto {
   return uow.run((repo) => {
-    const household = repo.get();
-    if (household === null) {
-      throw new DomainError("INVALID_STATE_TRANSITION", "Household has not been initialized.");
-    }
+    const household = requireInitializedHousehold(repo);
     household.assertAssigner(command.actor);
     if (repo.getReward(command.id) !== null) {
       throw new DomainError("INVALID_STATE_TRANSITION", "A reward with this ID already exists.");
@@ -214,10 +117,7 @@ export function updateReward(
   nowMs: number,
 ): RewardMutationDto {
   return uow.run((repo) => {
-    const household = repo.get();
-    if (household === null) {
-      throw new DomainError("INVALID_STATE_TRANSITION", "Household has not been initialized.");
-    }
+    const household = requireInitializedHousehold(repo);
     household.assertAssigner(command.actor);
 
     const reward = repo.getReward(command.id);
@@ -249,69 +149,52 @@ export function redeemReward(
   command: RedeemRewardCommand,
   nowMs: number,
 ): RedemptionActionResult {
-  const idempotencyKey = command.idempotencyKey.trim();
-  if (idempotencyKey.length === 0 || idempotencyKey.length > 128) {
-    throw new DomainError("INVALID_INPUT", "Idempotency-Key header is required.");
-  }
+  return runIdempotentCommand(uow, {
+    idempotencyKey: command.idempotencyKey,
+    actor: command.actor,
+    nowMs,
+    schema: redemptionActionResponseSchema,
+    execute(repo, household) {
+      household.assertEarner(command.actor);
 
-  return uow.run((repo) => {
-    repo.pruneIdempotencyKeys(nowMs - IDEMPOTENCY_TTL_MS);
-
-    const existing = repo.getIdempotentResult(idempotencyKey, command.actor);
-    if (existing !== null) {
-      const cached = parseCachedRedemptionAction(existing.responseJson);
-      if (cached !== null) {
-        return { ...cached, replayed: true };
+      const reward = repo.getReward(command.rewardId);
+      if (reward === null) {
+        throw new DomainError("INVALID_STATE_TRANSITION", "Reward not found.");
       }
-    }
 
-    const household = repo.get();
-    if (household === null) {
-      throw new DomainError("INVALID_STATE_TRANSITION", "Household has not been initialized.");
-    }
-    household.assertEarner(command.actor);
+      const rewardBefore = reward.toSnapshot();
+      reward.recordRedemption(nowMs);
 
-    const reward = repo.getReward(command.rewardId);
-    if (reward === null) {
-      throw new DomainError("INVALID_STATE_TRANSITION", "Reward not found.");
-    }
+      const newEntry = household.redeemRewardPoints({
+        actor: command.actor,
+        cost: rewardBefore.cost,
+        redemptionId: command.redemptionId,
+        entryId: command.entryId,
+        encryptedMeta: command.encryptedActivityMeta,
+        nowMs,
+      });
 
-    const rewardBefore = reward.toSnapshot();
-    reward.recordRedemption(nowMs);
+      const redemption = Redemption.createPending({
+        id: command.redemptionId,
+        rewardId: rewardBefore.id,
+        encryptedSnapshot: command.encryptedSnapshot,
+        cost: rewardBefore.cost,
+        redeemedBy: command.actor,
+        nowMs,
+      });
 
-    const newEntry = household.redeemRewardPoints({
-      actor: command.actor,
-      cost: rewardBefore.cost,
-      redemptionId: command.redemptionId,
-      entryId: command.entryId,
-      encryptedMeta: command.encryptedActivityMeta,
-      nowMs,
-    });
+      repo.saveReward(reward);
+      repo.saveRedemption(redemption);
+      repo.save(household);
+      const savedEntry = repo.appendActivity(newEntry);
 
-    const redemption = Redemption.createPending({
-      id: command.redemptionId,
-      rewardId: rewardBefore.id,
-      encryptedSnapshot: command.encryptedSnapshot,
-      cost: rewardBefore.cost,
-      redeemedBy: command.actor,
-      nowMs,
-    });
-
-    repo.saveReward(reward);
-    repo.saveRedemption(redemption);
-    repo.save(household);
-    const savedEntry = repo.appendActivity(newEntry);
-
-    const payload = {
-      household: household.toSnapshot(),
-      reward: reward.toSnapshot(),
-      redemption: redemption.toSnapshot(),
-      entry: savedEntry,
-    };
-
-    repo.saveIdempotentResult(idempotencyKey, command.actor, 201, JSON.stringify(payload), nowMs);
-
-    return { ...payload, replayed: false };
+      return {
+        household: household.toSnapshot(),
+        reward: reward.toSnapshot(),
+        redemption: redemption.toSnapshot(),
+        entry: savedEntry,
+      };
+    },
   });
 }
 
@@ -320,49 +203,32 @@ export function fulfillRedemption(
   command: FulfillRedemptionCommand,
   nowMs: number,
 ): RedemptionActionResult {
-  const idempotencyKey = command.idempotencyKey.trim();
-  if (idempotencyKey.length === 0 || idempotencyKey.length > 128) {
-    throw new DomainError("INVALID_INPUT", "Idempotency-Key header is required.");
-  }
+  return runIdempotentCommand(uow, {
+    idempotencyKey: command.idempotencyKey,
+    actor: command.actor,
+    nowMs,
+    schema: redemptionActionResponseSchema,
+    execute(repo, household) {
+      household.assertAssigner(command.actor);
 
-  return uow.run((repo) => {
-    repo.pruneIdempotencyKeys(nowMs - IDEMPOTENCY_TTL_MS);
-
-    const existing = repo.getIdempotentResult(idempotencyKey, command.actor);
-    if (existing !== null) {
-      const cached = parseCachedRedemptionAction(existing.responseJson);
-      if (cached !== null) {
-        return { ...cached, replayed: true };
+      const redemption = repo.getRedemption(command.redemptionId);
+      if (redemption === null) {
+        throw new DomainError("INVALID_STATE_TRANSITION", "Redemption not found.");
       }
-    }
 
-    const household = repo.get();
-    if (household === null) {
-      throw new DomainError("INVALID_STATE_TRANSITION", "Household has not been initialized.");
-    }
-    household.assertAssigner(command.actor);
+      redemption.fulfill(command.encryptedResolvedNote, nowMs);
+      household.touchVersion(nowMs);
+      repo.saveRedemption(redemption);
+      repo.save(household);
 
-    const redemption = repo.getRedemption(command.redemptionId);
-    if (redemption === null) {
-      throw new DomainError("INVALID_STATE_TRANSITION", "Redemption not found.");
-    }
-
-    redemption.fulfill(command.encryptedResolvedNote, nowMs);
-    household.touchVersion(nowMs);
-    repo.saveRedemption(redemption);
-    repo.save(household);
-
-    const reward = repo.getReward(redemption.toSnapshot().rewardId);
-    const payload = {
-      household: household.toSnapshot(),
-      reward: reward?.toSnapshot() ?? null,
-      redemption: redemption.toSnapshot(),
-      entry: null,
-    };
-
-    repo.saveIdempotentResult(idempotencyKey, command.actor, 200, JSON.stringify(payload), nowMs);
-
-    return { ...payload, replayed: false };
+      const reward = repo.getReward(redemption.toSnapshot().rewardId);
+      return {
+        household: household.toSnapshot(),
+        reward: reward?.toSnapshot() ?? null,
+        redemption: redemption.toSnapshot(),
+        entry: null,
+      };
+    },
   });
 }
 
@@ -371,64 +237,47 @@ export function refundRedemption(
   command: RefundRedemptionCommand,
   nowMs: number,
 ): RedemptionActionResult {
-  const idempotencyKey = command.idempotencyKey.trim();
-  if (idempotencyKey.length === 0 || idempotencyKey.length > 128) {
-    throw new DomainError("INVALID_INPUT", "Idempotency-Key header is required.");
-  }
+  return runIdempotentCommand(uow, {
+    idempotencyKey: command.idempotencyKey,
+    actor: command.actor,
+    nowMs,
+    schema: redemptionActionResponseSchema,
+    execute(repo, household) {
+      household.assertAssigner(command.actor);
 
-  return uow.run((repo) => {
-    repo.pruneIdempotencyKeys(nowMs - IDEMPOTENCY_TTL_MS);
-
-    const existing = repo.getIdempotentResult(idempotencyKey, command.actor);
-    if (existing !== null) {
-      const cached = parseCachedRedemptionAction(existing.responseJson);
-      if (cached !== null) {
-        return { ...cached, replayed: true };
+      const redemption = repo.getRedemption(command.redemptionId);
+      if (redemption === null) {
+        throw new DomainError("INVALID_STATE_TRANSITION", "Redemption not found.");
       }
-    }
 
-    const household = repo.get();
-    if (household === null) {
-      throw new DomainError("INVALID_STATE_TRANSITION", "Household has not been initialized.");
-    }
-    household.assertAssigner(command.actor);
+      const redemptionBefore = redemption.toSnapshot();
+      redemption.refund(command.encryptedResolvedNote, nowMs);
 
-    const redemption = repo.getRedemption(command.redemptionId);
-    if (redemption === null) {
-      throw new DomainError("INVALID_STATE_TRANSITION", "Redemption not found.");
-    }
+      const reward = repo.getReward(redemptionBefore.rewardId);
+      if (reward !== null) {
+        reward.restoreStockOnRefund(nowMs);
+        repo.saveReward(reward);
+      }
 
-    const redemptionBefore = redemption.toSnapshot();
-    redemption.refund(command.encryptedResolvedNote, nowMs);
+      const newEntry = household.refundRewardPoints({
+        actor: command.actor,
+        cost: redemptionBefore.cost,
+        redemptionId: redemptionBefore.id,
+        entryId: command.entryId,
+        encryptedMeta: command.encryptedActivityMeta,
+        nowMs,
+      });
 
-    const reward = repo.getReward(redemptionBefore.rewardId);
-    if (reward !== null) {
-      reward.restoreStockOnRefund(nowMs);
-      repo.saveReward(reward);
-    }
+      repo.saveRedemption(redemption);
+      repo.save(household);
+      const savedEntry = repo.appendActivity(newEntry);
 
-    const newEntry = household.refundRewardPoints({
-      actor: command.actor,
-      cost: redemptionBefore.cost,
-      redemptionId: redemptionBefore.id,
-      entryId: command.entryId,
-      encryptedMeta: command.encryptedActivityMeta,
-      nowMs,
-    });
-
-    repo.saveRedemption(redemption);
-    repo.save(household);
-    const savedEntry = repo.appendActivity(newEntry);
-
-    const payload = {
-      household: household.toSnapshot(),
-      reward: reward?.toSnapshot() ?? null,
-      redemption: redemption.toSnapshot(),
-      entry: savedEntry,
-    };
-
-    repo.saveIdempotentResult(idempotencyKey, command.actor, 200, JSON.stringify(payload), nowMs);
-
-    return { ...payload, replayed: false };
+      return {
+        household: household.toSnapshot(),
+        reward: reward?.toSnapshot() ?? null,
+        redemption: redemption.toSnapshot(),
+        entry: savedEntry,
+      };
+    },
   });
 }

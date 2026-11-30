@@ -725,13 +725,12 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
         if (row === undefined) {
           return null;
         }
-        return { statusCode: row.status_code, responseJson: row.response_json };
+        return { responseJson: row.response_json };
       },
 
       saveIdempotentResult(
         key: string,
         actor: PartnerSlot,
-        statusCode: number,
         responseJson: string,
         nowMs: number,
       ): void {
@@ -740,7 +739,7 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
            VALUES (?, ?, ?, ?, ?)`,
           key,
           actor,
-          statusCode,
+          0,
           responseJson,
           nowMs,
         );
