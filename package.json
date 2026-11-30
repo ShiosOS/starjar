@@ -14,12 +14,14 @@
     "format:check": "prettier --check .",
     "test": "vitest run",
     "test:unit": "vitest run --project unit",
+    "test:coverage": "vitest run --project unit --coverage",
     "test:workers": "vitest run --project workers",
+    "test:smoke": "python3 tests/e2e/smoke.py",
     "icons:generate": "node scripts/generate-icons.mjs",
     "vapid:generate": "node scripts/generate-vapid.mjs",
     "deadcode": "knip",
     "cf-typegen": "wrangler types",
-    "check": "pnpm cf-typegen && pnpm typecheck && pnpm lint && pnpm deadcode && pnpm format:check && pnpm test && pnpm build"
+    "check": "pnpm cf-typegen && pnpm typecheck && pnpm lint && pnpm deadcode && pnpm format:check && pnpm test:coverage && pnpm test:workers && pnpm build"
   },
   "dependencies": {
     "@block65/webcrypto-web-push": "^2.0.0",
@@ -42,10 +44,12 @@
     "@types/node": "^22.15.0",
     "@types/qrcode": "^1.5.6",
     "@vitejs/plugin-vue": "^6.0.11",
+    "@vitest/coverage-v8": "4.1.12",
     "eslint": "^10.16.0",
     "eslint-import-resolver-typescript": "^4.4.4",
     "eslint-plugin-boundaries": "^7.4.5",
     "eslint-plugin-vue": "^10.13.0",
+    "fast-check": "^4.11.0",
     "globals": "^16.0.0",
     "knip": "^6.49.0",
     "prettier": "^3.10.1",

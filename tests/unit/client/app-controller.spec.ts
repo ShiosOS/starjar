@@ -865,4 +865,167 @@ describe("AppController headless client workflows", () => {
     }
     expect(state.activityItems[0]?.note).toBe("Cached bonus");
   });
+
+  it("handles profile edits, quest edit/reject/archive, reward edit/refund, and activity pagination", async () => {
+    const h = createTestHarness();
+    await h.controller.start();
+    await h.controller.initializeHousehold("partner_a");
+    const key = h.controller.getRecoveryKey() ?? "";
+
+    // Update household labels
+    expect(
+      await h.controller.updateProfile({
+        ...DEFAULT_HOUSEHOLD_PROFILE,
+        partnerAName: "Jordan",
+        partnerBName: "Taylor",
+        currencyName: "Hearts",
+        currencyEmoji: "💛",
+      }),
+    ).toBe(true);
+    expect(h.controller.getState().savedNotice).toContain("saved");
+
+    // Create, edit, reject, and archive a quest
+    expect(
+      await h.controller.saveQuest(null, {
+        title: "Clean Kitchen",
+        description: "Counters and sink",
+        points: 20,
+        requiresApproval: true,
+        recurrence: { type: "none" },
+      }),
+    ).toBe(true);
+    const createdQuest = h.controller.getState().questItems[0];
+    expect(createdQuest).toBeDefined();
+    if (createdQuest !== undefined) {
+      expect(
+        await h.controller.saveQuest(createdQuest.quest.id, {
+          title: "Deep Clean Kitchen",
+          description: "Includes stove",
+          points: 25,
+          requiresApproval: true,
+          recurrence: { type: "daily" },
+        }),
+      ).toBe(true);
+      expect(h.controller.getState().questItems[0]?.payload.title).toBe("Deep Clean Kitchen");
+
+      // Partner B submits -> Partner A rejects with feedback -> Partner A archives
+      await h.controller.switchDevPartner("partner_b");
+      await h.controller.pairWithKeyInput(key);
+      const updatedQuest = h.controller.getState().questItems[0];
+      if (updatedQuest !== undefined) {
+        expect(await h.controller.completeQuest(updatedQuest, "Done!")).toBe(true);
+      }
+      await h.controller.switchDevPartner("partner_a");
+      const pendingQuest = h.controller.getState().questItems[0];
+      if (pendingQuest !== undefined) {
+        expect(await h.controller.rejectQuest(pendingQuest, "Please wipe stove too")).toBe(true);
+        expect(h.controller.getState().questItems[0]?.lastRejectionNote).toBe(
+          "Please wipe stove too",
+        );
+        expect(await h.controller.archiveQuest(pendingQuest.quest.id)).toBe(true);
+        expect(h.controller.getState().questItems).toHaveLength(0);
+      }
+    }
+
+    // Create, edit, redeem, and refund a reward
+    await h.controller.adjustPoints({ kind: "bonus", amount: 50, note: "Seed balance" });
+    expect(
+      await h.controller.saveReward(null, {
+        title: "Coffee Run",
+        description: "Iced latte",
+        cost: 15,
+        stockRemaining: 5,
+        cooldownHours: null,
+        active: true,
+      }),
+    ).toBe(true);
+    const reward = h.controller.getState().rewardItems[0];
+    if (reward !== undefined) {
+      expect(
+        await h.controller.saveReward(reward.reward.id, {
+          title: "Fancy Coffee Run",
+          description: "Oat milk latte",
+          cost: 20,
+          stockRemaining: 4,
+          cooldownHours: 12,
+          active: true,
+        }),
+      ).toBe(true);
+      await h.controller.switchDevPartner("partner_b");
+      const editedReward = h.controller.getState().rewardItems[0];
+      if (editedReward !== undefined) {
+        expect(await h.controller.redeemReward(editedReward)).toBe(true);
+      }
+      await h.controller.switchDevPartner("partner_a");
+      const pendingRedemption = h.controller.getState().redemptionItems[0];
+      if (pendingRedemption !== undefined) {
+        expect(await h.controller.refundRedemption(pendingRedemption, "Shop closed")).toBe(true);
+        expect(h.controller.getState().redemptionItems[0]?.redemption.status).toBe("refunded");
+        expect(h.controller.getState().redemptionItems[0]?.resolvedNote).toBe("Shop closed");
+      }
+    }
+
+    // Refresh & loadMoreActivity
+    await h.controller.refreshActivity();
+    await h.controller.loadMoreActivity();
+    expect(h.controller.getState().activityItems.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("manages push subscriptions, discreet mode, theme preferences, and on-device PIN privacy lock", async () => {
+    const h = createTestHarness();
+    await h.controller.start();
+    await h.controller.initializeHousehold("partner_a");
+
+    // Push config, subscriptions, discreet mode, and test push
+    const cfg = await h.controller.getPushConfig();
+    expect(cfg.configured).toBe(false);
+    await h.controller.savePushSubscription({
+      endpoint: "https://push.example.test/sub-1",
+      p256dh: "p256dh-placeholder",
+      auth: "auth-placeholder",
+      enabledEvents: ["points_adjusted", "quest_approved"],
+    });
+    const events = await h.controller.getActivePushEvents("https://push.example.test/sub-1");
+    expect(events).toEqual(["points_adjusted", "quest_approved"]);
+    const testResult = await h.controller.sendTestPush();
+    expect(testResult.sent).toBe(1);
+    await h.controller.removePushSubscription("https://push.example.test/sub-1");
+
+    const savedDiscreet = await h.controller.saveDiscreetConfig({
+      enabled: true,
+      coverTitle: "Calendar",
+      coverBody: "Reminder updated",
+    });
+    expect(savedDiscreet.enabled).toBe(true);
+    expect((await h.controller.loadDiscreetConfig()).coverTitle).toBe("Calendar");
+
+    // Theme update
+    h.controller.updateTheme({ preset: "warm", mode: "light" });
+    expect(h.controller.getState().theme).toEqual({ preset: "warm", mode: "light" });
+
+    // Privacy lock: enable PIN, lock, reject wrong PIN, unlock with right PIN, toggle blur, disable
+    await h.controller.enablePin("1234", true);
+    expect(h.controller.getState().privacyLockConfig.pinEnabled).toBe(true);
+
+    h.controller.lockNow();
+    expect(h.controller.getState().isLocked).toBe(true);
+    await h.controller.verifyPin("9999");
+    expect(h.controller.getState().isLocked).toBe(true);
+    expect(h.controller.getState().lockError).toContain("Incorrect");
+
+    await h.controller.verifyPin("1234");
+    expect(h.controller.getState().isLocked).toBe(false);
+
+    await h.controller.disablePin();
+    expect(h.controller.getState().privacyLockConfig.pinEnabled).toBe(false);
+
+    await h.controller.setBlurOnBackground(true);
+    h.controller.lockOnBackground();
+    expect(h.controller.getState().isLocked).toBe(true);
+    h.controller.dismissBlur();
+    expect(h.controller.getState().isLocked).toBe(false);
+
+    h.controller.clearError();
+    h.controller.dispose();
+  });
 });

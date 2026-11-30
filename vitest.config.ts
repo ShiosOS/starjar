@@ -3,6 +3,18 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
+    coverage: {
+      provider: "v8",
+      include: ["src/shared/domain/**/*.ts", "src/client/application/**/*.ts"],
+      exclude: ["**/*.vue", "**/ports.ts"],
+      reporter: ["text", "text-summary"],
+      thresholds: {
+        lines: 80,
+        functions: 80,
+        statements: 80,
+        branches: 70,
+      },
+    },
     projects: [
       {
         test: {

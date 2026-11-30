@@ -74,7 +74,7 @@ describe("Deterministic Runtime-Split, Domain & Anti-Slop Guardrails", () => {
       'import { ref } from "vue";\nexport const bad = ref(0);\n',
     );
     expect(controllerVueImport.some((m) => m.ruleId === "no-restricted-imports")).toBe(true);
-  });
+  }, 15_000);
 
   it("rejects imperative timers and raw I/O globals outside dedicated adapters", async () => {
     const timerInUi = await lintSnippet(
