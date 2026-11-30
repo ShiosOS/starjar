@@ -20,29 +20,39 @@ import type {
   QuestDraftInput,
   QuestSessionService,
 } from "../../application/quests/quest-session";
+import type {
+  DecryptedRedemptionItem,
+  DecryptedRewardItem,
+  RewardDraftInput,
+  RewardSessionService,
+} from "../../application/rewards/reward-session";
 import type { LiveSyncPort } from "../../application/sync/live-sync-port";
 import type { PointAdjustmentKind } from "../../domain/activity/activity-entry";
 import type { HouseholdProfile, RoleSwapBalanceMode } from "../../domain/household/household";
 import type { AuthenticatedPartner, PartnerSlot } from "../../domain/household/partner-slot";
 import BalanceHeader from "../components/BalanceHeader.vue";
 import BottomTabBar from "../components/BottomTabBar.vue";
-import type { AppTab } from "../components/navigation";
 import DevPartnerSwitcher from "../components/DevPartnerSwitcher.vue";
+import type { AppTab } from "../components/navigation";
 import QuestActionSheet from "../components/QuestActionSheet.vue";
 import QuestFormSheet from "../components/QuestFormSheet.vue";
 import QuickAdjustSheet from "../components/QuickAdjustSheet.vue";
+import RedemptionResolveSheet from "../components/RedemptionResolveSheet.vue";
+import RewardFormSheet from "../components/RewardFormSheet.vue";
 import RoleSwapSheet from "../components/RoleSwapSheet.vue";
 import AppCard from "../components/ui/AppCard.vue";
 import ActivityPage from "../pages/ActivityPage.vue";
 import OnboardingPage from "../pages/OnboardingPage.vue";
 import ProfileSettingsPage from "../pages/ProfileSettingsPage.vue";
 import QuestsPage from "../pages/QuestsPage.vue";
+import ShopPage from "../pages/ShopPage.vue";
 
 const props = defineProps<{
   authClient: AuthSessionClientPort;
   sessionService: HouseholdSessionService;
   activityService: ActivitySessionService;
   questService: QuestSessionService;
+  rewardService: RewardSessionService;
   liveSync: LiveSyncPort;
   qrGenerator: QrCodeGeneratorPort;
   qrDecoder: QrDecoderPort;
@@ -56,6 +66,9 @@ const activityHasMore = ref(false);
 const loadingActivity = ref(false);
 const questItems = ref<readonly DecryptedQuestItem[]>([]);
 const loadingQuests = ref(false);
+const rewardItems = ref<readonly DecryptedRewardItem[]>([]);
+const redemptionItems = ref<readonly DecryptedRedemptionItem[]>([]);
+const loadingShop = ref(false);
 
 const activeTab = ref<AppTab>("quests");
 const adjustSheetOpen = ref(false);
@@ -70,6 +83,13 @@ const questActionSheetOpen = ref(false);
 const questActionSheetKey = ref(0);
 const questActionMode = ref<"complete" | "reject">("complete");
 const questActionItem = ref<DecryptedQuestItem | null>(null);
+const rewardSheetOpen = ref(false);
+const rewardSheetKey = ref(0);
+const editingReward = ref<DecryptedRewardItem | null>(null);
+const resolveSheetOpen = ref(false);
+const resolveSheetKey = ref(0);
+const resolveSheetMode = ref<"fulfill" | "refund">("fulfill");
+const resolveSheetItem = ref<DecryptedRedemptionItem | null>(null);
 const liveConnected = ref(false);
 
 const loading = ref(true);
@@ -101,8 +121,26 @@ async function refreshQuests(rawKey: Uint8Array): Promise<void> {
   }
 }
 
-async function refreshWorkspaceData(rawKey: Uint8Array): Promise<void> {
-  await Promise.all([refreshQuests(rawKey), refreshActivity(rawKey)]);
+async function refreshShop(rawKey: Uint8Array, includeInactive: boolean): Promise<void> {
+  loadingShop.value = true;
+  try {
+    const shop = await props.rewardService.listShop(rawKey, includeInactive);
+    rewardItems.value = shop.rewards;
+    redemptionItems.value = shop.redemptions;
+  } finally {
+    loadingShop.value = false;
+  }
+}
+
+async function refreshWorkspaceData(
+  rawKey: Uint8Array,
+  includeInactiveRewards: boolean,
+): Promise<void> {
+  await Promise.all([
+    refreshQuests(rawKey),
+    refreshShop(rawKey, includeInactiveRewards),
+    refreshActivity(rawKey),
+  ]);
 }
 
 async function loadMoreActivity(): Promise<void> {
@@ -131,7 +169,10 @@ async function silentRefreshIfReady(): Promise<void> {
     const nextSession = await props.sessionService.load(partner.value);
     session.value = nextSession;
     if (nextSession.kind === "ready") {
-      await refreshWorkspaceData(nextSession.rawKey);
+      await refreshWorkspaceData(
+        nextSession.rawKey,
+        partner.value.slot === nextSession.household.assignerSlot,
+      );
     }
   } catch {
     return;
@@ -169,11 +210,16 @@ async function loadAll(): Promise<void> {
     const nextSession = await props.sessionService.load(currentPartner);
     session.value = nextSession;
     if (nextSession.kind === "ready") {
-      await refreshWorkspaceData(nextSession.rawKey);
+      await refreshWorkspaceData(
+        nextSession.rawKey,
+        currentPartner.slot === nextSession.household.assignerSlot,
+      );
     } else {
       activityItems.value = [];
       activityHasMore.value = false;
       questItems.value = [];
+      rewardItems.value = [];
+      redemptionItems.value = [];
     }
     attachLiveSync();
   } catch (error) {
@@ -191,8 +237,14 @@ async function switchDevPartner(slot: PartnerSlot): Promise<void> {
   roleSwapSheetOpen.value = false;
   questSheetOpen.value = false;
   questActionSheetOpen.value = false;
+  rewardSheetOpen.value = false;
+  resolveSheetOpen.value = false;
   props.authClient.setDevPartnerOverride(slot);
   await loadAll();
+}
+
+function currentPartnerIsAssigner(assignerSlot: PartnerSlot): boolean {
+  return partner.value !== null && partner.value.slot === assignerSlot;
 }
 
 async function handleInitialize(payload: {
@@ -213,7 +265,10 @@ async function handleInitialize(payload: {
     session.value = ready;
     justInitialized.value = true;
     activeTab.value = "settings";
-    await refreshWorkspaceData(ready.rawKey);
+    await refreshWorkspaceData(
+      ready.rawKey,
+      currentPartnerIsAssigner(ready.household.assignerSlot),
+    );
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : "Initialization failed.";
   } finally {
@@ -236,7 +291,10 @@ async function handlePair(rawInput: string): Promise<void> {
     session.value = ready;
     justInitialized.value = false;
     activeTab.value = "quests";
-    await refreshWorkspaceData(ready.rawKey);
+    await refreshWorkspaceData(
+      ready.rawKey,
+      currentPartnerIsAssigner(ready.household.assignerSlot),
+    );
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : "Pairing failed.";
   } finally {
@@ -319,7 +377,10 @@ async function handleSwapRoles(balanceMode: RoleSwapBalanceMode): Promise<void> 
     session.value = nextSession;
     roleSwapSheetOpen.value = false;
     activeTab.value = "activity";
-    await refreshWorkspaceData(nextSession.rawKey);
+    await refreshWorkspaceData(
+      nextSession.rawKey,
+      currentPartnerIsAssigner(nextSession.household.assignerSlot),
+    );
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : "Failed to swap roles.";
   } finally {
@@ -439,7 +500,10 @@ async function handleQuestActionConfirm(payload: {
       household: result.household,
     };
     questActionSheetOpen.value = false;
-    await refreshWorkspaceData(session.value.rawKey);
+    await refreshWorkspaceData(
+      session.value.rawKey,
+      currentPartnerIsAssigner(result.household.assignerSlot),
+    );
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : "Quest action failed.";
   } finally {
@@ -459,9 +523,136 @@ async function handleApproveQuest(item: DecryptedQuestItem): Promise<void> {
       ...session.value,
       household: result.household,
     };
-    await refreshWorkspaceData(session.value.rawKey);
+    await refreshWorkspaceData(
+      session.value.rawKey,
+      currentPartnerIsAssigner(result.household.assignerSlot),
+    );
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : "Failed to approve quest.";
+  } finally {
+    busy.value = false;
+  }
+}
+
+function openCreateRewardSheet(): void {
+  errorMessage.value = null;
+  editingReward.value = null;
+  rewardSheetKey.value += 1;
+  rewardSheetOpen.value = true;
+}
+
+function openEditRewardSheet(item: DecryptedRewardItem): void {
+  errorMessage.value = null;
+  editingReward.value = item;
+  rewardSheetKey.value += 1;
+  rewardSheetOpen.value = true;
+}
+
+async function handleSaveReward(payload: {
+  rewardId: string | null;
+  draft: RewardDraftInput;
+}): Promise<void> {
+  if (session.value?.kind !== "ready") {
+    return;
+  }
+  busy.value = true;
+  errorMessage.value = null;
+  try {
+    const result =
+      payload.rewardId === null
+        ? await props.rewardService.createReward(session.value.rawKey, payload.draft)
+        : await props.rewardService.updateReward(
+            session.value.rawKey,
+            payload.rewardId,
+            payload.draft,
+          );
+    session.value = {
+      ...session.value,
+      household: {
+        ...session.value.household,
+        version: result.version,
+      },
+    };
+    rewardSheetOpen.value = false;
+    await refreshShop(
+      session.value.rawKey,
+      currentPartnerIsAssigner(session.value.household.assignerSlot),
+    );
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : "Failed to save reward.";
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function handleRedeemReward(item: DecryptedRewardItem): Promise<void> {
+  if (session.value?.kind !== "ready") {
+    return;
+  }
+  busy.value = true;
+  errorMessage.value = null;
+  try {
+    const result = await props.rewardService.redeemReward(session.value.rawKey, item);
+    session.value = {
+      ...session.value,
+      household: result.household,
+    };
+    await refreshWorkspaceData(
+      session.value.rawKey,
+      currentPartnerIsAssigner(result.household.assignerSlot),
+    );
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : "Failed to redeem reward.";
+  } finally {
+    busy.value = false;
+  }
+}
+
+function openResolveRedemptionSheet(payload: {
+  mode: "fulfill" | "refund";
+  item: DecryptedRedemptionItem;
+}): void {
+  errorMessage.value = null;
+  resolveSheetMode.value = payload.mode;
+  resolveSheetItem.value = payload.item;
+  resolveSheetKey.value += 1;
+  resolveSheetOpen.value = true;
+}
+
+async function handleResolveRedemption(payload: {
+  mode: "fulfill" | "refund";
+  item: DecryptedRedemptionItem;
+  note: string;
+}): Promise<void> {
+  if (session.value?.kind !== "ready") {
+    return;
+  }
+  busy.value = true;
+  errorMessage.value = null;
+  try {
+    const result =
+      payload.mode === "fulfill"
+        ? await props.rewardService.fulfillRedemption(
+            session.value.rawKey,
+            payload.item.redemption.id,
+            payload.note,
+          )
+        : await props.rewardService.refundRedemption(
+            session.value.rawKey,
+            payload.item,
+            payload.note,
+          );
+    session.value = {
+      ...session.value,
+      household: result.household,
+    };
+    resolveSheetOpen.value = false;
+    await refreshWorkspaceData(
+      session.value.rawKey,
+      currentPartnerIsAssigner(result.household.assignerSlot),
+    );
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : "Failed to resolve redemption.";
   } finally {
     busy.value = false;
   }
@@ -566,6 +757,21 @@ onUnmounted(() => {
           @open-reject="openRejectQuestSheet"
         />
 
+        <ShopPage
+          v-else-if="activeTab === 'shop'"
+          :current-slot="partner.slot"
+          :household="session.household"
+          :profile="session.profile"
+          :rewards="rewardItems"
+          :redemptions="redemptionItems"
+          :loading="loadingShop"
+          :busy="busy"
+          @open-create-reward="openCreateRewardSheet"
+          @open-edit-reward="openEditRewardSheet"
+          @redeem-reward="handleRedeemReward"
+          @open-resolve-redemption="openResolveRedemptionSheet"
+        />
+
         <ActivityPage
           v-else-if="activeTab === 'activity'"
           :items="activityItems"
@@ -638,6 +844,29 @@ onUnmounted(() => {
           :error-message="errorMessage"
           @update:open="questActionSheetOpen = $event"
           @confirm="handleQuestActionConfirm"
+        />
+
+        <RewardFormSheet
+          :key="rewardSheetKey"
+          :open="rewardSheetOpen"
+          :editing-item="editingReward"
+          :profile="session.profile"
+          :busy="busy"
+          :error-message="errorMessage"
+          @update:open="rewardSheetOpen = $event"
+          @submit="handleSaveReward"
+        />
+
+        <RedemptionResolveSheet
+          :key="resolveSheetKey"
+          :open="resolveSheetOpen"
+          :mode="resolveSheetMode"
+          :item="resolveSheetItem"
+          :profile="session.profile"
+          :busy="busy"
+          :error-message="errorMessage"
+          @update:open="resolveSheetOpen = $event"
+          @confirm="handleResolveRedemption"
         />
       </template>
     </div>
