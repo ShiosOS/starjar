@@ -223,7 +223,7 @@ onMounted(() => {
       </div>
       <span
         v-if="activeSubscription !== null"
-        class="bg-positive-soft rounded-full px-2.5 py-0.5 text-xs font-medium text-positive"
+        class="rounded-full bg-positive-soft px-2.5 py-0.5 text-xs font-medium text-positive"
       >
         Active
       </span>
@@ -235,7 +235,7 @@ onMounted(() => {
       </span>
       <span
         v-else-if="permission === 'denied'"
-        class="bg-danger-soft rounded-full px-2.5 py-0.5 text-xs font-medium text-danger"
+        class="rounded-full bg-danger-soft px-2.5 py-0.5 text-xs font-medium text-danger"
       >
         Blocked
       </span>

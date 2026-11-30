@@ -12,6 +12,7 @@ const props = defineProps<{
   household: HouseholdSnapshot;
   profile: HouseholdProfile;
   liveConnected: boolean;
+  offline?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -78,22 +79,32 @@ const earnerName = computed(() =>
         <span
           :class="[
             'inline-flex items-center gap-1 text-xs',
-            liveConnected ? 'text-positive' : 'text-ink-subtle',
+            offline ? 'text-warning' : liveConnected ? 'text-positive' : 'text-ink-subtle',
           ]"
         >
-          <Wifi v-if="liveConnected" class="h-3 w-3" />
+          <Wifi v-if="!offline && liveConnected" class="h-3 w-3" />
           <WifiOff v-else class="h-3 w-3" />
-          {{ liveConnected ? "Live" : "Syncing" }}
+          {{ offline ? "Offline" : liveConnected ? "Live" : "Syncing" }}
         </span>
       </div>
     </div>
 
     <div v-if="isAssigner" class="grid grid-cols-2 gap-2.5">
-      <AppButton variant="primary" size="md" @click="emit('openAdjust', 'bonus')">
+      <AppButton
+        variant="primary"
+        size="md"
+        :disabled="offline === true"
+        @click="emit('openAdjust', 'bonus')"
+      >
         <Plus class="mr-1.5 h-4 w-4" />
         Award Bonus
       </AppButton>
-      <AppButton variant="secondary" size="md" @click="emit('openAdjust', 'deduction')">
+      <AppButton
+        variant="secondary"
+        size="md"
+        :disabled="offline === true"
+        @click="emit('openAdjust', 'deduction')"
+      >
         <Minus class="mr-1.5 h-4 w-4" />
         Deduct
       </AppButton>

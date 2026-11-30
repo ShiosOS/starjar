@@ -4,12 +4,18 @@ withDefaults(
     id: string;
     label: string;
     modelValue: string;
+    type?: "text" | "password";
+    inputmode?: "text" | "numeric";
+    autocomplete?: string;
     placeholder?: string;
     maxlength?: number;
     disabled?: boolean;
     monospace?: boolean;
   }>(),
   {
+    type: "text",
+    inputmode: "text",
+    autocomplete: "off",
     placeholder: "",
     maxlength: 120,
     disabled: false,
@@ -34,7 +40,9 @@ function handleInput(event: Event): void {
     <span class="block text-xs font-medium text-ink-muted">{{ label }}</span>
     <input
       :id="id"
-      type="text"
+      :type="type"
+      :inputmode="inputmode"
+      :autocomplete="autocomplete"
       :value="modelValue"
       :placeholder="placeholder"
       :maxlength="maxlength"
