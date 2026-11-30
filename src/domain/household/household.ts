@@ -264,6 +264,63 @@ export class Household {
     };
   }
 
+  public redeemRewardPoints(input: {
+    readonly actor: PartnerSlot;
+    readonly cost: number;
+    readonly redemptionId: string;
+    readonly entryId: string;
+    readonly encryptedMeta: CipherEnvelope | null;
+    readonly nowMs: number;
+  }): NewActivityEntry {
+    this.assertEarner(input.actor);
+    const cost = validatePositivePointAmount(input.cost);
+    const entryId = validateEntryId(input.entryId, "Activity entry ID");
+    if (this.#balance < cost) {
+      throw new DomainError("INSUFFICIENT_POINTS", "Insufficient points to redeem this reward.");
+    }
+    this.#balance -= cost;
+    this.#version += 1;
+    this.#updatedAt = input.nowMs;
+
+    return {
+      id: entryId,
+      entryType: "reward_redeemed",
+      delta: -cost,
+      balanceAfter: this.#balance,
+      actorSlot: input.actor,
+      refId: input.redemptionId,
+      encryptedMeta: input.encryptedMeta,
+      createdAt: input.nowMs,
+    };
+  }
+
+  public refundRewardPoints(input: {
+    readonly actor: PartnerSlot;
+    readonly cost: number;
+    readonly redemptionId: string;
+    readonly entryId: string;
+    readonly encryptedMeta: CipherEnvelope | null;
+    readonly nowMs: number;
+  }): NewActivityEntry {
+    this.assertAssigner(input.actor);
+    const cost = validatePositivePointAmount(input.cost);
+    const entryId = validateEntryId(input.entryId, "Activity entry ID");
+    this.#balance += cost;
+    this.#version += 1;
+    this.#updatedAt = input.nowMs;
+
+    return {
+      id: entryId,
+      entryType: "reward_refunded",
+      delta: cost,
+      balanceAfter: this.#balance,
+      actorSlot: input.actor,
+      refId: input.redemptionId,
+      encryptedMeta: input.encryptedMeta,
+      createdAt: input.nowMs,
+    };
+  }
+
   public touchVersion(nowMs: number): void {
     this.#version += 1;
     this.#updatedAt = nowMs;

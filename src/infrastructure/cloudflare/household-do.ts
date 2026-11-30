@@ -35,6 +35,22 @@ import {
   type RejectQuestCommand,
   type UpdateQuestCommand,
 } from "../../application/quests/use-cases";
+import {
+  createReward,
+  fulfillRedemption,
+  listShop,
+  redeemReward,
+  refundRedemption,
+  updateReward,
+  type CreateRewardCommand,
+  type FulfillRedemptionCommand,
+  type RedeemRewardCommand,
+  type RedemptionActionResult,
+  type RefundRedemptionCommand,
+  type RewardMutationDto,
+  type ShopDto,
+  type UpdateRewardCommand,
+} from "../../application/rewards/use-cases";
 import { DomainError } from "../../domain/shared/errors";
 import { createHealthStatus, type HealthStatus } from "../../domain/shared/health";
 import { SqliteHouseholdUnitOfWork } from "./sqlite-household-repository";
@@ -186,6 +202,50 @@ export class HouseholdDurableObject extends DurableObject<Env> {
   public rejectQuest(command: RejectQuestCommand): DoResult<QuestActionResult> {
     const result = executeDomainAction(() => rejectQuest(this.#uow, command, Date.now()));
     if (result.ok) {
+      this.#broadcastStateUpdated(result.data.household.version);
+    }
+    return result;
+  }
+
+  public listShop(includeInactive?: boolean): DoResult<ShopDto> {
+    return executeDomainAction(() => listShop(this.#uow, includeInactive));
+  }
+
+  public createReward(command: CreateRewardCommand): DoResult<RewardMutationDto> {
+    const result = executeDomainAction(() => createReward(this.#uow, command, Date.now()));
+    if (result.ok) {
+      this.#broadcastStateUpdated(result.data.version);
+    }
+    return result;
+  }
+
+  public updateReward(command: UpdateRewardCommand): DoResult<RewardMutationDto> {
+    const result = executeDomainAction(() => updateReward(this.#uow, command, Date.now()));
+    if (result.ok) {
+      this.#broadcastStateUpdated(result.data.version);
+    }
+    return result;
+  }
+
+  public redeemReward(command: RedeemRewardCommand): DoResult<RedemptionActionResult> {
+    const result = executeDomainAction(() => redeemReward(this.#uow, command, Date.now()));
+    if (result.ok && !result.data.replayed) {
+      this.#broadcastStateUpdated(result.data.household.version);
+    }
+    return result;
+  }
+
+  public fulfillRedemption(command: FulfillRedemptionCommand): DoResult<RedemptionActionResult> {
+    const result = executeDomainAction(() => fulfillRedemption(this.#uow, command, Date.now()));
+    if (result.ok && !result.data.replayed) {
+      this.#broadcastStateUpdated(result.data.household.version);
+    }
+    return result;
+  }
+
+  public refundRedemption(command: RefundRedemptionCommand): DoResult<RedemptionActionResult> {
+    const result = executeDomainAction(() => refundRedemption(this.#uow, command, Date.now()));
+    if (result.ok && !result.data.replayed) {
       this.#broadcastStateUpdated(result.data.household.version);
     }
     return result;
