@@ -59,11 +59,11 @@ export function createHttpActivityClient(authClient: AuthSessionClientPort): Act
   return {
     async adjustPoints(request: AdjustPointsRequest): Promise<AdjustPointsResponseDto> {
       const response: Response = await rpc.api.points.adjust.$post(undefined, {
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": request.idempotencyKey,
+        },
         init: {
-          headers: {
-            "Content-Type": "application/json",
-            "Idempotency-Key": request.idempotencyKey,
-          },
           body: JSON.stringify({
             kind: request.kind,
             amount: request.amount,

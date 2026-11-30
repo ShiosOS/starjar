@@ -90,4 +90,151 @@ describe("Household aggregate & AAD formatting", () => {
       }),
     ).toThrow(DomainError);
   });
+
+  it("flips roles and preserves balance when the Assigner swaps with keep mode", () => {
+    const household = Household.initialize({
+      assignerSlot: "partner_a",
+      keyFingerprint: SAMPLE_FINGERPRINT,
+      encryptedProfile: SAMPLE_ENVELOPE,
+      timezone: "UTC",
+      nowMs: 1000,
+    });
+    household.adjustPoints({
+      actor: "partner_a",
+      kind: "bonus",
+      amount: 40,
+      entryId: "entry-1",
+      encryptedMeta: null,
+      nowMs: 1500,
+    });
+
+    const entries = household.swapRoles({
+      actor: "partner_a",
+      balanceMode: "keep",
+      resetEntryId: "unused-reset",
+      swapEntryId: "swap-1",
+      nowMs: 2000,
+    });
+
+    expect(household.roleFor("partner_b")).toBe("assigner");
+    expect(household.roleFor("partner_a")).toBe("earner");
+    expect(household.toSnapshot().balance).toBe(40);
+    expect(household.toSnapshot().version).toBe(3);
+    expect(entries).toEqual([
+      {
+        id: "swap-1",
+        entryType: "role_swapped",
+        delta: 0,
+        balanceAfter: 40,
+        actorSlot: "partner_a",
+        refId: null,
+        encryptedMeta: null,
+        createdAt: 2000,
+      },
+    ]);
+  });
+
+  it("resets positive or negative balance to 0 and logs both balance_reset and role_swapped", () => {
+    const household = Household.initialize({
+      assignerSlot: "partner_a",
+      keyFingerprint: SAMPLE_FINGERPRINT,
+      encryptedProfile: SAMPLE_ENVELOPE,
+      timezone: "UTC",
+      nowMs: 1000,
+    });
+    household.adjustPoints({
+      actor: "partner_a",
+      kind: "bonus",
+      amount: 40,
+      entryId: "entry-1",
+      encryptedMeta: null,
+      nowMs: 1500,
+    });
+
+    const resetFromPositive = household.swapRoles({
+      actor: "partner_a",
+      balanceMode: "reset",
+      resetEntryId: "reset-1",
+      swapEntryId: "swap-1",
+      nowMs: 2000,
+    });
+
+    expect(household.roleFor("partner_b")).toBe("assigner");
+    expect(household.toSnapshot().balance).toBe(0);
+    expect(resetFromPositive).toEqual([
+      {
+        id: "reset-1",
+        entryType: "balance_reset",
+        delta: -40,
+        balanceAfter: 0,
+        actorSlot: "partner_a",
+        refId: null,
+        encryptedMeta: null,
+        createdAt: 2000,
+      },
+      {
+        id: "swap-1",
+        entryType: "role_swapped",
+        delta: 0,
+        balanceAfter: 0,
+        actorSlot: "partner_a",
+        refId: null,
+        encryptedMeta: null,
+        createdAt: 2000,
+      },
+    ]);
+
+    household.adjustPoints({
+      actor: "partner_b",
+      kind: "deduction",
+      amount: 15,
+      entryId: "entry-2",
+      encryptedMeta: null,
+      nowMs: 2500,
+    });
+
+    const resetFromDebt = household.swapRoles({
+      actor: "partner_b",
+      balanceMode: "reset",
+      resetEntryId: "reset-2",
+      swapEntryId: "swap-2",
+      nowMs: 3000,
+    });
+    expect(household.roleFor("partner_a")).toBe("assigner");
+    expect(household.toSnapshot().balance).toBe(0);
+    expect(resetFromDebt[0]?.entryType).toBe("balance_reset");
+    expect(resetFromDebt[0]?.delta).toBe(15);
+    expect(resetFromDebt[1]?.entryType).toBe("role_swapped");
+
+    const resetFromZero = household.swapRoles({
+      actor: "partner_a",
+      balanceMode: "reset",
+      resetEntryId: "reset-3",
+      swapEntryId: "swap-3",
+      nowMs: 3500,
+    });
+    expect(resetFromZero).toHaveLength(1);
+    expect(resetFromZero[0]?.entryType).toBe("role_swapped");
+  });
+
+  it("rejects role swap attempts initiated by the Earner with UNAUTHORIZED_ROLE", () => {
+    const household = Household.initialize({
+      assignerSlot: "partner_a",
+      keyFingerprint: SAMPLE_FINGERPRINT,
+      encryptedProfile: SAMPLE_ENVELOPE,
+      timezone: "UTC",
+      nowMs: 1000,
+    });
+
+    expect(() =>
+      household.swapRoles({
+        actor: "partner_b",
+        balanceMode: "keep",
+        resetEntryId: "reset-denied",
+        swapEntryId: "swap-denied",
+        nowMs: 2000,
+      }),
+    ).toThrow(DomainError);
+    expect(household.roleFor("partner_a")).toBe("assigner");
+  });
 });

@@ -3,6 +3,7 @@ import {
   validateHouseholdProfile,
   type HouseholdProfile,
   type HouseholdSnapshot,
+  type RoleSwapBalanceMode,
 } from "../../domain/household/household";
 import type { AuthenticatedPartner, PartnerSlot } from "../../domain/household/partner-slot";
 import type { AadContext } from "../../domain/privacy/cipher-envelope";
@@ -44,6 +45,11 @@ export interface HouseholdSessionService {
     rawKey: Uint8Array,
     profile: HouseholdProfile,
     timezone?: string,
+  ): Promise<Extract<SessionViewState, { readonly kind: "ready" }>>;
+  swapRoles(
+    rawKey: Uint8Array,
+    profile: HouseholdProfile,
+    balanceMode: RoleSwapBalanceMode,
   ): Promise<Extract<SessionViewState, { readonly kind: "ready" }>>;
 }
 
@@ -90,8 +96,9 @@ export function createHouseholdSessionService(deps: {
   readonly cipher: CipherPort;
   readonly keyStore: KeyStorePort;
   readonly platform: PlatformInfoPort;
+  readonly createId: () => string;
 }): HouseholdSessionService {
-  const { householdClient, cipher, keyStore, platform } = deps;
+  const { householdClient, cipher, keyStore, platform, createId } = deps;
 
   return {
     async load(partner: AuthenticatedPartner): Promise<SessionViewState> {
@@ -206,6 +213,26 @@ export function createHouseholdSessionService(deps: {
         kind: "ready",
         household: state.household,
         profile: validatedProfile,
+        rawKey,
+      };
+    },
+
+    async swapRoles(
+      rawKey: Uint8Array,
+      profile: HouseholdProfile,
+      balanceMode: RoleSwapBalanceMode,
+    ): Promise<Extract<SessionViewState, { readonly kind: "ready" }>> {
+      const response = await householdClient.swapRoles({
+        balanceMode,
+        resetEntryId: createId(),
+        swapEntryId: createId(),
+        idempotencyKey: createId(),
+      });
+
+      return {
+        kind: "ready",
+        household: response.household,
+        profile,
         rawKey,
       };
     },

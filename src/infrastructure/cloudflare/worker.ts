@@ -39,6 +39,7 @@ function resolveHouseholdGateway(env: WorkerRouteBindings): HouseholdDoGateway |
     getHousehold: () => stub.getHousehold(),
     initializeHousehold: (command) => stub.initializeHousehold(command),
     updateHouseholdProfile: (command) => stub.updateHouseholdProfile(command),
+    swapRoles: (command) => stub.swapRoles(command),
     adjustPoints: (command) => stub.adjustPoints(command),
     listActivity: (limit, beforeSeq) => stub.listActivity(limit, beforeSeq),
     connectWebSocket: (request) => stub.fetch(request),

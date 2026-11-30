@@ -9,9 +9,12 @@ import {
 import {
   getHouseholdState,
   initializeHousehold,
+  swapRoles,
   updateHouseholdProfile,
   type HouseholdStateDto,
   type InitializeHouseholdCommand,
+  type SwapRolesCommand,
+  type SwapRolesResult,
   type UpdateHouseholdProfileCommand,
 } from "../../application/household/use-cases";
 import { DomainError } from "../../domain/shared/errors";
@@ -93,6 +96,14 @@ export class HouseholdDurableObject extends DurableObject<Env> {
       updateHouseholdProfile(this.#uow, command, Date.now()),
     );
     if (result.ok && result.data.initialized) {
+      this.#broadcastStateUpdated(result.data.household.version);
+    }
+    return result;
+  }
+
+  public swapRoles(command: SwapRolesCommand): DoResult<SwapRolesResult> {
+    const result = executeDomainAction(() => swapRoles(this.#uow, command, Date.now()));
+    if (result.ok && !result.data.replayed) {
       this.#broadcastStateUpdated(result.data.household.version);
     }
     return result;

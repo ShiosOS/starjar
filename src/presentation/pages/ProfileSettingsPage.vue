@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { KeyRound, SlidersHorizontal } from "@lucide/vue";
+import { ArrowLeftRight, KeyRound, SlidersHorizontal } from "@lucide/vue";
 import { computed, ref } from "vue";
 import type { QrCodeGeneratorPort } from "../../application/household/household-client-port";
 import type { HouseholdProfile, HouseholdSnapshot } from "../../domain/household/household";
@@ -23,6 +23,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   saveProfile: [profile: HouseholdProfile];
+  openRoleSwap: [];
 }>();
 
 const showPairing = ref(props.initiallyShowPairing);
@@ -34,6 +35,16 @@ const currencyName = ref(props.profile.currencyName);
 const currencyEmoji = ref(props.profile.currencyEmoji);
 
 const isAssigner = computed(() => props.currentSlot === props.household.assignerSlot);
+const currentAssignerName = computed(() =>
+  props.household.assignerSlot === "partner_a"
+    ? props.profile.partnerAName
+    : props.profile.partnerBName,
+);
+const currentEarnerName = computed(() =>
+  props.household.assignerSlot === "partner_a"
+    ? props.profile.partnerBName
+    : props.profile.partnerAName,
+);
 
 function submitProfile(): void {
   emit("saveProfile", {
@@ -49,6 +60,36 @@ function submitProfile(): void {
 
 <template>
   <div class="space-y-4">
+    <AppCard class="space-y-3">
+      <div class="flex items-center gap-2">
+        <ArrowLeftRight class="h-4 w-4 text-accent" />
+        <h2 class="text-sm font-semibold text-ink">Role Mode</h2>
+      </div>
+      <div class="grid grid-cols-2 gap-2.5 text-xs">
+        <div class="rounded-2xl border border-border bg-surface p-3">
+          <p class="text-ink-subtle">{{ profile.assignerRoleLabel }}</p>
+          <p class="mt-0.5 text-sm font-semibold text-ink">{{ currentAssignerName }}</p>
+        </div>
+        <div class="rounded-2xl border border-border bg-surface p-3">
+          <p class="text-ink-subtle">{{ profile.earnerRoleLabel }}</p>
+          <p class="mt-0.5 text-sm font-semibold text-ink">{{ currentEarnerName }}</p>
+        </div>
+      </div>
+      <AppButton
+        v-if="isAssigner"
+        variant="secondary"
+        size="sm"
+        :disabled="busy"
+        @click="emit('openRoleSwap')"
+      >
+        <ArrowLeftRight class="mr-1.5 h-3.5 w-3.5" />
+        Swap Roles
+      </AppButton>
+      <p v-else class="text-xs text-ink-subtle">
+        Only the current {{ profile.assignerRoleLabel }} can initiate a role swap.
+      </p>
+    </AppCard>
+
     <AppCard class="space-y-3">
       <div class="flex items-center gap-2">
         <KeyRound class="h-4 w-4 text-warning" />

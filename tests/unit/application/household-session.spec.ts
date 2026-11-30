@@ -69,6 +69,19 @@ function createInMemoryHouseholdClient(): HouseholdClientPort {
       };
       return Promise.resolve({ initialized: true, household: snapshot });
     },
+    swapRoles(request) {
+      if (snapshot === null) {
+        throw new Error("Not initialized");
+      }
+      snapshot = {
+        ...snapshot,
+        assignerSlot: snapshot.assignerSlot === "partner_a" ? "partner_b" : "partner_a",
+        balance: request.balanceMode === "reset" ? 0 : snapshot.balance,
+        version: snapshot.version + 1,
+        updatedAt: 3000,
+      };
+      return Promise.resolve({ household: snapshot, entries: [] });
+    },
   };
 }
 
@@ -84,11 +97,13 @@ describe("HouseholdSessionService E2EE pairing & profile flow", () => {
     const cipher = createWebCryptoCipher();
     const keyStore = createInMemoryKeyStore();
     const householdClient = createInMemoryHouseholdClient();
+    let idSeq = 0;
     const service = createHouseholdSessionService({
       householdClient,
       cipher,
       keyStore,
       platform,
+      createId: () => `id-${String(++idSeq)}`,
     });
 
     expect(await service.load(partnerA)).toEqual({ kind: "uninitialized" });

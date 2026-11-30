@@ -12,8 +12,13 @@ export type ApiRpcClient = ReturnType<typeof hc<WorkerAppType>>;
 
 export function createApiRpcClient(getDevPartner?: () => PartnerSlot): ApiRpcClient {
   return hc<WorkerAppType>("/", {
-    headers: (): Record<string, string> =>
-      getDevPartner !== undefined ? { "X-Dev-Partner": getDevPartner() } : {},
+    fetch: (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      const headers = new Headers(init?.headers);
+      if (getDevPartner !== undefined && !headers.has("X-Dev-Partner")) {
+        headers.set("X-Dev-Partner", getDevPartner());
+      }
+      return fetch(input, { ...init, headers });
+    },
   });
 }
 
