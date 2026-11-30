@@ -63,24 +63,14 @@ import {
 } from "../../application/rewards/use-cases";
 import type { PartnerSlot } from "../../domain/household/partner-slot";
 import type { PushSubscriptionRecord } from "../../domain/notifications/notification-event";
-import { DomainError } from "../../domain/shared/errors";
+import { DomainError, type DomainErrorCode } from "../../domain/shared/errors";
 import { createHealthStatus, type HealthStatus } from "../../domain/shared/health";
 import { SqliteHouseholdUnitOfWork } from "./sqlite-household-repository";
 import { createVapidPushDelivery, type VapidEnvConfig } from "./vapid-push-adapter";
-import type { DoResult } from "./worker-routes";
 
-export type { DoResult };
-
-function executeDomainAction<T>(action: () => T): DoResult<T> {
-  try {
-    return { ok: true, data: action() };
-  } catch (error) {
-    if (error instanceof DomainError) {
-      return { ok: false, code: error.code, message: error.message };
-    }
-    throw error;
-  }
-}
+export type DoResult<T> =
+  | { readonly ok: true; readonly data: T }
+  | { readonly ok: false; readonly code: DomainErrorCode; readonly message: string };
 
 export class HouseholdDurableObject extends DurableObject<Env> {
   readonly #uow: SqliteHouseholdUnitOfWork;
@@ -125,160 +115,143 @@ export class HouseholdDurableObject extends DurableObject<Env> {
   }
 
   public getHousehold(): DoResult<HouseholdStateDto> {
-    return executeDomainAction(() => getHouseholdState(this.#uow));
+    return this.#runAction(() => getHouseholdState(this.#uow));
   }
 
   public initializeHousehold(command: InitializeHouseholdCommand): DoResult<HouseholdStateDto> {
-    const result = executeDomainAction(() => initializeHousehold(this.#uow, command, Date.now()));
-    if (result.ok && result.data.initialized) {
-      this.#broadcastStateUpdated(result.data.household.version);
-    }
-    return result;
+    return this.#runMutation(
+      (nowMs) => initializeHousehold(this.#uow, command, nowMs),
+      (data) => (data.initialized ? data.household.version : null),
+    );
   }
 
   public updateHouseholdProfile(
     command: UpdateHouseholdProfileCommand,
   ): DoResult<HouseholdStateDto> {
-    const result = executeDomainAction(() =>
-      updateHouseholdProfile(this.#uow, command, Date.now()),
+    return this.#runMutation(
+      (nowMs) => updateHouseholdProfile(this.#uow, command, nowMs),
+      (data) => (data.initialized ? data.household.version : null),
     );
-    if (result.ok && result.data.initialized) {
-      this.#broadcastStateUpdated(result.data.household.version);
-    }
-    return result;
   }
 
   public swapRoles(command: SwapRolesCommand): DoResult<SwapRolesResult> {
-    const result = executeDomainAction(() => swapRoles(this.#uow, command, Date.now()));
-    if (result.ok && !result.data.replayed) {
-      this.#broadcastStateUpdated(result.data.household.version);
-    }
-    return result;
+    return this.#runMutation(
+      (nowMs) => swapRoles(this.#uow, command, nowMs),
+      (data) => (data.replayed ? null : data.household.version),
+    );
   }
 
   public adjustPoints(command: AdjustPointsCommand): DoResult<AdjustPointsResult> {
-    const result = executeDomainAction(() => adjustPoints(this.#uow, command, Date.now()));
-    if (result.ok && !result.data.replayed) {
-      this.#broadcastStateUpdated(result.data.household.version);
-    }
-    return result;
+    return this.#runMutation(
+      (nowMs) => adjustPoints(this.#uow, command, nowMs),
+      (data) => (data.replayed ? null : data.household.version),
+    );
   }
 
   public listActivity(limit?: number, beforeSeq?: number): DoResult<ActivityPageDto> {
-    return executeDomainAction(() => listActivity(this.#uow, limit, beforeSeq));
+    return this.#runAction(() => listActivity(this.#uow, limit, beforeSeq));
   }
 
   public listQuests(includeArchived?: boolean): DoResult<QuestListDto> {
-    return executeDomainAction(() => listQuests(this.#uow, Date.now(), includeArchived));
+    return this.#runAction(() => listQuests(this.#uow, Date.now(), includeArchived));
   }
 
   public createQuest(command: CreateQuestCommand): DoResult<QuestMutationDto> {
-    const result = executeDomainAction(() => createQuest(this.#uow, command, Date.now()));
-    if (result.ok) {
-      this.#broadcastStateUpdated(result.data.version);
-    }
-    return result;
+    return this.#runMutation(
+      (nowMs) => createQuest(this.#uow, command, nowMs),
+      (data) => data.version,
+    );
   }
 
   public updateQuest(command: UpdateQuestCommand): DoResult<QuestMutationDto> {
-    const result = executeDomainAction(() => updateQuest(this.#uow, command, Date.now()));
-    if (result.ok) {
-      this.#broadcastStateUpdated(result.data.version);
-    }
-    return result;
+    return this.#runMutation(
+      (nowMs) => updateQuest(this.#uow, command, nowMs),
+      (data) => data.version,
+    );
   }
 
   public archiveQuest(command: ArchiveQuestCommand): DoResult<QuestMutationDto> {
-    const result = executeDomainAction(() => archiveQuest(this.#uow, command, Date.now()));
-    if (result.ok) {
-      this.#broadcastStateUpdated(result.data.version);
-    }
-    return result;
+    return this.#runMutation(
+      (nowMs) => archiveQuest(this.#uow, command, nowMs),
+      (data) => data.version,
+    );
   }
 
   public completeQuest(command: CompleteQuestCommand): DoResult<QuestActionResult> {
-    const result = executeDomainAction(() => completeQuest(this.#uow, command, Date.now()));
-    if (result.ok && !result.data.replayed) {
-      this.#broadcastStateUpdated(result.data.household.version);
-    }
-    return result;
+    return this.#runMutation(
+      (nowMs) => completeQuest(this.#uow, command, nowMs),
+      (data) => (data.replayed ? null : data.household.version),
+    );
   }
 
   public approveQuest(command: ApproveQuestCommand): DoResult<QuestActionResult> {
-    const result = executeDomainAction(() => approveQuest(this.#uow, command, Date.now()));
-    if (result.ok && !result.data.replayed) {
-      this.#broadcastStateUpdated(result.data.household.version);
-    }
-    return result;
+    return this.#runMutation(
+      (nowMs) => approveQuest(this.#uow, command, nowMs),
+      (data) => (data.replayed ? null : data.household.version),
+    );
   }
 
   public rejectQuest(command: RejectQuestCommand): DoResult<QuestActionResult> {
-    const result = executeDomainAction(() => rejectQuest(this.#uow, command, Date.now()));
-    if (result.ok) {
-      this.#broadcastStateUpdated(result.data.household.version);
-    }
-    return result;
+    return this.#runMutation(
+      (nowMs) => rejectQuest(this.#uow, command, nowMs),
+      (data) => (data.replayed ? null : data.household.version),
+    );
   }
 
   public listShop(includeInactive?: boolean): DoResult<ShopDto> {
-    return executeDomainAction(() => listShop(this.#uow, includeInactive));
+    return this.#runAction(() => listShop(this.#uow, includeInactive));
   }
 
   public createReward(command: CreateRewardCommand): DoResult<RewardMutationDto> {
-    const result = executeDomainAction(() => createReward(this.#uow, command, Date.now()));
-    if (result.ok) {
-      this.#broadcastStateUpdated(result.data.version);
-    }
-    return result;
+    return this.#runMutation(
+      (nowMs) => createReward(this.#uow, command, nowMs),
+      (data) => data.version,
+    );
   }
 
   public updateReward(command: UpdateRewardCommand): DoResult<RewardMutationDto> {
-    const result = executeDomainAction(() => updateReward(this.#uow, command, Date.now()));
-    if (result.ok) {
-      this.#broadcastStateUpdated(result.data.version);
-    }
-    return result;
+    return this.#runMutation(
+      (nowMs) => updateReward(this.#uow, command, nowMs),
+      (data) => data.version,
+    );
   }
 
   public redeemReward(command: RedeemRewardCommand): DoResult<RedemptionActionResult> {
-    const result = executeDomainAction(() => redeemReward(this.#uow, command, Date.now()));
-    if (result.ok && !result.data.replayed) {
-      this.#broadcastStateUpdated(result.data.household.version);
-    }
-    return result;
+    return this.#runMutation(
+      (nowMs) => redeemReward(this.#uow, command, nowMs),
+      (data) => (data.replayed ? null : data.household.version),
+    );
   }
 
   public fulfillRedemption(command: FulfillRedemptionCommand): DoResult<RedemptionActionResult> {
-    const result = executeDomainAction(() => fulfillRedemption(this.#uow, command, Date.now()));
-    if (result.ok && !result.data.replayed) {
-      this.#broadcastStateUpdated(result.data.household.version);
-    }
-    return result;
+    return this.#runMutation(
+      (nowMs) => fulfillRedemption(this.#uow, command, nowMs),
+      (data) => (data.replayed ? null : data.household.version),
+    );
   }
 
   public refundRedemption(command: RefundRedemptionCommand): DoResult<RedemptionActionResult> {
-    const result = executeDomainAction(() => refundRedemption(this.#uow, command, Date.now()));
-    if (result.ok && !result.data.replayed) {
-      this.#broadcastStateUpdated(result.data.household.version);
-    }
-    return result;
+    return this.#runMutation(
+      (nowMs) => refundRedemption(this.#uow, command, nowMs),
+      (data) => (data.replayed ? null : data.household.version),
+    );
   }
 
   public listPushSubscriptions(actor: PartnerSlot): DoResult<PushSubscriptionListDto> {
-    return executeDomainAction(() => listMyPushSubscriptions(this.#uow, actor));
+    return this.#runAction(() => listMyPushSubscriptions(this.#uow, actor));
   }
 
   public registerPushSubscription(
     command: RegisterPushSubscriptionCommand,
   ): DoResult<PushSubscriptionRecord> {
-    return executeDomainAction(() => registerPushSubscription(this.#uow, command, Date.now()));
+    return this.#runAction(() => registerPushSubscription(this.#uow, command, Date.now()));
   }
 
   public unregisterPushSubscription(
     actor: PartnerSlot,
     endpoint: string,
   ): DoResult<{ readonly deleted: boolean }> {
-    return executeDomainAction(() => {
+    return this.#runAction(() => {
       unregisterPushSubscription(this.#uow, actor, endpoint);
       return { deleted: true };
     });
@@ -298,6 +271,31 @@ export class HouseholdDurableObject extends DurableObject<Env> {
       }
       throw error;
     }
+  }
+
+  #runAction<T>(action: () => T): DoResult<T> {
+    try {
+      return { ok: true, data: action() };
+    } catch (error) {
+      if (error instanceof DomainError) {
+        return { ok: false, code: error.code, message: error.message };
+      }
+      throw error;
+    }
+  }
+
+  #runMutation<T>(
+    action: (nowMs: number) => T,
+    versionOf: (data: T) => number | null,
+  ): DoResult<T> {
+    const result = this.#runAction(() => action(Date.now()));
+    if (result.ok) {
+      const broadcastVersion = versionOf(result.data);
+      if (broadcastVersion !== null) {
+        this.#broadcastStateUpdated(broadcastVersion);
+      }
+    }
+    return result;
   }
 
   #broadcastStateUpdated(version: number): void {
