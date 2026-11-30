@@ -2,6 +2,8 @@ import type { ActivityEntry, NewActivityEntry } from "../../domain/activity/acti
 import type { Household } from "../../domain/household/household";
 import type { PartnerSlot } from "../../domain/household/partner-slot";
 import type { Quest } from "../../domain/quests/quest";
+import type { Redemption } from "../../domain/rewards/redemption";
+import type { Reward } from "../../domain/rewards/reward";
 
 export interface StoredIdempotencyRecord {
   readonly statusCode: number;
@@ -17,6 +19,13 @@ export interface HouseholdRepository {
   getQuest(id: string): Quest | null;
   saveQuest(quest: Quest): void;
   nextQuestSortOrder(): number;
+  listRewards(includeInactive?: boolean): readonly Reward[];
+  getReward(id: string): Reward | null;
+  saveReward(reward: Reward): void;
+  nextRewardSortOrder(): number;
+  listRedemptions(limit?: number): readonly Redemption[];
+  getRedemption(id: string): Redemption | null;
+  saveRedemption(redemption: Redemption): void;
   getIdempotentResult(key: string, actor: PartnerSlot): StoredIdempotencyRecord | null;
   saveIdempotentResult(
     key: string,
