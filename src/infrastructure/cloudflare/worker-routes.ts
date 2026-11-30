@@ -12,7 +12,15 @@ import type {
   SwapRolesResult,
   UpdateHouseholdProfileCommand,
 } from "../../application/household/use-cases";
+import type {
+  ArchiveQuestCommand,
+  CreateQuestCommand,
+  QuestListDto,
+  QuestMutationDto,
+  UpdateQuestCommand,
+} from "../../application/quests/use-cases";
 import type { AuthenticatedPartner } from "../../domain/household/partner-slot";
+import type { RecurrenceSchedule, WeekdayNumber } from "../../domain/quests/recurrence";
 import type { DomainErrorCode } from "../../domain/shared/errors";
 import { assertNever } from "../../domain/shared/exhaustive";
 import type { HealthStatus } from "../../domain/shared/health";
@@ -36,6 +44,10 @@ export interface HouseholdDoGateway {
   swapRoles(command: SwapRolesCommand): Promise<DoResult<SwapRolesResult>>;
   adjustPoints(command: AdjustPointsCommand): Promise<DoResult<AdjustPointsResult>>;
   listActivity(limit?: number, beforeSeq?: number): Promise<DoResult<ActivityPageDto>>;
+  listQuests(includeArchived?: boolean): Promise<DoResult<QuestListDto>>;
+  createQuest(command: CreateQuestCommand): Promise<DoResult<QuestMutationDto>>;
+  updateQuest(command: UpdateQuestCommand): Promise<DoResult<QuestMutationDto>>;
+  archiveQuest(command: ArchiveQuestCommand): Promise<DoResult<QuestMutationDto>>;
   connectWebSocket(request: Request): Promise<Response>;
 }
 
@@ -52,6 +64,23 @@ const cipherEnvelopeSchema = v.object({
   iv: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
   ct: v.pipe(v.string(), v.minLength(1), v.maxLength(16_384)),
 });
+
+const weekdayNumberSchema = v.picklist<readonly WeekdayNumber[]>([0, 1, 2, 3, 4, 5, 6]);
+
+const recurrenceScheduleSchema: v.GenericSchema<RecurrenceSchedule> = v.variant("type", [
+  v.object({ type: v.literal("none") }),
+  v.object({ type: v.literal("daily") }),
+  v.object({
+    type: v.literal("weekdays"),
+    days: v.pipe(v.array(weekdayNumberSchema), v.minLength(1), v.maxLength(7)),
+  }),
+  v.object({ type: v.literal("weekly"), dayOfWeek: weekdayNumberSchema }),
+  v.object({
+    type: v.literal("interval"),
+    everyDays: v.pipe(v.number(), v.integer(), v.minValue(2), v.maxValue(365)),
+    anchorDate: v.pipe(v.string(), v.regex(/^\d{4}-\d{2}-\d{2}$/)),
+  }),
+]);
 
 const initializeHouseholdSchema = v.object({
   assignerSlot: v.picklist(["partner_a", "partner_b"]),
@@ -76,6 +105,21 @@ const adjustPointsSchema = v.object({
   amount: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(1_000_000)),
   entryId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
   encryptedMeta: v.nullable(cipherEnvelopeSchema),
+});
+
+const createQuestSchema = v.object({
+  id: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  encryptedPayload: cipherEnvelopeSchema,
+  points: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(1_000_000)),
+  requiresApproval: v.boolean(),
+  recurrence: recurrenceScheduleSchema,
+});
+
+const updateQuestSchema = v.object({
+  encryptedPayload: cipherEnvelopeSchema,
+  points: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(1_000_000)),
+  requiresApproval: v.boolean(),
+  recurrence: recurrenceScheduleSchema,
 });
 
 function domainErrorStatus(code: DomainErrorCode): 400 | 403 | 409 {
@@ -291,6 +335,103 @@ function buildWorkerRoutes(
       const limit = parseOptionalPositiveInt(c.req.query("limit"));
       const beforeSeq = parseOptionalPositiveInt(c.req.query("beforeSeq"));
       const result = await gateway.listActivity(limit, beforeSeq);
+      if (!result.ok) {
+        return c.json(
+          { error: result.code, message: result.message },
+          domainErrorStatus(result.code),
+        );
+      }
+      return c.json(result.data, 200);
+    })
+    .get("/api/quests", async (c) => {
+      const gateway = resolveGateway(c.env);
+      if (gateway === null) {
+        return c.text("Not Found", 404);
+      }
+      const includeArchived = c.req.query("includeArchived") === "true";
+      const result = await gateway.listQuests(includeArchived);
+      if (!result.ok) {
+        return c.json(
+          { error: result.code, message: result.message },
+          domainErrorStatus(result.code),
+        );
+      }
+      return c.json(result.data, 200);
+    })
+    .post("/api/quests", async (c) => {
+      const gateway = resolveGateway(c.env);
+      if (gateway === null) {
+        return c.text("Not Found", 404);
+      }
+      let rawBody: unknown;
+      try {
+        rawBody = await c.req.json();
+      } catch {
+        return c.json({ error: "INVALID_INPUT", message: "Invalid JSON body." }, 400);
+      }
+      const parsed = v.safeParse(createQuestSchema, rawBody);
+      if (!parsed.success) {
+        return c.json({ error: "INVALID_INPUT", message: "Invalid quest payload." }, 400);
+      }
+      const partner = c.get("partner");
+      const result = await gateway.createQuest({
+        actor: partner.slot,
+        id: parsed.output.id,
+        encryptedPayload: parsed.output.encryptedPayload,
+        points: parsed.output.points,
+        requiresApproval: parsed.output.requiresApproval,
+        recurrence: parsed.output.recurrence,
+      });
+      if (!result.ok) {
+        return c.json(
+          { error: result.code, message: result.message },
+          domainErrorStatus(result.code),
+        );
+      }
+      return c.json(result.data, 201);
+    })
+    .patch("/api/quests/:id", async (c) => {
+      const gateway = resolveGateway(c.env);
+      if (gateway === null) {
+        return c.text("Not Found", 404);
+      }
+      let rawBody: unknown;
+      try {
+        rawBody = await c.req.json();
+      } catch {
+        return c.json({ error: "INVALID_INPUT", message: "Invalid JSON body." }, 400);
+      }
+      const parsed = v.safeParse(updateQuestSchema, rawBody);
+      if (!parsed.success) {
+        return c.json({ error: "INVALID_INPUT", message: "Invalid quest update payload." }, 400);
+      }
+      const partner = c.get("partner");
+      const result = await gateway.updateQuest({
+        actor: partner.slot,
+        id: c.req.param("id"),
+        encryptedPayload: parsed.output.encryptedPayload,
+        points: parsed.output.points,
+        requiresApproval: parsed.output.requiresApproval,
+        recurrence: parsed.output.recurrence,
+      });
+      if (!result.ok) {
+        return c.json(
+          { error: result.code, message: result.message },
+          domainErrorStatus(result.code),
+        );
+      }
+      return c.json(result.data, 200);
+    })
+    .post("/api/quests/:id/archive", async (c) => {
+      const gateway = resolveGateway(c.env);
+      if (gateway === null) {
+        return c.text("Not Found", 404);
+      }
+      const partner = c.get("partner");
+      const result = await gateway.archiveQuest({
+        actor: partner.slot,
+        id: c.req.param("id"),
+      });
       if (!result.ok) {
         return c.json(
           { error: result.code, message: result.message },
