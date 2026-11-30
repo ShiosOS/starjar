@@ -25,7 +25,7 @@ export default defineConfig(
   {
     languageOptions: {
       parserOptions: {
-        projectService: true,
+        project: ["./tsconfig.app.json", "./tsconfig.worker.json", "./tsconfig.node.json"],
         tsconfigRootDir: import.meta.dirname,
         extraFileExtensions: [".vue"],
       },
@@ -37,7 +37,7 @@ export default defineConfig(
       parser: vueParser,
       parserOptions: {
         parser: tseslint.parser,
-        projectService: true,
+        project: ["./tsconfig.app.json"],
         tsconfigRootDir: import.meta.dirname,
         extraFileExtensions: [".vue"],
         sourceType: "module",
@@ -181,7 +181,7 @@ export default defineConfig(
         {
           patterns: [
             {
-              group: ["*", "!.*", "!..*"],
+              regex: "^(?![./])",
               message:
                 "Domain layer must stay 100% pure TypeScript with zero external runtime imports.",
             },
