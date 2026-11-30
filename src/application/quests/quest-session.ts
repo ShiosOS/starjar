@@ -1,4 +1,8 @@
-import { validatePositivePointAmount } from "../../domain/activity/activity-entry";
+import {
+  validateOptionalNote,
+  validatePositivePointAmount,
+} from "../../domain/activity/activity-entry";
+import type { HouseholdSnapshot } from "../../domain/household/household";
 import type { AadContext } from "../../domain/privacy/cipher-envelope";
 import {
   validateQuestPayload,
@@ -9,12 +13,15 @@ import {
   validateRecurrenceSchedule,
   type RecurrenceSchedule,
 } from "../../domain/quests/recurrence";
+import { activityMetaAad } from "../activity/activity-session";
 import type { CipherPort } from "../privacy/crypto-port";
 import type { QuestClientPort } from "./quest-client-port";
 
 export interface DecryptedQuestItem {
   readonly quest: QuestSnapshot;
   readonly payload: QuestPayload;
+  readonly pendingNote: string | null;
+  readonly rejectionNote: string | null;
 }
 
 export interface QuestDraftInput {
@@ -37,10 +44,32 @@ export interface QuestSessionService {
     input: QuestDraftInput,
   ): Promise<{ readonly item: DecryptedQuestItem; readonly version: number }>;
   archiveQuest(questId: string): Promise<{ readonly version: number }>;
+  completeQuest(
+    rawKey: Uint8Array,
+    item: DecryptedQuestItem,
+    note: string,
+  ): Promise<{ readonly household: HouseholdSnapshot }>;
+  approveQuest(
+    rawKey: Uint8Array,
+    item: DecryptedQuestItem,
+  ): Promise<{ readonly household: HouseholdSnapshot }>;
+  rejectQuest(
+    rawKey: Uint8Array,
+    questId: string,
+    note: string,
+  ): Promise<{ readonly household: HouseholdSnapshot }>;
 }
 
 export function questPayloadAad(questId: string): AadContext {
   return { entity: "quest", id: questId, field: "payload" };
+}
+
+export function questPendingNoteAad(questId: string): AadContext {
+  return { entity: "quest", id: questId, field: "pending_note" };
+}
+
+export function questRejectionNoteAad(questId: string): AadContext {
+  return { entity: "quest", id: questId, field: "rejection_note" };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -60,6 +89,18 @@ function parseDecryptedQuestPayload(raw: unknown): QuestPayload {
     title,
     description: typeof description === "string" ? description : "",
   };
+}
+
+function extractNote(raw: unknown): string | null {
+  if (!isRecord(raw)) {
+    return null;
+  }
+  const value = raw["note"];
+  return typeof value === "string" && value.trim().length > 0 ? value : null;
+}
+
+function formatActivityQuestNote(questTitle: string, note: string | null): string {
+  return note === null ? questTitle : `${questTitle} — ${note}`;
 }
 
 export function createQuestSessionService(deps: {
@@ -88,7 +129,34 @@ export function createQuestSessionService(deps: {
         } catch {
           payload = { title: "Unable to decrypt quest", description: "" };
         }
-        items.push({ quest, payload });
+
+        let pendingNote: string | null = null;
+        if (quest.pendingNoteEnc !== null) {
+          try {
+            pendingNote = extractNote(
+              await cipher.decryptJson(rawKey, questPendingNoteAad(quest.id), quest.pendingNoteEnc),
+            );
+          } catch {
+            pendingNote = null;
+          }
+        }
+
+        let rejectionNote: string | null = null;
+        if (quest.lastRejectionNoteEnc !== null) {
+          try {
+            rejectionNote = extractNote(
+              await cipher.decryptJson(
+                rawKey,
+                questRejectionNoteAad(quest.id),
+                quest.lastRejectionNoteEnc,
+              ),
+            );
+          } catch {
+            rejectionNote = null;
+          }
+        }
+
+        items.push({ quest, payload, pendingNote, rejectionNote });
       }
       return items;
     },
@@ -115,7 +183,7 @@ export function createQuestSessionService(deps: {
       });
 
       return {
-        item: { quest: result.quest, payload },
+        item: { quest: result.quest, payload, pendingNote: null, rejectionNote: null },
         version: result.version,
       };
     },
@@ -141,7 +209,7 @@ export function createQuestSessionService(deps: {
       });
 
       return {
-        item: { quest: result.quest, payload },
+        item: { quest: result.quest, payload, pendingNote: null, rejectionNote: null },
         version: result.version,
       };
     },
@@ -149,6 +217,74 @@ export function createQuestSessionService(deps: {
     async archiveQuest(questId: string): Promise<{ readonly version: number }> {
       const result = await questClient.archiveQuest(questId);
       return { version: result.version };
+    },
+
+    async completeQuest(
+      rawKey: Uint8Array,
+      item: DecryptedQuestItem,
+      note: string,
+    ): Promise<{ readonly household: HouseholdSnapshot }> {
+      const cleanNote = validateOptionalNote(note);
+      const entryId = createId();
+      const submissionId = createId();
+      const idempotencyKey = createId();
+
+      const encryptedNote =
+        cleanNote === null
+          ? null
+          : await cipher.encryptJson(rawKey, questPendingNoteAad(item.quest.id), {
+              note: cleanNote,
+            });
+      const encryptedActivityMeta = await cipher.encryptJson(rawKey, activityMetaAad(entryId), {
+        note: formatActivityQuestNote(item.payload.title, cleanNote),
+      });
+
+      const response = await questClient.completeQuest(item.quest.id, {
+        entryId,
+        submissionId,
+        encryptedNote,
+        encryptedActivityMeta,
+        idempotencyKey,
+      });
+
+      return { household: response.household };
+    },
+
+    async approveQuest(
+      rawKey: Uint8Array,
+      item: DecryptedQuestItem,
+    ): Promise<{ readonly household: HouseholdSnapshot }> {
+      const entryId = createId();
+      const idempotencyKey = createId();
+      const encryptedActivityMeta = await cipher.encryptJson(rawKey, activityMetaAad(entryId), {
+        note: formatActivityQuestNote(item.payload.title, item.pendingNote),
+      });
+
+      const response = await questClient.approveQuest(item.quest.id, {
+        entryId,
+        encryptedActivityMeta,
+        idempotencyKey,
+      });
+
+      return { household: response.household };
+    },
+
+    async rejectQuest(
+      rawKey: Uint8Array,
+      questId: string,
+      note: string,
+    ): Promise<{ readonly household: HouseholdSnapshot }> {
+      const cleanNote = validateOptionalNote(note);
+      const encryptedRejectionNote =
+        cleanNote === null
+          ? null
+          : await cipher.encryptJson(rawKey, questRejectionNoteAad(questId), { note: cleanNote });
+
+      const response = await questClient.rejectQuest(questId, {
+        encryptedRejectionNote,
+      });
+
+      return { household: response.household };
     },
   };
 }
