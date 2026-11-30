@@ -8,6 +8,8 @@ import type {
 import type {
   HouseholdStateDto,
   InitializeHouseholdCommand,
+  SwapRolesCommand,
+  SwapRolesResult,
   UpdateHouseholdProfileCommand,
 } from "../../application/household/use-cases";
 import type { AuthenticatedPartner } from "../../domain/household/partner-slot";
@@ -31,6 +33,7 @@ export interface HouseholdDoGateway {
   updateHouseholdProfile(
     command: UpdateHouseholdProfileCommand,
   ): Promise<DoResult<HouseholdStateDto>>;
+  swapRoles(command: SwapRolesCommand): Promise<DoResult<SwapRolesResult>>;
   adjustPoints(command: AdjustPointsCommand): Promise<DoResult<AdjustPointsResult>>;
   listActivity(limit?: number, beforeSeq?: number): Promise<DoResult<ActivityPageDto>>;
   connectWebSocket(request: Request): Promise<Response>;
@@ -60,6 +63,12 @@ const initializeHouseholdSchema = v.object({
 const updateProfileSchema = v.object({
   encryptedProfile: cipherEnvelopeSchema,
   timezone: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(64))),
+});
+
+const swapRolesSchema = v.object({
+  balanceMode: v.picklist(["keep", "reset"]),
+  resetEntryId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  swapEntryId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
 });
 
 const adjustPointsSchema = v.object({
@@ -199,6 +208,41 @@ function buildWorkerRoutes(
         );
       }
       return c.json(result.data, 200);
+    })
+    .post("/api/household/swap-roles", async (c) => {
+      const gateway = resolveGateway(c.env);
+      if (gateway === null) {
+        return c.text("Not Found", 404);
+      }
+      const idempotencyKey = c.req.header("Idempotency-Key")?.trim();
+      if (idempotencyKey === undefined || idempotencyKey.length === 0) {
+        return c.json({ error: "INVALID_INPUT", message: "Idempotency-Key header required." }, 400);
+      }
+      let rawBody: unknown;
+      try {
+        rawBody = await c.req.json();
+      } catch {
+        return c.json({ error: "INVALID_INPUT", message: "Invalid JSON body." }, 400);
+      }
+      const parsed = v.safeParse(swapRolesSchema, rawBody);
+      if (!parsed.success) {
+        return c.json({ error: "INVALID_INPUT", message: "Invalid role swap payload." }, 400);
+      }
+      const partner = c.get("partner");
+      const result = await gateway.swapRoles({
+        actor: partner.slot,
+        balanceMode: parsed.output.balanceMode,
+        resetEntryId: parsed.output.resetEntryId,
+        swapEntryId: parsed.output.swapEntryId,
+        idempotencyKey,
+      });
+      if (!result.ok) {
+        return c.json(
+          { error: result.code, message: result.message },
+          domainErrorStatus(result.code),
+        );
+      }
+      return c.json({ household: result.data.household, entries: result.data.entries }, 200);
     })
     .post("/api/points/adjust", async (c) => {
       const gateway = resolveGateway(c.env);
