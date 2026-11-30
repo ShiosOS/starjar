@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Camera, X } from "@lucide/vue";
 import { onMounted, onUnmounted, ref } from "vue";
-import type { QrDecoderPort } from "../../application/household/household-client-port";
+import type { QrDecoderPort } from "../../application/device/browser-ports";
 import AppButton from "./ui/AppButton.vue";
 import AppCard from "./ui/AppCard.vue";
 

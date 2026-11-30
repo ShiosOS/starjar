@@ -8,14 +8,8 @@ import {
   type RecurrenceSchedule,
 } from "./recurrence";
 
-export type QuestStatus = "open" | "pending_approval" | "completed" | "archived";
-
-const QUEST_STATUSES: readonly QuestStatus[] = [
-  "open",
-  "pending_approval",
-  "completed",
-  "archived",
-];
+export const QUEST_STATUSES = ["open", "pending_approval", "completed", "archived"] as const;
+export type QuestStatus = (typeof QUEST_STATUSES)[number];
 
 export function parseQuestStatus(raw: string): QuestStatus | null {
   for (const status of QUEST_STATUSES) {

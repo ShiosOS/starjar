@@ -6,6 +6,7 @@
   "include": [
     "worker-configuration.d.ts",
     "src/domain/**/*.ts",
+    "src/shared/contracts/**/*.ts",
     "src/application/**/*.ts",
     "src/infrastructure/cloudflare/**/*.ts",
     "tests/acceptance/worker/**/*.ts"

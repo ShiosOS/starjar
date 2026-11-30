@@ -65,6 +65,7 @@ export default defineConfig(
       "boundaries/include": ["src/**/*"],
       "boundaries/elements": [
         { type: "domain", pattern: "src/domain" },
+        { type: "contracts", pattern: "src/shared/contracts" },
         { type: "application", pattern: "src/application" },
         { type: "infrastructure", pattern: "src/infrastructure" },
         { type: "presentation-bootstrap", pattern: "src/presentation/bootstrap" },
@@ -132,15 +133,23 @@ export default defineConfig(
               message: "DDD boundary violation: src/domain may only import from src/domain.",
             },
             {
-              from: { element: { type: "application" } },
-              allow: { to: { element: { types: ["domain", "application"] } } },
+              from: { element: { type: "contracts" } },
+              allow: { to: { element: { types: ["domain", "contracts"] } } },
               message:
-                "DDD boundary violation: src/application may only import from src/domain or src/application.",
+                "Boundary violation: src/shared/contracts may only import from domain or contracts.",
+            },
+            {
+              from: { element: { type: "application" } },
+              allow: { to: { element: { types: ["domain", "contracts", "application"] } } },
+              message:
+                "DDD boundary violation: src/application may only import from domain, contracts, or application.",
             },
             {
               from: { element: { type: "infrastructure" } },
               allow: {
-                to: { element: { types: ["domain", "application", "infrastructure"] } },
+                to: {
+                  element: { types: ["domain", "contracts", "application", "infrastructure"] },
+                },
               },
               message:
                 "DDD boundary violation: src/infrastructure may not import from src/presentation.",
@@ -152,6 +161,7 @@ export default defineConfig(
                   element: {
                     types: [
                       "domain",
+                      "contracts",
                       "application",
                       "infrastructure",
                       "presentation-bootstrap",
@@ -164,7 +174,9 @@ export default defineConfig(
             {
               from: { element: { type: "presentation-ui" } },
               allow: {
-                to: { element: { types: ["domain", "application", "presentation-ui"] } },
+                to: {
+                  element: { types: ["domain", "contracts", "application", "presentation-ui"] },
+                },
               },
               message:
                 "DDD boundary violation: presentation UI may not import infrastructure directly. Wire adapters in src/presentation/bootstrap/.",

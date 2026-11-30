@@ -1,0 +1,304 @@
+import * as v from "valibot";
+import { ACTIVITY_TYPES, type ActivityEntry } from "../../domain/activity/activity-entry";
+import type { HouseholdSnapshot } from "../../domain/household/household";
+import { PARTNER_SLOTS, type AuthenticatedPartner } from "../../domain/household/partner-slot";
+import {
+  ALL_NOTIFICATION_EVENTS,
+  type NotificationEventType,
+  type PushSubscriptionRecord,
+} from "../../domain/notifications/notification-event";
+import type { CipherEnvelope } from "../../domain/privacy/cipher-envelope";
+import { QUEST_STATUSES, type QuestSnapshot } from "../../domain/quests/quest";
+import type { RecurrenceSchedule, WeekdayNumber } from "../../domain/quests/recurrence";
+import { REDEMPTION_STATUSES, type RedemptionSnapshot } from "../../domain/rewards/redemption";
+import type { RewardSnapshot } from "../../domain/rewards/reward";
+
+export const partnerSlotSchema = v.picklist(PARTNER_SLOTS);
+export const activityTypeSchema = v.picklist(ACTIVITY_TYPES);
+export const questStatusSchema = v.picklist(QUEST_STATUSES);
+export const redemptionStatusSchema = v.picklist(REDEMPTION_STATUSES);
+export const notificationEventSchema =
+  v.picklist<readonly NotificationEventType[]>(ALL_NOTIFICATION_EVENTS);
+export const weekdayNumberSchema = v.picklist<readonly WeekdayNumber[]>([0, 1, 2, 3, 4, 5, 6]);
+
+export const cipherEnvelopeSchema: v.GenericSchema<CipherEnvelope> = v.object({
+  v: v.literal(1),
+  iv: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  ct: v.pipe(v.string(), v.minLength(1), v.maxLength(16_384)),
+});
+
+export const recurrenceScheduleSchema: v.GenericSchema<RecurrenceSchedule> = v.variant("type", [
+  v.object({ type: v.literal("none") }),
+  v.object({ type: v.literal("daily") }),
+  v.object({
+    type: v.literal("weekdays"),
+    days: v.pipe(v.array(weekdayNumberSchema), v.minLength(1), v.maxLength(7)),
+  }),
+  v.object({ type: v.literal("weekly"), dayOfWeek: weekdayNumberSchema }),
+  v.object({
+    type: v.literal("interval"),
+    everyDays: v.pipe(v.number(), v.integer(), v.minValue(2), v.maxValue(365)),
+    anchorDate: v.pipe(v.string(), v.regex(/^\d{4}-\d{2}-\d{2}$/)),
+  }),
+]);
+
+export const authenticatedPartnerSchema: v.GenericSchema<AuthenticatedPartner> = v.object({
+  slot: partnerSlotSchema,
+  devMode: v.boolean(),
+});
+
+export const householdSnapshotSchema: v.GenericSchema<HouseholdSnapshot> = v.object({
+  assignerSlot: partnerSlotSchema,
+  balance: v.number(),
+  keyFingerprint: v.string(),
+  encryptedProfile: cipherEnvelopeSchema,
+  timezone: v.string(),
+  version: v.number(),
+  updatedAt: v.number(),
+});
+
+export const householdStateDtoSchema = v.variant("initialized", [
+  v.object({ initialized: v.literal(false) }),
+  v.object({ initialized: v.literal(true), household: householdSnapshotSchema }),
+]);
+
+export const activityEntrySchema: v.GenericSchema<ActivityEntry> = v.object({
+  seq: v.number(),
+  id: v.string(),
+  entryType: activityTypeSchema,
+  delta: v.number(),
+  balanceAfter: v.number(),
+  actorSlot: partnerSlotSchema,
+  refId: v.nullable(v.string()),
+  encryptedMeta: v.nullable(cipherEnvelopeSchema),
+  createdAt: v.number(),
+});
+
+export const activityPageDtoSchema = v.object({
+  entries: v.array(activityEntrySchema),
+  hasMore: v.boolean(),
+});
+
+export const swapRolesResponseSchema = v.object({
+  household: householdSnapshotSchema,
+  entries: v.array(activityEntrySchema),
+});
+
+export const adjustPointsResponseSchema = v.object({
+  household: householdSnapshotSchema,
+  entry: activityEntrySchema,
+});
+
+export const questSnapshotSchema: v.GenericSchema<QuestSnapshot> = v.object({
+  id: v.string(),
+  encryptedPayload: cipherEnvelopeSchema,
+  points: v.number(),
+  requiresApproval: v.boolean(),
+  recurrence: recurrenceScheduleSchema,
+  status: questStatusSchema,
+  currentCycleKey: v.string(),
+  streakCount: v.number(),
+  lastCompletedCycle: v.nullable(v.string()),
+  pendingSubmissionId: v.nullable(v.string()),
+  pendingNoteEnc: v.nullable(cipherEnvelopeSchema),
+  lastRejectionNoteEnc: v.nullable(cipherEnvelopeSchema),
+  sortOrder: v.number(),
+  createdAt: v.number(),
+  updatedAt: v.number(),
+});
+
+export const questListDtoSchema = v.object({
+  quests: v.array(questSnapshotSchema),
+});
+
+export const questMutationDtoSchema = v.object({
+  quest: questSnapshotSchema,
+  version: v.number(),
+});
+
+export const questActionResponseSchema = v.object({
+  household: householdSnapshotSchema,
+  quest: questSnapshotSchema,
+  entry: v.nullable(activityEntrySchema),
+});
+
+export const rewardSnapshotSchema: v.GenericSchema<RewardSnapshot> = v.object({
+  id: v.string(),
+  encryptedPayload: cipherEnvelopeSchema,
+  cost: v.number(),
+  stockRemaining: v.nullable(v.number()),
+  cooldownHours: v.nullable(v.number()),
+  lastRedeemedAt: v.nullable(v.number()),
+  active: v.boolean(),
+  sortOrder: v.number(),
+  createdAt: v.number(),
+  updatedAt: v.number(),
+});
+
+export const redemptionSnapshotSchema: v.GenericSchema<RedemptionSnapshot> = v.object({
+  id: v.string(),
+  rewardId: v.string(),
+  encryptedSnapshot: cipherEnvelopeSchema,
+  cost: v.number(),
+  status: redemptionStatusSchema,
+  redeemedBy: partnerSlotSchema,
+  resolvedNoteEnc: v.nullable(cipherEnvelopeSchema),
+  createdAt: v.number(),
+  resolvedAt: v.nullable(v.number()),
+});
+
+export const shopDtoSchema = v.object({
+  rewards: v.array(rewardSnapshotSchema),
+  redemptions: v.array(redemptionSnapshotSchema),
+});
+
+export const rewardMutationDtoSchema = v.object({
+  reward: rewardSnapshotSchema,
+  version: v.number(),
+});
+
+export const redemptionActionResponseSchema = v.object({
+  household: householdSnapshotSchema,
+  reward: v.nullable(rewardSnapshotSchema),
+  redemption: redemptionSnapshotSchema,
+  entry: v.nullable(activityEntrySchema),
+});
+
+export const pushConfigDtoSchema = v.object({
+  vapidPublicKey: v.nullable(v.string()),
+  configured: v.boolean(),
+});
+
+export const pushSubscriptionSchema: v.GenericSchema<PushSubscriptionRecord> = v.object({
+  id: v.string(),
+  partnerSlot: partnerSlotSchema,
+  endpoint: v.string(),
+  p256dh: v.string(),
+  auth: v.string(),
+  enabledEvents: v.array(notificationEventSchema),
+  createdAt: v.number(),
+  lastSeenAt: v.number(),
+});
+
+export const pushSubscriptionListDtoSchema = v.object({
+  subscriptions: v.array(pushSubscriptionSchema),
+});
+
+export const pushDispatchResultSchema = v.object({
+  sent: v.number(),
+  pruned: v.number(),
+  skipped: v.number(),
+});
+
+export const apiErrorBodySchema = v.object({
+  error: v.string(),
+  message: v.string(),
+});
+
+/* --- HTTP Request Body Schemas --- */
+
+export const initializeHouseholdBodySchema = v.object({
+  assignerSlot: partnerSlotSchema,
+  keyFingerprint: v.pipe(v.string(), v.regex(/^[0-9a-f]{32}$/)),
+  encryptedProfile: cipherEnvelopeSchema,
+  timezone: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+});
+
+export const updateProfileBodySchema = v.object({
+  encryptedProfile: cipherEnvelopeSchema,
+  timezone: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(64))),
+});
+
+export const swapRolesBodySchema = v.object({
+  balanceMode: v.picklist(["keep", "reset"]),
+  resetEntryId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  swapEntryId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+});
+
+export const adjustPointsBodySchema = v.object({
+  kind: v.picklist(["bonus", "deduction"]),
+  amount: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(1_000_000)),
+  entryId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  encryptedMeta: v.nullable(cipherEnvelopeSchema),
+});
+
+export const createQuestBodySchema = v.object({
+  id: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  encryptedPayload: cipherEnvelopeSchema,
+  points: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(1_000_000)),
+  requiresApproval: v.boolean(),
+  recurrence: recurrenceScheduleSchema,
+});
+
+export const updateQuestBodySchema = v.object({
+  encryptedPayload: cipherEnvelopeSchema,
+  points: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(1_000_000)),
+  requiresApproval: v.boolean(),
+  recurrence: recurrenceScheduleSchema,
+});
+
+export const completeQuestBodySchema = v.object({
+  entryId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  submissionId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  encryptedNote: v.nullable(cipherEnvelopeSchema),
+  encryptedActivityMeta: v.nullable(cipherEnvelopeSchema),
+});
+
+export const approveQuestBodySchema = v.object({
+  entryId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  encryptedActivityMeta: v.nullable(cipherEnvelopeSchema),
+});
+
+export const rejectQuestBodySchema = v.object({
+  encryptedRejectionNote: v.nullable(cipherEnvelopeSchema),
+});
+
+export const createRewardBodySchema = v.object({
+  id: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  encryptedPayload: cipherEnvelopeSchema,
+  cost: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(1_000_000)),
+  stockRemaining: v.nullable(v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(10_000))),
+  cooldownHours: v.nullable(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(720))),
+});
+
+export const updateRewardBodySchema = v.object({
+  encryptedPayload: cipherEnvelopeSchema,
+  cost: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(1_000_000)),
+  stockRemaining: v.nullable(v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(10_000))),
+  cooldownHours: v.nullable(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(720))),
+  active: v.boolean(),
+});
+
+export const redeemRewardBodySchema = v.object({
+  redemptionId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  entryId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  encryptedSnapshot: cipherEnvelopeSchema,
+  encryptedActivityMeta: v.nullable(cipherEnvelopeSchema),
+});
+
+export const fulfillRedemptionBodySchema = v.object({
+  encryptedResolvedNote: v.nullable(cipherEnvelopeSchema),
+});
+
+export const refundRedemptionBodySchema = v.object({
+  entryId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  encryptedResolvedNote: v.nullable(cipherEnvelopeSchema),
+  encryptedActivityMeta: v.nullable(cipherEnvelopeSchema),
+});
+
+export const registerPushSubscriptionBodySchema = v.object({
+  endpoint: v.pipe(v.string(), v.minLength(1), v.maxLength(2048)),
+  p256dh: v.pipe(v.string(), v.minLength(1), v.maxLength(512)),
+  auth: v.pipe(v.string(), v.minLength(1), v.maxLength(256)),
+  enabledEvents: v.array(notificationEventSchema),
+});
+
+export const unregisterPushSubscriptionBodySchema = v.object({
+  endpoint: v.pipe(v.string(), v.minLength(1), v.maxLength(2048)),
+});
+
+export const notifyPushBodySchema = v.object({
+  eventId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  eventType: notificationEventSchema,
+  encryptedEnvelope: cipherEnvelopeSchema,
+});

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
+import type { PlatformInfoPort } from "../../../src/application/device/browser-ports";
 import type {
   HouseholdClientPort,
   InitializeHouseholdRequest,
-  PlatformInfoPort,
   UpdateHouseholdProfileRequest,
 } from "../../../src/application/household/household-client-port";
 import { createHouseholdSessionService } from "../../../src/application/household/household-session";

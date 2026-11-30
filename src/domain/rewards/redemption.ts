@@ -3,9 +3,8 @@ import type { PartnerSlot } from "../household/partner-slot";
 import type { CipherEnvelope } from "../privacy/cipher-envelope";
 import { DomainError } from "../shared/errors";
 
-export type RedemptionStatus = "pending" | "fulfilled" | "refunded";
-
-const REDEMPTION_STATUSES: readonly RedemptionStatus[] = ["pending", "fulfilled", "refunded"];
+export const REDEMPTION_STATUSES = ["pending", "fulfilled", "refunded"] as const;
+export type RedemptionStatus = (typeof REDEMPTION_STATUSES)[number];
 
 export function parseRedemptionStatus(raw: string): RedemptionStatus | null {
   for (const status of REDEMPTION_STATUSES) {

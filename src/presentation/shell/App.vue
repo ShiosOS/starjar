@@ -16,7 +16,7 @@ import type {
   PlatformInfoPort,
   QrCodeGeneratorPort,
   QrDecoderPort,
-} from "../../application/household/household-client-port";
+} from "../../application/device/browser-ports";
 import type {
   HouseholdSessionService,
   SessionViewState,

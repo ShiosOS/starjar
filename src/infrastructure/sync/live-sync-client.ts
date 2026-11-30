@@ -1,6 +1,6 @@
 import * as v from "valibot";
-import type { AuthSessionClientPort } from "../../application/auth/auth-port";
 import type { LiveSyncCallbacks, LiveSyncPort } from "../../application/sync/live-sync-port";
+import type { PartnerSlot } from "../../domain/household/partner-slot";
 
 const wsEventSchema = v.object({
   type: v.literal("state_updated"),
@@ -10,7 +10,7 @@ const wsEventSchema = v.object({
 const INITIAL_BACKOFF_MS = 1000;
 const MAX_BACKOFF_MS = 15_000;
 
-export function createWebSocketLiveSync(authClient: AuthSessionClientPort): LiveSyncPort {
+export function createWebSocketLiveSync(getDevPartner: () => PartnerSlot): LiveSyncPort {
   return {
     connect(callbacks: LiveSyncCallbacks): () => void {
       let disposed = false;
@@ -27,7 +27,7 @@ export function createWebSocketLiveSync(authClient: AuthSessionClientPort): Live
 
       function buildWsUrl(): string {
         const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-        const devSlot = authClient.getDevPartnerOverride();
+        const devSlot = getDevPartner();
         return `${protocol}//${window.location.host}/api/ws?devPartner=${encodeURIComponent(devSlot)}`;
       }
 
