@@ -2,8 +2,11 @@
 import { ArrowLeftRight, KeyRound, SlidersHorizontal } from "@lucide/vue";
 import { computed, ref } from "vue";
 import type { QrCodeGeneratorPort } from "../../application/household/household-client-port";
+import type { BrowserPushPort } from "../../application/notifications/push-client-port";
+import type { PushSessionService } from "../../application/notifications/push-session";
 import type { HouseholdProfile, HouseholdSnapshot } from "../../domain/household/household";
 import type { PartnerSlot } from "../../domain/household/partner-slot";
+import NotificationsCard from "../components/NotificationsCard.vue";
 import PairingKeyModal from "../components/PairingKeyModal.vue";
 import AppButton from "../components/ui/AppButton.vue";
 import AppCard from "../components/ui/AppCard.vue";
@@ -15,6 +18,8 @@ const props = defineProps<{
   profile: HouseholdProfile;
   rawKey: Uint8Array;
   qrGenerator: QrCodeGeneratorPort;
+  pushService: PushSessionService;
+  browserPush: BrowserPushPort;
   initiallyShowPairing: boolean;
   busy: boolean;
   errorMessage: string | null;
@@ -109,6 +114,13 @@ function submitProfile(): void {
       :raw-key="rawKey"
       :qr-generator="qrGenerator"
       @close="showPairing = false"
+    />
+
+    <NotificationsCard
+      :profile="profile"
+      :raw-key="rawKey"
+      :push-service="pushService"
+      :browser-push="browserPush"
     />
 
     <AppCard class="space-y-4">

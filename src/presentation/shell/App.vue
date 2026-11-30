@@ -15,6 +15,8 @@ import type {
   HouseholdSessionService,
   SessionViewState,
 } from "../../application/household/household-session";
+import type { BrowserPushPort } from "../../application/notifications/push-client-port";
+import type { PushSessionService } from "../../application/notifications/push-session";
 import type {
   DecryptedQuestItem,
   QuestDraftInput,
@@ -30,6 +32,7 @@ import type { LiveSyncPort } from "../../application/sync/live-sync-port";
 import type { PointAdjustmentKind } from "../../domain/activity/activity-entry";
 import type { HouseholdProfile, RoleSwapBalanceMode } from "../../domain/household/household";
 import type { AuthenticatedPartner, PartnerSlot } from "../../domain/household/partner-slot";
+import type { NotificationEventType } from "../../domain/notifications/notification-event";
 import BalanceHeader from "../components/BalanceHeader.vue";
 import BottomTabBar from "../components/BottomTabBar.vue";
 import DevPartnerSwitcher from "../components/DevPartnerSwitcher.vue";
@@ -53,6 +56,8 @@ const props = defineProps<{
   activityService: ActivitySessionService;
   questService: QuestSessionService;
   rewardService: RewardSessionService;
+  pushService: PushSessionService;
+  browserPush: BrowserPushPort;
   liveSync: LiveSyncPort;
   qrGenerator: QrCodeGeneratorPort;
   qrDecoder: QrDecoderPort;
@@ -247,6 +252,17 @@ function currentPartnerIsAssigner(assignerSlot: PartnerSlot): boolean {
   return partner.value !== null && partner.value.slot === assignerSlot;
 }
 
+function notifyPartner(
+  rawKey: Uint8Array,
+  eventType: NotificationEventType,
+  title: string,
+  body: string,
+): void {
+  void props.pushService
+    .sendEncryptedEvent(rawKey, eventType, { title, body, url: "/" })
+    .catch(() => undefined);
+}
+
 async function handleInitialize(payload: {
   assignerSlot: PartnerSlot;
   profile: HouseholdProfile;
@@ -349,6 +365,13 @@ async function handleAdjustPoints(payload: {
     activityItems.value = [result.item, ...activityItems.value];
     adjustSheetOpen.value = false;
     activeTab.value = "activity";
+    const sign = payload.kind === "bonus" ? "+" : "-";
+    notifyPartner(
+      session.value.rawKey,
+      "points_adjusted",
+      `${session.value.profile.currencyEmoji} ${sign}${payload.amount} ${session.value.profile.currencyName}`,
+      payload.note.trim() || "Balance updated",
+    );
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : "Failed to adjust points.";
   } finally {
@@ -377,6 +400,14 @@ async function handleSwapRoles(balanceMode: RoleSwapBalanceMode): Promise<void> 
     session.value = nextSession;
     roleSwapSheetOpen.value = false;
     activeTab.value = "activity";
+    notifyPartner(
+      nextSession.rawKey,
+      "role_swapped",
+      "Roles Swapped",
+      balanceMode === "reset"
+        ? "Your roles swapped and the balance was reset to 0."
+        : "Your roles swapped with the current balance kept.",
+    );
     await refreshWorkspaceData(
       nextSession.rawKey,
       currentPartnerIsAssigner(nextSession.household.assignerSlot),
@@ -500,6 +531,21 @@ async function handleQuestActionConfirm(payload: {
       household: result.household,
     };
     questActionSheetOpen.value = false;
+    if (payload.mode === "complete" && payload.item.quest.requiresApproval) {
+      notifyPartner(
+        session.value.rawKey,
+        "quest_submitted",
+        "Quest Waiting for Approval",
+        `${payload.item.payload.title} (+${payload.item.quest.points} ${session.value.profile.currencyName})`,
+      );
+    } else if (payload.mode === "reject") {
+      notifyPartner(
+        session.value.rawKey,
+        "quest_rejected",
+        "Quest Sent Back",
+        payload.note.trim() || payload.item.payload.title,
+      );
+    }
     await refreshWorkspaceData(
       session.value.rawKey,
       currentPartnerIsAssigner(result.household.assignerSlot),
@@ -523,6 +569,12 @@ async function handleApproveQuest(item: DecryptedQuestItem): Promise<void> {
       ...session.value,
       household: result.household,
     };
+    notifyPartner(
+      session.value.rawKey,
+      "quest_approved",
+      `${session.value.profile.currencyEmoji} +${item.quest.points} ${session.value.profile.currencyName}`,
+      `Approved: ${item.payload.title}`,
+    );
     await refreshWorkspaceData(
       session.value.rawKey,
       currentPartnerIsAssigner(result.household.assignerSlot),
@@ -597,6 +649,12 @@ async function handleRedeemReward(item: DecryptedRewardItem): Promise<void> {
       ...session.value,
       household: result.household,
     };
+    notifyPartner(
+      session.value.rawKey,
+      "reward_redeemed",
+      "Reward Redeemed",
+      `${item.payload.title} (-${item.reward.cost} ${session.value.profile.currencyName})`,
+    );
     await refreshWorkspaceData(
       session.value.rawKey,
       currentPartnerIsAssigner(result.household.assignerSlot),
@@ -647,6 +705,14 @@ async function handleResolveRedemption(payload: {
       household: result.household,
     };
     resolveSheetOpen.value = false;
+    if (payload.mode === "fulfill") {
+      notifyPartner(
+        session.value.rawKey,
+        "reward_fulfilled",
+        "Reward Fulfilled",
+        payload.note.trim() || payload.item.snapshot.title,
+      );
+    }
     await refreshWorkspaceData(
       session.value.rawKey,
       currentPartnerIsAssigner(result.household.assignerSlot),
@@ -790,6 +856,8 @@ onUnmounted(() => {
           :profile="session.profile"
           :raw-key="session.rawKey"
           :qr-generator="qrGenerator"
+          :push-service="pushService"
+          :browser-push="browserPush"
           :initially-show-pairing="justInitialized"
           :busy="busy"
           :error-message="errorMessage"

@@ -1,0 +1,178 @@
+/* Our Points Service Worker: local AES-256-GCM push decryption + per-device Discreet Mode fallback */
+
+const KEYSTORE_DB = "our-points-keystore";
+const KEYSTORE_STORE = "keys";
+const PREFS_DB = "our-points-device-prefs";
+const PREFS_STORE = "prefs";
+const DISCREET_KEY = "discreet-mode";
+const DEFAULT_DISCREET = {
+  enabled: false,
+  coverTitle: "Our Points",
+  coverBody: "New update available",
+};
+
+function openStore(dbName, storeName) {
+  return new Promise((resolve) => {
+    const request = indexedDB.open(dbName);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(storeName)) {
+        db.createObjectStore(storeName);
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => resolve(null);
+  });
+}
+
+async function readIdbValue(dbName, storeName, key) {
+  const db = await openStore(dbName, storeName);
+  if (!db || !db.objectStoreNames.contains(storeName)) {
+    return null;
+  }
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(storeName, "readonly");
+      const req = tx.objectStore(storeName).get(key);
+      req.onsuccess = () => resolve(req.result ?? null);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+function fromBase64Url(segment) {
+  const padded = String(segment).replace(/-/g, "+").replace(/_/g, "/");
+  const remainder = padded.length % 4;
+  if (remainder === 1) {
+    throw new Error("Invalid Base64URL encoding");
+  }
+  const normalized = remainder === 0 ? padded : padded + "=".repeat(4 - remainder);
+  const binary = atob(normalized);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+async function loadDiscreetConfig() {
+  const stored = await readIdbValue(PREFS_DB, PREFS_STORE, DISCREET_KEY);
+  if (
+    stored &&
+    typeof stored === "object" &&
+    typeof stored.enabled === "boolean" &&
+    typeof stored.coverTitle === "string" &&
+    typeof stored.coverBody === "string"
+  ) {
+    return stored;
+  }
+  return DEFAULT_DISCREET;
+}
+
+async function loadHouseholdKey() {
+  const scopes = ["household-key", "dev:partner_a", "dev:partner_b"];
+  for (const scope of scopes) {
+    const candidate = await readIdbValue(KEYSTORE_DB, KEYSTORE_STORE, scope);
+    if (candidate instanceof Uint8Array && candidate.length === 32) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+async function tryDecryptPushPayload(rawKey, eventId, envelope) {
+  if (!rawKey || !eventId || !envelope || envelope.v !== 1) {
+    return null;
+  }
+  try {
+    const cryptoKey = await crypto.subtle.importKey("raw", rawKey, { name: "AES-GCM" }, false, [
+      "decrypt",
+    ]);
+    const iv = fromBase64Url(envelope.iv);
+    const ciphertext = fromBase64Url(envelope.ct);
+    const aad = new TextEncoder().encode(`our-points:v1:push:${eventId}:payload`);
+    const plaintext = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv, additionalData: aad },
+      cryptoKey,
+      ciphertext,
+    );
+    const parsed = JSON.parse(new TextDecoder().decode(new Uint8Array(plaintext)));
+    if (parsed && typeof parsed.title === "string" && typeof parsed.body === "string") {
+      return {
+        title: parsed.title,
+        body: parsed.body,
+        url: typeof parsed.url === "string" ? parsed.url : "/",
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+self.addEventListener("install", () => {
+  self.skipWaiting();
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(self.clients.claim());
+});
+
+self.addEventListener("push", (event) => {
+  event.waitUntil(
+    (async () => {
+      const discreet = await loadDiscreetConfig();
+      let displayTitle = discreet.coverTitle;
+      let displayBody = discreet.coverBody;
+      let targetUrl = "/";
+
+      if (!discreet.enabled && event.data) {
+        try {
+          const payload = event.data.json();
+          const rawKey = await loadHouseholdKey();
+          const decrypted = await tryDecryptPushPayload(
+            rawKey,
+            payload?.eventId,
+            payload?.envelope,
+          );
+          if (decrypted !== null) {
+            displayTitle = decrypted.title;
+            displayBody = decrypted.body;
+            targetUrl = decrypted.url;
+          }
+        } catch {
+          // Fall back cleanly to discreet cover text; iOS requires showNotification() on every push.
+        }
+      }
+
+      await self.registration.showNotification(displayTitle, {
+        body: displayBody,
+        icon: "/icons/icon-192.png",
+        badge: "/icons/icon-192.png",
+        data: { url: targetUrl },
+      });
+    })(),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const targetUrl =
+    typeof event.notification?.data?.url === "string" ? event.notification.data.url : "/";
+  event.waitUntil(
+    (async () => {
+      const allClients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      for (const client of allClients) {
+        if ("focus" in client) {
+          await client.focus();
+          return;
+        }
+      }
+      if (self.clients.openWindow) {
+        await self.clients.openWindow(targetUrl);
+      }
+    })(),
+  );
+});
