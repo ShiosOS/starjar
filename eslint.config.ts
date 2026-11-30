@@ -16,6 +16,7 @@ export default defineConfig(
       "coverage/**",
       "worker-configuration.d.ts",
       "scripts/**",
+      "public/**",
     ],
   },
   js.configs.recommended,
