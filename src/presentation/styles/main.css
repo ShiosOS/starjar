@@ -1,31 +1,68 @@
 @import "tailwindcss";
 
 :root {
-  color-scheme: light dark;
+  color-scheme: dark;
+  --surface: #11111b;
+  --surface-card: #181825;
+  --surface-muted: #222234;
+  --ink: #f8fafc;
+  --ink-muted: #cbd5e1;
+  --ink-subtle: #94a3b8;
+  --border: #2c2c42;
+  --accent: #6366f1;
+  --accent-ink: #ffffff;
+  --accent-soft: #312e81;
+  --positive: #34d399;
+  --danger: #fb7185;
+  --warning: #fbbf24;
+  --warning-soft: #3b2a12;
+  --warning-border: #78551f;
 }
 
-html,
-body,
-#app {
-  min-height: 100dvh;
+@theme inline {
+  --color-surface: var(--surface);
+  --color-surface-card: var(--surface-card);
+  --color-surface-muted: var(--surface-muted);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-ink-subtle: var(--ink-subtle);
+  --color-border: var(--border);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-positive: var(--positive);
+  --color-danger: var(--danger);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-warning-border: var(--warning-border);
 }
 
-body {
-  margin: 0;
-  overscroll-behavior-y: none;
-  -webkit-tap-highlight-color: transparent;
+@layer base {
+  html,
+  body,
+  #app {
+    min-height: 100dvh;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--surface);
+    color: var(--ink);
+    overscroll-behavior-y: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  input,
+  textarea,
+  select {
+    font-size: 16px;
+  }
 }
 
-input,
-textarea,
-select {
-  font-size: 16px;
-}
-
-.safe-top {
+@utility safe-top {
   padding-top: max(1rem, env(safe-area-inset-top));
 }
 
-.safe-bottom {
+@utility safe-bottom {
   padding-bottom: max(1rem, env(safe-area-inset-bottom));
 }
