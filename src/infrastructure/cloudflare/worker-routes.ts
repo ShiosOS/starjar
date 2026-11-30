@@ -23,6 +23,16 @@ import type {
   RejectQuestCommand,
   UpdateQuestCommand,
 } from "../../application/quests/use-cases";
+import type {
+  CreateRewardCommand,
+  FulfillRedemptionCommand,
+  RedeemRewardCommand,
+  RedemptionActionResult,
+  RefundRedemptionCommand,
+  RewardMutationDto,
+  ShopDto,
+  UpdateRewardCommand,
+} from "../../application/rewards/use-cases";
 import type { AuthenticatedPartner } from "../../domain/household/partner-slot";
 import type { RecurrenceSchedule, WeekdayNumber } from "../../domain/quests/recurrence";
 import type { DomainErrorCode } from "../../domain/shared/errors";
@@ -55,6 +65,12 @@ export interface HouseholdDoGateway {
   completeQuest(command: CompleteQuestCommand): Promise<DoResult<QuestActionResult>>;
   approveQuest(command: ApproveQuestCommand): Promise<DoResult<QuestActionResult>>;
   rejectQuest(command: RejectQuestCommand): Promise<DoResult<QuestActionResult>>;
+  listShop(includeInactive?: boolean): Promise<DoResult<ShopDto>>;
+  createReward(command: CreateRewardCommand): Promise<DoResult<RewardMutationDto>>;
+  updateReward(command: UpdateRewardCommand): Promise<DoResult<RewardMutationDto>>;
+  redeemReward(command: RedeemRewardCommand): Promise<DoResult<RedemptionActionResult>>;
+  fulfillRedemption(command: FulfillRedemptionCommand): Promise<DoResult<RedemptionActionResult>>;
+  refundRedemption(command: RefundRedemptionCommand): Promise<DoResult<RedemptionActionResult>>;
   connectWebSocket(request: Request): Promise<Response>;
 }
 
@@ -143,6 +159,39 @@ const approveQuestSchema = v.object({
 
 const rejectQuestSchema = v.object({
   encryptedRejectionNote: v.nullable(cipherEnvelopeSchema),
+});
+
+const createRewardSchema = v.object({
+  id: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  encryptedPayload: cipherEnvelopeSchema,
+  cost: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(1_000_000)),
+  stockRemaining: v.nullable(v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(10_000))),
+  cooldownHours: v.nullable(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(720))),
+});
+
+const updateRewardSchema = v.object({
+  encryptedPayload: cipherEnvelopeSchema,
+  cost: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(1_000_000)),
+  stockRemaining: v.nullable(v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(10_000))),
+  cooldownHours: v.nullable(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(720))),
+  active: v.boolean(),
+});
+
+const redeemRewardSchema = v.object({
+  redemptionId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  entryId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  encryptedSnapshot: cipherEnvelopeSchema,
+  encryptedActivityMeta: v.nullable(cipherEnvelopeSchema),
+});
+
+const fulfillRedemptionSchema = v.object({
+  encryptedResolvedNote: v.nullable(cipherEnvelopeSchema),
+});
+
+const refundRedemptionSchema = v.object({
+  entryId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  encryptedResolvedNote: v.nullable(cipherEnvelopeSchema),
+  encryptedActivityMeta: v.nullable(cipherEnvelopeSchema),
 });
 
 function domainErrorStatus(code: DomainErrorCode): 400 | 403 | 409 {
@@ -583,6 +632,217 @@ function buildWorkerRoutes(
         {
           household: result.data.household,
           quest: result.data.quest,
+          entry: result.data.entry,
+        },
+        200,
+      );
+    })
+    .get("/api/shop", async (c) => {
+      const gateway = resolveGateway(c.env);
+      if (gateway === null) {
+        return c.text("Not Found", 404);
+      }
+      const includeInactive = c.req.query("includeInactive") === "true";
+      const result = await gateway.listShop(includeInactive);
+      if (!result.ok) {
+        return c.json(
+          { error: result.code, message: result.message },
+          domainErrorStatus(result.code),
+        );
+      }
+      return c.json(result.data, 200);
+    })
+    .post("/api/rewards", async (c) => {
+      const gateway = resolveGateway(c.env);
+      if (gateway === null) {
+        return c.text("Not Found", 404);
+      }
+      let rawBody: unknown;
+      try {
+        rawBody = await c.req.json();
+      } catch {
+        return c.json({ error: "INVALID_INPUT", message: "Invalid JSON body." }, 400);
+      }
+      const parsed = v.safeParse(createRewardSchema, rawBody);
+      if (!parsed.success) {
+        return c.json({ error: "INVALID_INPUT", message: "Invalid reward payload." }, 400);
+      }
+      const partner = c.get("partner");
+      const result = await gateway.createReward({
+        actor: partner.slot,
+        id: parsed.output.id,
+        encryptedPayload: parsed.output.encryptedPayload,
+        cost: parsed.output.cost,
+        stockRemaining: parsed.output.stockRemaining,
+        cooldownHours: parsed.output.cooldownHours,
+      });
+      if (!result.ok) {
+        return c.json(
+          { error: result.code, message: result.message },
+          domainErrorStatus(result.code),
+        );
+      }
+      return c.json(result.data, 201);
+    })
+    .patch("/api/rewards/:id", async (c) => {
+      const gateway = resolveGateway(c.env);
+      if (gateway === null) {
+        return c.text("Not Found", 404);
+      }
+      let rawBody: unknown;
+      try {
+        rawBody = await c.req.json();
+      } catch {
+        return c.json({ error: "INVALID_INPUT", message: "Invalid JSON body." }, 400);
+      }
+      const parsed = v.safeParse(updateRewardSchema, rawBody);
+      if (!parsed.success) {
+        return c.json({ error: "INVALID_INPUT", message: "Invalid reward update payload." }, 400);
+      }
+      const partner = c.get("partner");
+      const result = await gateway.updateReward({
+        actor: partner.slot,
+        id: c.req.param("id"),
+        encryptedPayload: parsed.output.encryptedPayload,
+        cost: parsed.output.cost,
+        stockRemaining: parsed.output.stockRemaining,
+        cooldownHours: parsed.output.cooldownHours,
+        active: parsed.output.active,
+      });
+      if (!result.ok) {
+        return c.json(
+          { error: result.code, message: result.message },
+          domainErrorStatus(result.code),
+        );
+      }
+      return c.json(result.data, 200);
+    })
+    .post("/api/rewards/:id/redeem", async (c) => {
+      const gateway = resolveGateway(c.env);
+      if (gateway === null) {
+        return c.text("Not Found", 404);
+      }
+      const idempotencyKey = c.req.header("Idempotency-Key")?.trim();
+      if (idempotencyKey === undefined || idempotencyKey.length === 0) {
+        return c.json({ error: "INVALID_INPUT", message: "Idempotency-Key header required." }, 400);
+      }
+      let rawBody: unknown;
+      try {
+        rawBody = await c.req.json();
+      } catch {
+        return c.json({ error: "INVALID_INPUT", message: "Invalid JSON body." }, 400);
+      }
+      const parsed = v.safeParse(redeemRewardSchema, rawBody);
+      if (!parsed.success) {
+        return c.json({ error: "INVALID_INPUT", message: "Invalid redemption payload." }, 400);
+      }
+      const partner = c.get("partner");
+      const result = await gateway.redeemReward({
+        actor: partner.slot,
+        rewardId: c.req.param("id"),
+        redemptionId: parsed.output.redemptionId,
+        entryId: parsed.output.entryId,
+        encryptedSnapshot: parsed.output.encryptedSnapshot,
+        encryptedActivityMeta: parsed.output.encryptedActivityMeta,
+        idempotencyKey,
+      });
+      if (!result.ok) {
+        return c.json(
+          { error: result.code, message: result.message },
+          domainErrorStatus(result.code),
+        );
+      }
+      return c.json(
+        {
+          household: result.data.household,
+          reward: result.data.reward,
+          redemption: result.data.redemption,
+          entry: result.data.entry,
+        },
+        201,
+      );
+    })
+    .post("/api/redemptions/:id/fulfill", async (c) => {
+      const gateway = resolveGateway(c.env);
+      if (gateway === null) {
+        return c.text("Not Found", 404);
+      }
+      const idempotencyKey = c.req.header("Idempotency-Key")?.trim();
+      if (idempotencyKey === undefined || idempotencyKey.length === 0) {
+        return c.json({ error: "INVALID_INPUT", message: "Idempotency-Key header required." }, 400);
+      }
+      let rawBody: unknown;
+      try {
+        rawBody = await c.req.json();
+      } catch {
+        return c.json({ error: "INVALID_INPUT", message: "Invalid JSON body." }, 400);
+      }
+      const parsed = v.safeParse(fulfillRedemptionSchema, rawBody);
+      if (!parsed.success) {
+        return c.json({ error: "INVALID_INPUT", message: "Invalid fulfill payload." }, 400);
+      }
+      const partner = c.get("partner");
+      const result = await gateway.fulfillRedemption({
+        actor: partner.slot,
+        redemptionId: c.req.param("id"),
+        encryptedResolvedNote: parsed.output.encryptedResolvedNote,
+        idempotencyKey,
+      });
+      if (!result.ok) {
+        return c.json(
+          { error: result.code, message: result.message },
+          domainErrorStatus(result.code),
+        );
+      }
+      return c.json(
+        {
+          household: result.data.household,
+          reward: result.data.reward,
+          redemption: result.data.redemption,
+          entry: result.data.entry,
+        },
+        200,
+      );
+    })
+    .post("/api/redemptions/:id/refund", async (c) => {
+      const gateway = resolveGateway(c.env);
+      if (gateway === null) {
+        return c.text("Not Found", 404);
+      }
+      const idempotencyKey = c.req.header("Idempotency-Key")?.trim();
+      if (idempotencyKey === undefined || idempotencyKey.length === 0) {
+        return c.json({ error: "INVALID_INPUT", message: "Idempotency-Key header required." }, 400);
+      }
+      let rawBody: unknown;
+      try {
+        rawBody = await c.req.json();
+      } catch {
+        return c.json({ error: "INVALID_INPUT", message: "Invalid JSON body." }, 400);
+      }
+      const parsed = v.safeParse(refundRedemptionSchema, rawBody);
+      if (!parsed.success) {
+        return c.json({ error: "INVALID_INPUT", message: "Invalid refund payload." }, 400);
+      }
+      const partner = c.get("partner");
+      const result = await gateway.refundRedemption({
+        actor: partner.slot,
+        redemptionId: c.req.param("id"),
+        entryId: parsed.output.entryId,
+        encryptedResolvedNote: parsed.output.encryptedResolvedNote,
+        encryptedActivityMeta: parsed.output.encryptedActivityMeta,
+        idempotencyKey,
+      });
+      if (!result.ok) {
+        return c.json(
+          { error: result.code, message: result.message },
+          domainErrorStatus(result.code),
+        );
+      }
+      return c.json(
+        {
+          household: result.data.household,
+          reward: result.data.reward,
+          redemption: result.data.redemption,
           entry: result.data.entry,
         },
         200,

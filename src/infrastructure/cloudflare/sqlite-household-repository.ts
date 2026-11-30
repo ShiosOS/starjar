@@ -18,6 +18,8 @@ import {
   type RecurrenceSchedule,
   type WeekdayNumber,
 } from "../../domain/quests/recurrence";
+import { parseRedemptionStatus, Redemption } from "../../domain/rewards/redemption";
+import { Reward } from "../../domain/rewards/reward";
 
 const storedEnvelopeSchema = v.object({
   v: v.literal(1),
@@ -72,6 +74,31 @@ interface QuestRow extends Record<string, SqlStorageValue> {
   sort_order: number;
   created_at: number;
   updated_at: number;
+}
+
+interface RewardRow extends Record<string, SqlStorageValue> {
+  id: string;
+  encrypted_payload: string;
+  cost: number;
+  stock_remaining: number | null;
+  cooldown_hours: number | null;
+  last_redeemed_at: number | null;
+  active: number;
+  sort_order: number;
+  created_at: number;
+  updated_at: number;
+}
+
+interface RedemptionRow extends Record<string, SqlStorageValue> {
+  id: string;
+  reward_id: string;
+  encrypted_snapshot: string;
+  cost: number;
+  status: string;
+  redeemed_by: string;
+  resolved_note_enc: string | null;
+  created_at: number;
+  resolved_at: number | null;
 }
 
 interface MaxSortRow extends Record<string, SqlStorageValue> {
@@ -174,6 +201,46 @@ function mapQuestRow(row: QuestRow): Quest {
   });
 }
 
+function mapRewardRow(row: RewardRow): Reward {
+  return Reward.rehydrate({
+    id: row.id,
+    encryptedPayload: v.parse(storedEnvelopeSchema, JSON.parse(row.encrypted_payload)),
+    cost: row.cost,
+    stockRemaining: row.stock_remaining,
+    cooldownHours: row.cooldown_hours,
+    lastRedeemedAt: row.last_redeemed_at,
+    active: row.active === 1,
+    sortOrder: row.sort_order,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  });
+}
+
+function mapRedemptionRow(row: RedemptionRow): Redemption {
+  const status = parseRedemptionStatus(row.status);
+  if (status === null) {
+    throw new Error(`Corrupted status in redemptions: ${row.status}`);
+  }
+  const redeemedBy = parsePartnerSlot(row.redeemed_by);
+  if (redeemedBy === null) {
+    throw new Error(`Corrupted redeemed_by in redemptions: ${row.redeemed_by}`);
+  }
+  return Redemption.rehydrate({
+    id: row.id,
+    rewardId: row.reward_id,
+    encryptedSnapshot: v.parse(storedEnvelopeSchema, JSON.parse(row.encrypted_snapshot)),
+    cost: row.cost,
+    status,
+    redeemedBy,
+    resolvedNoteEnc:
+      row.resolved_note_enc === null
+        ? null
+        : v.parse(storedEnvelopeSchema, JSON.parse(row.resolved_note_enc)),
+    createdAt: row.created_at,
+    resolvedAt: row.resolved_at,
+  });
+}
+
 export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
   readonly #storage: DurableObjectStorage;
   #schemaReady = false;
@@ -215,6 +282,31 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
         sort_order INTEGER NOT NULL DEFAULT 0,
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS rewards (
+        id TEXT PRIMARY KEY,
+        encrypted_payload TEXT NOT NULL,
+        cost INTEGER NOT NULL CHECK (cost > 0),
+        stock_remaining INTEGER,
+        cooldown_hours INTEGER,
+        last_redeemed_at INTEGER,
+        active INTEGER NOT NULL DEFAULT 1,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS redemptions (
+        id TEXT PRIMARY KEY,
+        reward_id TEXT NOT NULL,
+        encrypted_snapshot TEXT NOT NULL,
+        cost INTEGER NOT NULL CHECK (cost > 0),
+        status TEXT NOT NULL,
+        redeemed_by TEXT NOT NULL,
+        resolved_note_enc TEXT,
+        created_at INTEGER NOT NULL,
+        resolved_at INTEGER
       );
 
       CREATE TABLE IF NOT EXISTS activity_entries (
@@ -430,6 +522,127 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
       nextQuestSortOrder(): number {
         const row = sql.exec<MaxSortRow>("SELECT MAX(sort_order) AS max_sort FROM quests").one();
         return row.max_sort === null ? 1 : row.max_sort + 1;
+      },
+
+      listRewards(includeInactive = false): readonly Reward[] {
+        const rows = includeInactive
+          ? sql
+              .exec<RewardRow>(
+                `SELECT id, encrypted_payload, cost, stock_remaining, cooldown_hours,
+                        last_redeemed_at, active, sort_order, created_at, updated_at
+                 FROM rewards
+                 ORDER BY sort_order ASC, created_at ASC`,
+              )
+              .toArray()
+          : sql
+              .exec<RewardRow>(
+                `SELECT id, encrypted_payload, cost, stock_remaining, cooldown_hours,
+                        last_redeemed_at, active, sort_order, created_at, updated_at
+                 FROM rewards
+                 WHERE active = 1
+                 ORDER BY sort_order ASC, created_at ASC`,
+              )
+              .toArray();
+        return rows.map(mapRewardRow);
+      },
+
+      getReward(id: string): Reward | null {
+        const rows = sql
+          .exec<RewardRow>(
+            `SELECT id, encrypted_payload, cost, stock_remaining, cooldown_hours,
+                    last_redeemed_at, active, sort_order, created_at, updated_at
+             FROM rewards
+             WHERE id = ?`,
+            id,
+          )
+          .toArray();
+        const row = rows[0];
+        return row === undefined ? null : mapRewardRow(row);
+      },
+
+      saveReward(reward: Reward): void {
+        const s = reward.toSnapshot();
+        sql.exec(
+          `INSERT INTO rewards (
+             id, encrypted_payload, cost, stock_remaining, cooldown_hours,
+             last_redeemed_at, active, sort_order, created_at, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET
+             encrypted_payload = excluded.encrypted_payload,
+             cost = excluded.cost,
+             stock_remaining = excluded.stock_remaining,
+             cooldown_hours = excluded.cooldown_hours,
+             last_redeemed_at = excluded.last_redeemed_at,
+             active = excluded.active,
+             sort_order = excluded.sort_order,
+             updated_at = excluded.updated_at`,
+          s.id,
+          JSON.stringify(s.encryptedPayload),
+          s.cost,
+          s.stockRemaining,
+          s.cooldownHours,
+          s.lastRedeemedAt,
+          s.active ? 1 : 0,
+          s.sortOrder,
+          s.createdAt,
+          s.updatedAt,
+        );
+      },
+
+      nextRewardSortOrder(): number {
+        const row = sql.exec<MaxSortRow>("SELECT MAX(sort_order) AS max_sort FROM rewards").one();
+        return row.max_sort === null ? 1 : row.max_sort + 1;
+      },
+
+      listRedemptions(limit = 50): readonly Redemption[] {
+        const rows = sql
+          .exec<RedemptionRow>(
+            `SELECT id, reward_id, encrypted_snapshot, cost, status, redeemed_by,
+                    resolved_note_enc, created_at, resolved_at
+             FROM redemptions
+             ORDER BY created_at DESC
+             LIMIT ?`,
+            limit,
+          )
+          .toArray();
+        return rows.map(mapRedemptionRow);
+      },
+
+      getRedemption(id: string): Redemption | null {
+        const rows = sql
+          .exec<RedemptionRow>(
+            `SELECT id, reward_id, encrypted_snapshot, cost, status, redeemed_by,
+                    resolved_note_enc, created_at, resolved_at
+             FROM redemptions
+             WHERE id = ?`,
+            id,
+          )
+          .toArray();
+        const row = rows[0];
+        return row === undefined ? null : mapRedemptionRow(row);
+      },
+
+      saveRedemption(redemption: Redemption): void {
+        const s = redemption.toSnapshot();
+        sql.exec(
+          `INSERT INTO redemptions (
+             id, reward_id, encrypted_snapshot, cost, status, redeemed_by,
+             resolved_note_enc, created_at, resolved_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET
+             status = excluded.status,
+             resolved_note_enc = excluded.resolved_note_enc,
+             resolved_at = excluded.resolved_at`,
+          s.id,
+          s.rewardId,
+          JSON.stringify(s.encryptedSnapshot),
+          s.cost,
+          s.status,
+          s.redeemedBy,
+          s.resolvedNoteEnc === null ? null : JSON.stringify(s.resolvedNoteEnc),
+          s.createdAt,
+          s.resolvedAt,
+        );
       },
 
       getIdempotentResult(key: string, actor: PartnerSlot): StoredIdempotencyRecord | null {
