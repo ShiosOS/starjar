@@ -2,9 +2,15 @@
 import { ArrowLeftRight, KeyRound, SlidersHorizontal } from "@lucide/vue";
 import { computed, ref } from "vue";
 import type { QrCodeGeneratorPort } from "../../application/household/household-client-port";
+import type { BrowserPushPort } from "../../application/notifications/push-client-port";
+import type { PushSessionService } from "../../application/notifications/push-session";
+import type { PrivacyLockConfig, ThemePreference } from "../../domain/device/device-preferences";
 import type { HouseholdProfile, HouseholdSnapshot } from "../../domain/household/household";
 import type { PartnerSlot } from "../../domain/household/partner-slot";
+import AppearanceCard from "../components/AppearanceCard.vue";
+import NotificationsCard from "../components/NotificationsCard.vue";
 import PairingKeyModal from "../components/PairingKeyModal.vue";
+import PrivacyLockCard from "../components/PrivacyLockCard.vue";
 import AppButton from "../components/ui/AppButton.vue";
 import AppCard from "../components/ui/AppCard.vue";
 import AppInput from "../components/ui/AppInput.vue";
@@ -15,6 +21,11 @@ const props = defineProps<{
   profile: HouseholdProfile;
   rawKey: Uint8Array;
   qrGenerator: QrCodeGeneratorPort;
+  pushService: PushSessionService;
+  browserPush: BrowserPushPort;
+  theme: ThemePreference;
+  privacyLockConfig: PrivacyLockConfig;
+  privacyLockBusy: boolean;
   initiallyShowPairing: boolean;
   busy: boolean;
   errorMessage: string | null;
@@ -24,6 +35,11 @@ const props = defineProps<{
 const emit = defineEmits<{
   saveProfile: [profile: HouseholdProfile];
   openRoleSwap: [];
+  updateTheme: [preference: ThemePreference];
+  enablePin: [payload: { pin: string; blurOnBackground: boolean }];
+  disablePin: [];
+  toggleBlur: [enabled: boolean];
+  lockNow: [];
 }>();
 
 const showPairing = ref(props.initiallyShowPairing);
@@ -109,6 +125,24 @@ function submitProfile(): void {
       :raw-key="rawKey"
       :qr-generator="qrGenerator"
       @close="showPairing = false"
+    />
+
+    <NotificationsCard
+      :profile="profile"
+      :raw-key="rawKey"
+      :push-service="pushService"
+      :browser-push="browserPush"
+    />
+
+    <AppearanceCard :theme="theme" @update-theme="emit('updateTheme', $event)" />
+
+    <PrivacyLockCard
+      :config="privacyLockConfig"
+      :busy="privacyLockBusy"
+      @enable-pin="emit('enablePin', $event)"
+      @disable-pin="emit('disablePin')"
+      @toggle-blur="emit('toggleBlur', $event)"
+      @lock-now="emit('lockNow')"
     />
 
     <AppCard class="space-y-4">

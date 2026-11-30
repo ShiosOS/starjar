@@ -7,6 +7,12 @@ import type {
 } from "../../application/activity/activity-session";
 import type { AuthSessionClientPort } from "../../application/auth/auth-port";
 import type {
+  OfflineCachePort,
+  OnlineStatusPort,
+  ThemePreferencesPort,
+} from "../../application/device/device-ports";
+import type { PrivacyLockService } from "../../application/device/privacy-lock-service";
+import type {
   PlatformInfoPort,
   QrCodeGeneratorPort,
   QrDecoderPort,
@@ -15,6 +21,9 @@ import type {
   HouseholdSessionService,
   SessionViewState,
 } from "../../application/household/household-session";
+import type { BrowserPushPort } from "../../application/notifications/push-client-port";
+import type { PushSessionService } from "../../application/notifications/push-session";
+import type { KeyStorePort } from "../../application/privacy/crypto-port";
 import type {
   DecryptedQuestItem,
   QuestDraftInput,
@@ -28,12 +37,20 @@ import type {
 } from "../../application/rewards/reward-session";
 import type { LiveSyncPort } from "../../application/sync/live-sync-port";
 import type { PointAdjustmentKind } from "../../domain/activity/activity-entry";
+import {
+  DEFAULT_PRIVACY_LOCK_CONFIG,
+  type PrivacyLockConfig,
+  type ThemePreference,
+} from "../../domain/device/device-preferences";
 import type { HouseholdProfile, RoleSwapBalanceMode } from "../../domain/household/household";
 import type { AuthenticatedPartner, PartnerSlot } from "../../domain/household/partner-slot";
+import type { NotificationEventType } from "../../domain/notifications/notification-event";
 import BalanceHeader from "../components/BalanceHeader.vue";
 import BottomTabBar from "../components/BottomTabBar.vue";
 import DevPartnerSwitcher from "../components/DevPartnerSwitcher.vue";
 import type { AppTab } from "../components/navigation";
+import OfflineBanner from "../components/OfflineBanner.vue";
+import PrivacyLockOverlay from "../components/PrivacyLockOverlay.vue";
 import QuestActionSheet from "../components/QuestActionSheet.vue";
 import QuestFormSheet from "../components/QuestFormSheet.vue";
 import QuickAdjustSheet from "../components/QuickAdjustSheet.vue";
@@ -53,6 +70,13 @@ const props = defineProps<{
   activityService: ActivitySessionService;
   questService: QuestSessionService;
   rewardService: RewardSessionService;
+  pushService: PushSessionService;
+  browserPush: BrowserPushPort;
+  themeStore: ThemePreferencesPort;
+  privacyLockService: PrivacyLockService;
+  offlineCache: OfflineCachePort;
+  keyStore: KeyStorePort;
+  onlineStatus: OnlineStatusPort;
   liveSync: LiveSyncPort;
   qrGenerator: QrCodeGeneratorPort;
   qrDecoder: QrDecoderPort;
@@ -92,6 +116,16 @@ const resolveSheetMode = ref<"fulfill" | "refund">("fulfill");
 const resolveSheetItem = ref<DecryptedRedemptionItem | null>(null);
 const liveConnected = ref(false);
 
+const theme = ref<ThemePreference>(props.themeStore.load());
+const privacyLockConfig = ref<PrivacyLockConfig>(DEFAULT_PRIVACY_LOCK_CONFIG);
+const privacyLockBusy = ref(false);
+const isLocked = ref(false);
+const verifyingPin = ref(false);
+const lockError = ref<string | null>(null);
+
+const isOffline = ref(!props.onlineStatus.isOnline());
+const cachedAt = ref<number | null>(null);
+
 const loading = ref(true);
 const busy = ref(false);
 const errorMessage = ref<string | null>(null);
@@ -100,6 +134,7 @@ const justInitialized = ref(false);
 
 const showIosInstallGuide = props.platform.isIosNonStandalone();
 let disconnectLiveSync: (() => void) | null = null;
+let unsubscribeOnline: (() => void) | null = null;
 
 async function refreshActivity(rawKey: Uint8Array): Promise<void> {
   loadingActivity.value = true;
@@ -132,6 +167,64 @@ async function refreshShop(rawKey: Uint8Array, includeInactive: boolean): Promis
   }
 }
 
+function keyScopeForPartner(currentPartner: AuthenticatedPartner): string {
+  return currentPartner.devMode ? `dev:${currentPartner.slot}` : "household-key";
+}
+
+async function persistOfflineCache(): Promise<void> {
+  if (partner.value === null || session.value?.kind !== "ready") {
+    return;
+  }
+  const now = Date.now();
+  cachedAt.value = now;
+  props.offlineCache.saveLastPartner(partner.value);
+  try {
+    await props.offlineCache.save(keyScopeForPartner(partner.value), session.value.rawKey, {
+      partner: partner.value,
+      household: session.value.household,
+      profile: session.value.profile,
+      quests: questItems.value,
+      rewards: rewardItems.value,
+      redemptions: redemptionItems.value,
+      activity: activityItems.value,
+      cachedAt: now,
+    });
+  } catch {
+    return;
+  }
+}
+
+async function tryRestoreOfflineCache(): Promise<boolean> {
+  const lastPartner = props.offlineCache.loadLastPartner();
+  if (lastPartner === null) {
+    return false;
+  }
+  const rawKey = await props.keyStore.loadKey(keyScopeForPartner(lastPartner));
+  if (rawKey === null) {
+    return false;
+  }
+  const snapshot = await props.offlineCache.load(keyScopeForPartner(lastPartner), rawKey);
+  if (snapshot === null) {
+    return false;
+  }
+  partner.value = snapshot.partner;
+  session.value = {
+    kind: "ready",
+    household: snapshot.household,
+    profile: snapshot.profile,
+    rawKey,
+  };
+  questItems.value = snapshot.quests;
+  rewardItems.value = snapshot.rewards;
+  redemptionItems.value = snapshot.redemptions;
+  activityItems.value = snapshot.activity;
+  activityHasMore.value = false;
+  cachedAt.value = snapshot.cachedAt;
+  isOffline.value = true;
+  liveConnected.value = false;
+  return true;
+}
+
 async function refreshWorkspaceData(
   rawKey: Uint8Array,
   includeInactiveRewards: boolean,
@@ -141,10 +234,11 @@ async function refreshWorkspaceData(
     refreshShop(rawKey, includeInactiveRewards),
     refreshActivity(rawKey),
   ]);
+  await persistOfflineCache();
 }
 
 async function loadMoreActivity(): Promise<void> {
-  if (session.value?.kind !== "ready" || loadingActivity.value) {
+  if (session.value?.kind !== "ready" || loadingActivity.value || isOffline.value) {
     return;
   }
   const lastSeq = activityItems.value[activityItems.value.length - 1]?.entry.seq;
@@ -162,12 +256,13 @@ async function loadMoreActivity(): Promise<void> {
 }
 
 async function silentRefreshIfReady(): Promise<void> {
-  if (partner.value === null) {
+  if (partner.value === null || !props.onlineStatus.isOnline()) {
     return;
   }
   try {
     const nextSession = await props.sessionService.load(partner.value);
     session.value = nextSession;
+    isOffline.value = false;
     if (nextSession.kind === "ready") {
       await refreshWorkspaceData(
         nextSession.rawKey,
@@ -204,11 +299,23 @@ async function loadAll(): Promise<void> {
   loading.value = true;
   errorMessage.value = null;
   savedNotice.value = null;
+
+  if (!props.onlineStatus.isOnline()) {
+    const restored = await tryRestoreOfflineCache();
+    if (!restored) {
+      errorMessage.value = "You are offline and no local encrypted cache is stored yet.";
+    }
+    loading.value = false;
+    return;
+  }
+
   try {
     const currentPartner = await props.authClient.getCurrentPartner();
     partner.value = currentPartner;
+    props.offlineCache.saveLastPartner(currentPartner);
     const nextSession = await props.sessionService.load(currentPartner);
     session.value = nextSession;
+    isOffline.value = false;
     if (nextSession.kind === "ready") {
       await refreshWorkspaceData(
         nextSession.rawKey,
@@ -223,9 +330,12 @@ async function loadAll(): Promise<void> {
     }
     attachLiveSync();
   } catch (error) {
-    partner.value = null;
-    session.value = null;
-    errorMessage.value = error instanceof Error ? error.message : "Unable to load session.";
+    const restored = await tryRestoreOfflineCache();
+    if (!restored) {
+      partner.value = null;
+      session.value = null;
+      errorMessage.value = error instanceof Error ? error.message : "Unable to load session.";
+    }
   } finally {
     loading.value = false;
   }
@@ -245,6 +355,17 @@ async function switchDevPartner(slot: PartnerSlot): Promise<void> {
 
 function currentPartnerIsAssigner(assignerSlot: PartnerSlot): boolean {
   return partner.value !== null && partner.value.slot === assignerSlot;
+}
+
+function notifyPartner(
+  rawKey: Uint8Array,
+  eventType: NotificationEventType,
+  title: string,
+  body: string,
+): void {
+  void props.pushService
+    .sendEncryptedEvent(rawKey, eventType, { title, body, url: "/" })
+    .catch(() => undefined);
 }
 
 async function handleInitialize(payload: {
@@ -316,6 +437,7 @@ async function handleSaveProfile(profile: HouseholdProfile): Promise<void> {
       profile,
     );
     savedNotice.value = "Encrypted labels saved.";
+    void persistOfflineCache();
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : "Failed to save labels.";
   } finally {
@@ -349,6 +471,14 @@ async function handleAdjustPoints(payload: {
     activityItems.value = [result.item, ...activityItems.value];
     adjustSheetOpen.value = false;
     activeTab.value = "activity";
+    void persistOfflineCache();
+    const sign = payload.kind === "bonus" ? "+" : "-";
+    notifyPartner(
+      session.value.rawKey,
+      "points_adjusted",
+      `${session.value.profile.currencyEmoji} ${sign}${payload.amount} ${session.value.profile.currencyName}`,
+      payload.note.trim() || "Balance updated",
+    );
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : "Failed to adjust points.";
   } finally {
@@ -377,6 +507,14 @@ async function handleSwapRoles(balanceMode: RoleSwapBalanceMode): Promise<void> 
     session.value = nextSession;
     roleSwapSheetOpen.value = false;
     activeTab.value = "activity";
+    notifyPartner(
+      nextSession.rawKey,
+      "role_swapped",
+      "Roles Swapped",
+      balanceMode === "reset"
+        ? "Your roles swapped and the balance was reset to 0."
+        : "Your roles swapped with the current balance kept.",
+    );
     await refreshWorkspaceData(
       nextSession.rawKey,
       currentPartnerIsAssigner(nextSession.household.assignerSlot),
@@ -500,6 +638,21 @@ async function handleQuestActionConfirm(payload: {
       household: result.household,
     };
     questActionSheetOpen.value = false;
+    if (payload.mode === "complete" && payload.item.quest.requiresApproval) {
+      notifyPartner(
+        session.value.rawKey,
+        "quest_submitted",
+        "Quest Waiting for Approval",
+        `${payload.item.payload.title} (+${payload.item.quest.points} ${session.value.profile.currencyName})`,
+      );
+    } else if (payload.mode === "reject") {
+      notifyPartner(
+        session.value.rawKey,
+        "quest_rejected",
+        "Quest Sent Back",
+        payload.note.trim() || payload.item.payload.title,
+      );
+    }
     await refreshWorkspaceData(
       session.value.rawKey,
       currentPartnerIsAssigner(result.household.assignerSlot),
@@ -523,6 +676,12 @@ async function handleApproveQuest(item: DecryptedQuestItem): Promise<void> {
       ...session.value,
       household: result.household,
     };
+    notifyPartner(
+      session.value.rawKey,
+      "quest_approved",
+      `${session.value.profile.currencyEmoji} +${item.quest.points} ${session.value.profile.currencyName}`,
+      `Approved: ${item.payload.title}`,
+    );
     await refreshWorkspaceData(
       session.value.rawKey,
       currentPartnerIsAssigner(result.household.assignerSlot),
@@ -597,6 +756,12 @@ async function handleRedeemReward(item: DecryptedRewardItem): Promise<void> {
       ...session.value,
       household: result.household,
     };
+    notifyPartner(
+      session.value.rawKey,
+      "reward_redeemed",
+      "Reward Redeemed",
+      `${item.payload.title} (-${item.reward.cost} ${session.value.profile.currencyName})`,
+    );
     await refreshWorkspaceData(
       session.value.rawKey,
       currentPartnerIsAssigner(result.household.assignerSlot),
@@ -647,6 +812,14 @@ async function handleResolveRedemption(payload: {
       household: result.household,
     };
     resolveSheetOpen.value = false;
+    if (payload.mode === "fulfill") {
+      notifyPartner(
+        session.value.rawKey,
+        "reward_fulfilled",
+        "Reward Fulfilled",
+        payload.note.trim() || payload.item.snapshot.title,
+      );
+    }
     await refreshWorkspaceData(
       session.value.rawKey,
       currentPartnerIsAssigner(result.household.assignerSlot),
@@ -658,8 +831,120 @@ async function handleResolveRedemption(payload: {
   }
 }
 
+function handleUpdateTheme(next: ThemePreference): void {
+  theme.value = next;
+  props.themeStore.save(next);
+  props.themeStore.apply(next);
+}
+
+async function handleEnablePin(payload: { pin: string; blurOnBackground: boolean }): Promise<void> {
+  privacyLockBusy.value = true;
+  errorMessage.value = null;
+  try {
+    privacyLockConfig.value = await props.privacyLockService.enablePin(
+      payload.pin,
+      payload.blurOnBackground,
+    );
+    savedNotice.value = "4-digit on-device PIN lock enabled.";
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : "Failed to enable PIN lock.";
+  } finally {
+    privacyLockBusy.value = false;
+  }
+}
+
+async function handleDisablePin(): Promise<void> {
+  privacyLockBusy.value = true;
+  errorMessage.value = null;
+  try {
+    privacyLockConfig.value = await props.privacyLockService.disablePin();
+    isLocked.value = false;
+    lockError.value = null;
+    savedNotice.value = "On-device PIN lock removed.";
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : "Failed to disable PIN lock.";
+  } finally {
+    privacyLockBusy.value = false;
+  }
+}
+
+async function handleToggleBlur(enabled: boolean): Promise<void> {
+  privacyLockBusy.value = true;
+  errorMessage.value = null;
+  try {
+    privacyLockConfig.value = await props.privacyLockService.setBlurOnBackground(enabled);
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : "Failed to update blur shield.";
+  } finally {
+    privacyLockBusy.value = false;
+  }
+}
+
+function handleLockNow(): void {
+  lockError.value = null;
+  isLocked.value = true;
+}
+
+async function handleVerifyPin(pin: string): Promise<void> {
+  verifyingPin.value = true;
+  lockError.value = null;
+  try {
+    const ok = await props.privacyLockService.verifyPin(pin);
+    if (ok) {
+      isLocked.value = false;
+    } else {
+      lockError.value = "Incorrect PIN. Try again.";
+    }
+  } finally {
+    verifyingPin.value = false;
+  }
+}
+
+function handleDismissBlur(): void {
+  if (!privacyLockConfig.value.pinEnabled) {
+    isLocked.value = false;
+  }
+}
+
+function handleVisibilityChange(): void {
+  if (
+    document.hidden &&
+    (privacyLockConfig.value.pinEnabled || privacyLockConfig.value.blurOnBackground)
+  ) {
+    lockError.value = null;
+    isLocked.value = true;
+  }
+}
+
+function handleWindowBlur(): void {
+  if (privacyLockConfig.value.pinEnabled || privacyLockConfig.value.blurOnBackground) {
+    lockError.value = null;
+    isLocked.value = true;
+  }
+}
+
+async function initializePrivacyLock(): Promise<void> {
+  const cfg = await props.privacyLockService.loadConfig();
+  privacyLockConfig.value = cfg;
+  if (cfg.pinEnabled) {
+    isLocked.value = true;
+  }
+}
+
 onMounted(() => {
+  props.themeStore.apply(theme.value);
+  void initializePrivacyLock();
   void loadAll();
+  unsubscribeOnline = props.onlineStatus.subscribe((online) => {
+    isOffline.value = !online;
+    if (online) {
+      void loadAll();
+    } else {
+      liveConnected.value = false;
+    }
+  });
+  document.addEventListener("visibilitychange", handleVisibilityChange);
+  window.addEventListener("blur", handleWindowBlur);
 });
 
 onUnmounted(() => {
@@ -667,6 +952,12 @@ onUnmounted(() => {
     disconnectLiveSync();
     disconnectLiveSync = null;
   }
+  if (unsubscribeOnline !== null) {
+    unsubscribeOnline();
+    unsubscribeOnline = null;
+  }
+  document.removeEventListener("visibilitychange", handleVisibilityChange);
+  window.removeEventListener("blur", handleWindowBlur);
 });
 </script>
 
@@ -675,6 +966,7 @@ onUnmounted(() => {
     :class="[
       'mx-auto flex min-h-dvh max-w-md flex-col justify-between px-5 safe-top',
       session?.kind === 'ready' ? 'pb-24' : 'safe-bottom',
+      isLocked ? 'pointer-events-none blur-md select-none' : '',
     ]"
   >
     <div class="space-y-4">
@@ -694,9 +986,11 @@ onUnmounted(() => {
         <DevPartnerSwitcher
           v-if="partner !== null && partner.devMode"
           :active-slot="partner.slot"
-          :busy="loading || busy"
+          :busy="loading || busy || isOffline"
           @select="switchDevPartner"
         />
+
+        <OfflineBanner v-if="isOffline" :cached-at="cachedAt" />
       </header>
 
       <AppCard v-if="loading">
@@ -712,7 +1006,7 @@ onUnmounted(() => {
         mode="uninitialized"
         :current-slot="partner.slot"
         :show-ios-install-guide="showIosInstallGuide"
-        :busy="busy"
+        :busy="busy || isOffline"
         :error-message="errorMessage"
         :qr-decoder="qrDecoder"
         @initialize="handleInitialize"
@@ -725,7 +1019,7 @@ onUnmounted(() => {
         :current-slot="partner.slot"
         :household="session.household"
         :show-ios-install-guide="showIosInstallGuide"
-        :busy="busy"
+        :busy="busy || isOffline"
         :error-message="errorMessage"
         :qr-decoder="qrDecoder"
         @initialize="handleInitialize"
@@ -738,6 +1032,7 @@ onUnmounted(() => {
           :household="session.household"
           :profile="session.profile"
           :live-connected="liveConnected"
+          :offline="isOffline"
           @open-adjust="openAdjustSheet"
         />
 
@@ -748,7 +1043,7 @@ onUnmounted(() => {
           :profile="session.profile"
           :items="questItems"
           :loading="loadingQuests"
-          :busy="busy"
+          :busy="busy || isOffline"
           @open-create="openCreateQuestSheet"
           @open-edit="openEditQuestSheet"
           @archive="handleArchiveQuest"
@@ -765,7 +1060,7 @@ onUnmounted(() => {
           :rewards="rewardItems"
           :redemptions="redemptionItems"
           :loading="loadingShop"
-          :busy="busy"
+          :busy="busy || isOffline"
           @open-create-reward="openCreateRewardSheet"
           @open-edit-reward="openEditRewardSheet"
           @redeem-reward="handleRedeemReward"
@@ -775,7 +1070,7 @@ onUnmounted(() => {
         <ActivityPage
           v-else-if="activeTab === 'activity'"
           :items="activityItems"
-          :has-more="activityHasMore"
+          :has-more="activityHasMore && !isOffline"
           :loading="loadingActivity"
           :profile="session.profile"
           @refresh="refreshActivity(session.rawKey)"
@@ -790,12 +1085,22 @@ onUnmounted(() => {
           :profile="session.profile"
           :raw-key="session.rawKey"
           :qr-generator="qrGenerator"
+          :push-service="pushService"
+          :browser-push="browserPush"
+          :theme="theme"
+          :privacy-lock-config="privacyLockConfig"
+          :privacy-lock-busy="privacyLockBusy"
           :initially-show-pairing="justInitialized"
-          :busy="busy"
+          :busy="busy || isOffline"
           :error-message="errorMessage"
           :saved-notice="savedNotice"
           @save-profile="handleSaveProfile"
           @open-role-swap="openRoleSwapSheet"
+          @update-theme="handleUpdateTheme"
+          @enable-pin="handleEnablePin"
+          @disable-pin="handleDisablePin"
+          @toggle-blur="handleToggleBlur"
+          @lock-now="handleLockNow"
         />
 
         <QuickAdjustSheet
@@ -881,4 +1186,13 @@ onUnmounted(() => {
       iOS &amp; Android PWA &middot; AES-256-GCM End-to-End Encrypted
     </footer>
   </main>
+
+  <PrivacyLockOverlay
+    v-if="isLocked"
+    :pin-required="privacyLockConfig.pinEnabled"
+    :verifying="verifyingPin"
+    :error-message="lockError"
+    @submit-pin="handleVerifyPin"
+    @dismiss-blur="handleDismissBlur"
+  />
 </template>

@@ -11,6 +11,11 @@ import {
 } from "../../domain/activity/activity-entry";
 import { Household } from "../../domain/household/household";
 import { parsePartnerSlot, type PartnerSlot } from "../../domain/household/partner-slot";
+import {
+  parseNotificationEventType,
+  type NotificationEventType,
+  type PushSubscriptionRecord,
+} from "../../domain/notifications/notification-event";
 import { parseQuestStatus, Quest } from "../../domain/quests/quest";
 import {
   parseWeekdayNumber,
@@ -108,6 +113,17 @@ interface MaxSortRow extends Record<string, SqlStorageValue> {
 interface IdempotencyRow extends Record<string, SqlStorageValue> {
   status_code: number;
   response_json: string;
+}
+
+interface PushSubscriptionRow extends Record<string, SqlStorageValue> {
+  id: string;
+  partner_slot: string;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  enabled_events: string;
+  created_at: number;
+  last_seen_at: number;
 }
 
 function parseStoredRecurrence(json: string): RecurrenceSchedule {
@@ -241,6 +257,31 @@ function mapRedemptionRow(row: RedemptionRow): Redemption {
   });
 }
 
+function mapPushSubscriptionRow(row: PushSubscriptionRow): PushSubscriptionRecord {
+  const partnerSlot = parsePartnerSlot(row.partner_slot);
+  if (partnerSlot === null) {
+    throw new Error(`Corrupted partner_slot in push_subscriptions: ${row.partner_slot}`);
+  }
+  const rawEvents = v.parse(v.array(v.string()), JSON.parse(row.enabled_events));
+  const enabledEvents: NotificationEventType[] = [];
+  for (const item of rawEvents) {
+    const parsed = parseNotificationEventType(item);
+    if (parsed !== null) {
+      enabledEvents.push(parsed);
+    }
+  }
+  return {
+    id: row.id,
+    partnerSlot,
+    endpoint: row.endpoint,
+    p256dh: row.p256dh,
+    auth: row.auth,
+    enabledEvents,
+    createdAt: row.created_at,
+    lastSeenAt: row.last_seen_at,
+  };
+}
+
 export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
   readonly #storage: DurableObjectStorage;
   #schemaReady = false;
@@ -327,6 +368,17 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
         status_code INTEGER NOT NULL,
         response_json TEXT NOT NULL,
         created_at INTEGER NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS push_subscriptions (
+        id TEXT PRIMARY KEY,
+        partner_slot TEXT NOT NULL,
+        endpoint TEXT NOT NULL UNIQUE,
+        p256dh TEXT NOT NULL,
+        auth TEXT NOT NULL,
+        enabled_events TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        last_seen_at INTEGER NOT NULL
       );
     `);
     this.#schemaReady = true;
@@ -643,6 +695,62 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
           s.createdAt,
           s.resolvedAt,
         );
+      },
+
+      listPushSubscriptions(partnerSlot?: PartnerSlot): readonly PushSubscriptionRecord[] {
+        const rows =
+          partnerSlot !== undefined
+            ? sql
+                .exec<PushSubscriptionRow>(
+                  `SELECT id, partner_slot, endpoint, p256dh, auth, enabled_events, created_at, last_seen_at
+                   FROM push_subscriptions
+                   WHERE partner_slot = ?
+                   ORDER BY created_at ASC`,
+                  partnerSlot,
+                )
+                .toArray()
+            : sql
+                .exec<PushSubscriptionRow>(
+                  `SELECT id, partner_slot, endpoint, p256dh, auth, enabled_events, created_at, last_seen_at
+                   FROM push_subscriptions
+                   ORDER BY created_at ASC`,
+                )
+                .toArray();
+        return rows.map(mapPushSubscriptionRow);
+      },
+
+      upsertPushSubscription(subscription: PushSubscriptionRecord): void {
+        sql.exec(
+          `INSERT INTO push_subscriptions (
+             id, partner_slot, endpoint, p256dh, auth, enabled_events, created_at, last_seen_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(endpoint) DO UPDATE SET
+             partner_slot = excluded.partner_slot,
+             p256dh = excluded.p256dh,
+             auth = excluded.auth,
+             enabled_events = excluded.enabled_events,
+             last_seen_at = excluded.last_seen_at`,
+          subscription.id,
+          subscription.partnerSlot,
+          subscription.endpoint,
+          subscription.p256dh,
+          subscription.auth,
+          JSON.stringify(subscription.enabledEvents),
+          subscription.createdAt,
+          subscription.lastSeenAt,
+        );
+      },
+
+      deletePushSubscription(endpoint: string, partnerSlot?: PartnerSlot): void {
+        if (partnerSlot !== undefined) {
+          sql.exec(
+            `DELETE FROM push_subscriptions WHERE endpoint = ? AND partner_slot = ?`,
+            endpoint,
+            partnerSlot,
+          );
+          return;
+        }
+        sql.exec(`DELETE FROM push_subscriptions WHERE endpoint = ?`, endpoint);
       },
 
       getIdempotentResult(key: string, actor: PartnerSlot): StoredIdempotencyRecord | null {

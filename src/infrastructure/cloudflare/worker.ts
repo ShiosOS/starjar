@@ -1,5 +1,6 @@
 import type { AccessAuthenticatorOptions, AuthEnvConfig } from "./access-auth";
 import { HouseholdDurableObject } from "./household-do";
+import type { VapidEnvConfig } from "./vapid-push-adapter";
 import {
   createWorkerRoutes,
   type HouseholdDoGateway,
@@ -11,7 +12,7 @@ export { HouseholdDurableObject };
 
 const HOUSEHOLD_INSTANCE_NAME = "household-primary";
 
-export interface WorkerEnv extends AuthEnvConfig {
+export interface WorkerEnv extends AuthEnvConfig, VapidEnvConfig {
   readonly HOUSEHOLD_DO?: DurableObjectNamespace<HouseholdDurableObject>;
 }
 
@@ -55,6 +56,11 @@ function resolveHouseholdGateway(env: WorkerRouteBindings): HouseholdDoGateway |
     redeemReward: (command) => stub.redeemReward(command),
     fulfillRedemption: (command) => stub.fulfillRedemption(command),
     refundRedemption: (command) => stub.refundRedemption(command),
+    listPushSubscriptions: (actor) => stub.listPushSubscriptions(actor),
+    registerPushSubscription: (command) => stub.registerPushSubscription(command),
+    unregisterPushSubscription: (actor, endpoint) =>
+      stub.unregisterPushSubscription(actor, endpoint),
+    dispatchEncryptedPush: (command, vapid) => stub.dispatchEncryptedPush(command, vapid),
     connectWebSocket: (request) => stub.fetch(request),
   };
 }

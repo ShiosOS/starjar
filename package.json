@@ -16,10 +16,12 @@
     "test:unit": "vitest run --project unit",
     "test:workers": "vitest run --project workers",
     "icons:generate": "node scripts/generate-icons.mjs",
+    "vapid:generate": "node scripts/generate-vapid.mjs",
     "cf-typegen": "wrangler types",
     "check": "pnpm cf-typegen && pnpm typecheck && pnpm lint && pnpm format:check && pnpm test && pnpm build"
   },
   "dependencies": {
+    "@block65/webcrypto-web-push": "^2.0.0",
     "@lucide/vue": "^1.84.0",
     "hono": "^4.13.23",
     "idb-keyval": "^6.3.0",

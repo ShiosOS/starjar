@@ -13,6 +13,12 @@ import type {
   UpdateHouseholdProfileCommand,
 } from "../../application/household/use-cases";
 import type {
+  DispatchEncryptedPushCommand,
+  PushDispatchResult,
+  PushSubscriptionListDto,
+  RegisterPushSubscriptionCommand,
+} from "../../application/notifications/use-cases";
+import type {
   ApproveQuestCommand,
   ArchiveQuestCommand,
   CompleteQuestCommand,
@@ -33,7 +39,11 @@ import type {
   ShopDto,
   UpdateRewardCommand,
 } from "../../application/rewards/use-cases";
-import type { AuthenticatedPartner } from "../../domain/household/partner-slot";
+import type { AuthenticatedPartner, PartnerSlot } from "../../domain/household/partner-slot";
+import type {
+  NotificationEventType,
+  PushSubscriptionRecord,
+} from "../../domain/notifications/notification-event";
 import type { RecurrenceSchedule, WeekdayNumber } from "../../domain/quests/recurrence";
 import type { DomainErrorCode } from "../../domain/shared/errors";
 import { assertNever } from "../../domain/shared/exhaustive";
@@ -43,6 +53,7 @@ import {
   type AccessAuthenticatorOptions,
   type AuthEnvConfig,
 } from "./access-auth";
+import { isVapidConfigured, type VapidEnvConfig } from "./vapid-push-adapter";
 
 export type DoResult<T> =
   | { readonly ok: true; readonly data: T }
@@ -71,10 +82,22 @@ export interface HouseholdDoGateway {
   redeemReward(command: RedeemRewardCommand): Promise<DoResult<RedemptionActionResult>>;
   fulfillRedemption(command: FulfillRedemptionCommand): Promise<DoResult<RedemptionActionResult>>;
   refundRedemption(command: RefundRedemptionCommand): Promise<DoResult<RedemptionActionResult>>;
+  listPushSubscriptions(actor: PartnerSlot): Promise<DoResult<PushSubscriptionListDto>>;
+  registerPushSubscription(
+    command: RegisterPushSubscriptionCommand,
+  ): Promise<DoResult<PushSubscriptionRecord>>;
+  unregisterPushSubscription(
+    actor: PartnerSlot,
+    endpoint: string,
+  ): Promise<DoResult<{ readonly deleted: boolean }>>;
+  dispatchEncryptedPush(
+    command: DispatchEncryptedPushCommand,
+    vapid: VapidEnvConfig,
+  ): Promise<DoResult<PushDispatchResult>>;
   connectWebSocket(request: Request): Promise<Response>;
 }
 
-export interface WorkerRouteBindings extends AuthEnvConfig {
+export interface WorkerRouteBindings extends AuthEnvConfig, VapidEnvConfig {
   readonly HOUSEHOLD_DO?: unknown;
 }
 
@@ -192,6 +215,34 @@ const refundRedemptionSchema = v.object({
   entryId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
   encryptedResolvedNote: v.nullable(cipherEnvelopeSchema),
   encryptedActivityMeta: v.nullable(cipherEnvelopeSchema),
+});
+
+const notificationEventSchema = v.picklist<readonly NotificationEventType[]>([
+  "quest_submitted",
+  "quest_approved",
+  "quest_rejected",
+  "points_adjusted",
+  "reward_redeemed",
+  "reward_fulfilled",
+  "role_swapped",
+  "test_push",
+]);
+
+const registerPushSubscriptionSchema = v.object({
+  endpoint: v.pipe(v.string(), v.minLength(1), v.maxLength(2048)),
+  p256dh: v.pipe(v.string(), v.minLength(1), v.maxLength(512)),
+  auth: v.pipe(v.string(), v.minLength(1), v.maxLength(256)),
+  enabledEvents: v.array(notificationEventSchema),
+});
+
+const unregisterPushSubscriptionSchema = v.object({
+  endpoint: v.pipe(v.string(), v.minLength(1), v.maxLength(2048)),
+});
+
+const notifyPushSchema = v.object({
+  eventId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  eventType: notificationEventSchema,
+  encryptedEnvelope: cipherEnvelopeSchema,
 });
 
 function domainErrorStatus(code: DomainErrorCode): 400 | 403 | 409 {
@@ -847,6 +898,137 @@ function buildWorkerRoutes(
         },
         200,
       );
+    })
+    .get("/api/push/config", (c) => {
+      const publicKey = c.env.VAPID_PUBLIC_KEY?.trim() ?? "";
+      return c.json(
+        {
+          vapidPublicKey: publicKey.length > 0 ? publicKey : null,
+          configured: isVapidConfigured(c.env),
+        },
+        200,
+      );
+    })
+    .get("/api/push/subscriptions", async (c) => {
+      const gateway = resolveGateway(c.env);
+      if (gateway === null) {
+        return c.text("Not Found", 404);
+      }
+      const partner = c.get("partner");
+      const result = await gateway.listPushSubscriptions(partner.slot);
+      if (!result.ok) {
+        return c.json(
+          { error: result.code, message: result.message },
+          domainErrorStatus(result.code),
+        );
+      }
+      return c.json(result.data, 200);
+    })
+    .post("/api/push/subscriptions", async (c) => {
+      const gateway = resolveGateway(c.env);
+      if (gateway === null) {
+        return c.text("Not Found", 404);
+      }
+      let rawBody: unknown;
+      try {
+        rawBody = await c.req.json();
+      } catch {
+        return c.json({ error: "INVALID_INPUT", message: "Invalid JSON body." }, 400);
+      }
+      const parsed = v.safeParse(registerPushSubscriptionSchema, rawBody);
+      if (!parsed.success) {
+        return c.json(
+          { error: "INVALID_INPUT", message: "Invalid push subscription payload." },
+          400,
+        );
+      }
+      const partner = c.get("partner");
+      const result = await gateway.registerPushSubscription({
+        actor: partner.slot,
+        id: crypto.randomUUID(),
+        endpoint: parsed.output.endpoint,
+        p256dh: parsed.output.p256dh,
+        auth: parsed.output.auth,
+        enabledEvents: parsed.output.enabledEvents,
+      });
+      if (!result.ok) {
+        return c.json(
+          { error: result.code, message: result.message },
+          domainErrorStatus(result.code),
+        );
+      }
+      return c.json(result.data, 200);
+    })
+    .delete("/api/push/subscriptions", async (c) => {
+      const gateway = resolveGateway(c.env);
+      if (gateway === null) {
+        return c.text("Not Found", 404);
+      }
+      let rawBody: unknown;
+      try {
+        rawBody = await c.req.json();
+      } catch {
+        return c.json({ error: "INVALID_INPUT", message: "Invalid JSON body." }, 400);
+      }
+      const parsed = v.safeParse(unregisterPushSubscriptionSchema, rawBody);
+      if (!parsed.success) {
+        return c.json(
+          { error: "INVALID_INPUT", message: "Invalid push unsubscribe payload." },
+          400,
+        );
+      }
+      const partner = c.get("partner");
+      const result = await gateway.unregisterPushSubscription(partner.slot, parsed.output.endpoint);
+      if (!result.ok) {
+        return c.json(
+          { error: result.code, message: result.message },
+          domainErrorStatus(result.code),
+        );
+      }
+      return c.json(result.data, 200);
+    })
+    .post("/api/push/notify", async (c) => {
+      const gateway = resolveGateway(c.env);
+      if (gateway === null) {
+        return c.text("Not Found", 404);
+      }
+      let rawBody: unknown;
+      try {
+        rawBody = await c.req.json();
+      } catch {
+        return c.json({ error: "INVALID_INPUT", message: "Invalid JSON body." }, 400);
+      }
+      const parsed = v.safeParse(notifyPushSchema, rawBody);
+      if (!parsed.success) {
+        return c.json({ error: "INVALID_INPUT", message: "Invalid push notify payload." }, 400);
+      }
+      const partner = c.get("partner");
+      const targetSlot: PartnerSlot =
+        parsed.output.eventType === "test_push"
+          ? partner.slot
+          : partner.slot === "partner_a"
+            ? "partner_b"
+            : "partner_a";
+      const result = await gateway.dispatchEncryptedPush(
+        {
+          targetSlot,
+          eventId: parsed.output.eventId,
+          eventType: parsed.output.eventType,
+          encryptedEnvelope: parsed.output.encryptedEnvelope,
+        },
+        {
+          VAPID_PUBLIC_KEY: c.env.VAPID_PUBLIC_KEY,
+          VAPID_PRIVATE_KEY: c.env.VAPID_PRIVATE_KEY,
+          VAPID_SUBJECT: c.env.VAPID_SUBJECT,
+        },
+      );
+      if (!result.ok) {
+        return c.json(
+          { error: result.code, message: result.message },
+          domainErrorStatus(result.code),
+        );
+      }
+      return c.json(result.data, 200);
     });
 }
 

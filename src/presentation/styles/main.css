@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
-:root {
+:root,
+:root[data-theme-preset="minimal"][data-theme-mode="dark"] {
   color-scheme: dark;
   --surface: #11111b;
   --surface-card: #181825;
@@ -13,10 +14,75 @@
   --accent-ink: #ffffff;
   --accent-soft: #312e81;
   --positive: #34d399;
+  --positive-soft: #10372c;
   --danger: #fb7185;
+  --danger-soft: #3d1824;
   --warning: #fbbf24;
   --warning-soft: #3b2a12;
   --warning-border: #78551f;
+}
+
+:root[data-theme-preset="minimal"][data-theme-mode="light"] {
+  color-scheme: light;
+  --surface: #f8fafc;
+  --surface-card: #ffffff;
+  --surface-muted: #f1f5f9;
+  --ink: #0f172a;
+  --ink-muted: #334155;
+  --ink-subtle: #64748b;
+  --border: #e2e8f0;
+  --accent: #4f46e5;
+  --accent-ink: #ffffff;
+  --accent-soft: #e0e7ff;
+  --positive: #059669;
+  --positive-soft: #d1fae5;
+  --danger: #e11d48;
+  --danger-soft: #ffe4e6;
+  --warning: #d97706;
+  --warning-soft: #fef3c7;
+  --warning-border: #f59e0b;
+}
+
+:root[data-theme-preset="warm"][data-theme-mode="dark"] {
+  color-scheme: dark;
+  --surface: #17121b;
+  --surface-card: #221a28;
+  --surface-muted: #2e2336;
+  --ink: #fef7f2;
+  --ink-muted: #e5d5cf;
+  --ink-subtle: #b69ea8;
+  --border: #3d2e45;
+  --accent: #f472b6;
+  --accent-ink: #17121b;
+  --accent-soft: #50203c;
+  --positive: #34d399;
+  --positive-soft: #12382c;
+  --danger: #fb7185;
+  --danger-soft: #431826;
+  --warning: #fbbf24;
+  --warning-soft: #3f2b14;
+  --warning-border: #8a5a24;
+}
+
+:root[data-theme-preset="warm"][data-theme-mode="light"] {
+  color-scheme: light;
+  --surface: #fdf8f4;
+  --surface-card: #ffffff;
+  --surface-muted: #f7ede7;
+  --ink: #2a1822;
+  --ink-muted: #5c3d4c;
+  --ink-subtle: #8c6978;
+  --border: #ebd7ce;
+  --accent: #e11d74;
+  --accent-ink: #ffffff;
+  --accent-soft: #fce7f3;
+  --positive: #059669;
+  --positive-soft: #d1fae5;
+  --danger: #e11d48;
+  --danger-soft: #ffe4e6;
+  --warning: #d97706;
+  --warning-soft: #fef3c7;
+  --warning-border: #f59e0b;
 }
 
 @theme inline {
@@ -31,7 +97,9 @@
   --color-accent-ink: var(--accent-ink);
   --color-accent-soft: var(--accent-soft);
   --color-positive: var(--positive);
+  --color-positive-soft: var(--positive-soft);
   --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
   --color-warning: var(--warning);
   --color-warning-soft: var(--warning-soft);
   --color-warning-border: var(--warning-border);
@@ -50,6 +118,9 @@
     color: var(--ink);
     overscroll-behavior-y: none;
     -webkit-tap-highlight-color: transparent;
+    transition:
+      background-color 150ms ease,
+      color 150ms ease;
   }
 
   input,
