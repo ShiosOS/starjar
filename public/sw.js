@@ -112,12 +112,58 @@ async function tryDecryptPushPayload(rawKey, eventId, envelope) {
   }
 }
 
+const APP_SHELL_CACHE = "our-points-shell-v1";
+
 self.addEventListener("install", () => {
   self.skipWaiting();
 });
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(
+    (async () => {
+      const names = await caches.keys();
+      await Promise.all(
+        names.filter((name) => name !== APP_SHELL_CACHE).map((name) => caches.delete(name)),
+      );
+      await self.clients.claim();
+    })(),
+  );
+});
+
+self.addEventListener("fetch", (event) => {
+  const { request } = event;
+  if (request.method !== "GET") {
+    return;
+  }
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin || url.pathname.startsWith("/api/")) {
+    return;
+  }
+
+  event.respondWith(
+    (async () => {
+      const cache = await caches.open(APP_SHELL_CACHE);
+      try {
+        const response = await fetch(request);
+        if (response.ok && response.type === "basic") {
+          void cache.put(request, response.clone());
+        }
+        return response;
+      } catch {
+        const cached = await cache.match(request);
+        if (cached) {
+          return cached;
+        }
+        if (request.mode === "navigate") {
+          const fallback = await cache.match("/");
+          if (fallback) {
+            return fallback;
+          }
+        }
+        return new Response("Offline", { status: 503, statusText: "Offline" });
+      }
+    })(),
+  );
 });
 
 self.addEventListener("push", (event) => {
