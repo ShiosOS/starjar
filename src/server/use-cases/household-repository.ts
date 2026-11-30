@@ -1,10 +1,12 @@
 import type { ActivityEntry, NewActivityEntry } from "../../shared/domain/activity/activity-entry";
 import type { Household } from "../../shared/domain/household/household";
 import type { MemberSlot } from "../../shared/domain/household/member-slot";
+import type { Makeup } from "../../shared/domain/makeups/makeup";
 import type { PushSubscriptionRecord } from "../../shared/domain/notifications/notification-event";
 import type { Quest } from "../../shared/domain/quests/quest";
 import type { Redemption } from "../../shared/domain/rewards/redemption";
 import type { Reward } from "../../shared/domain/rewards/reward";
+import type { HouseRule } from "../../shared/domain/rules/house-rule";
 
 export interface StoredIdempotencyRecord {
   readonly responseJson: string;
@@ -19,6 +21,14 @@ export interface HouseholdRepository {
   getQuest(id: string): Quest | null;
   saveQuest(quest: Quest): void;
   nextQuestSortOrder(): number;
+  listHouseRules(): readonly HouseRule[];
+  getHouseRule(id: string): HouseRule | null;
+  saveHouseRule(rule: HouseRule): void;
+  deleteHouseRule(id: string): boolean;
+  nextHouseRuleSortOrder(): number;
+  listMakeups(includeCleared?: boolean): readonly Makeup[];
+  getMakeup(id: string): Makeup | null;
+  saveMakeup(makeup: Makeup): void;
   listRewards(includeInactive?: boolean): readonly Reward[];
   getReward(id: string): Reward | null;
   saveReward(reward: Reward): void;

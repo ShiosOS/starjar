@@ -476,6 +476,42 @@ export class Household {
     };
   }
 
+  public recordMakeupCleared(input: {
+    readonly actor: MemberSlot;
+    readonly pointsRestored: number;
+    readonly makeupId: string;
+    readonly entryId: string;
+    readonly encryptedMeta: CipherEnvelope | null;
+    readonly nowMs: number;
+  }): NewActivityEntry {
+    this.assertAssigner(input.actor);
+    if (
+      !Number.isInteger(input.pointsRestored) ||
+      input.pointsRestored < 0 ||
+      input.pointsRestored > 1_000_000
+    ) {
+      throw new DomainError(
+        "INVALID_INPUT",
+        "Restored points must be a whole number between 0 and 1000000.",
+      );
+    }
+    const entryId = validateEntryId(input.entryId, "Activity entry ID");
+    this.#balance += input.pointsRestored;
+    this.#version += 1;
+    this.#updatedAt = input.nowMs;
+
+    return {
+      id: entryId,
+      entryType: "makeup_cleared",
+      delta: input.pointsRestored,
+      balanceAfter: this.#balance,
+      actorSlot: input.actor,
+      refId: input.makeupId,
+      encryptedMeta: input.encryptedMeta,
+      createdAt: input.nowMs,
+    };
+  }
+
   public touchVersion(nowMs: number): void {
     this.#version += 1;
     this.#updatedAt = nowMs;

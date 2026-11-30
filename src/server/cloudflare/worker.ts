@@ -11,6 +11,8 @@ import {
   adjustPointsBodySchema,
   approveQuestBodySchema,
   completeQuestBodySchema,
+  createHouseRuleBodySchema,
+  createMakeupBodySchema,
   createQuestBodySchema,
   createRewardBodySchema,
   fulfillRedemptionBodySchema,
@@ -20,8 +22,12 @@ import {
   refundRedemptionBodySchema,
   registerPushSubscriptionBodySchema,
   rejectQuestBodySchema,
+  sendBackMakeupBodySchema,
+  signOffMakeupBodySchema,
+  submitMakeupBodySchema,
   swapRolesBodySchema,
   unregisterPushSubscriptionBodySchema,
+  updateHouseRuleBodySchema,
   updateProfileBodySchema,
   updateQuestBodySchema,
   updateRewardBodySchema,
@@ -358,6 +364,127 @@ function buildWorkerApp(authOptions: AccessAuthenticatorOptions = {}) {
       return respondDoResult(c, result, 200, ({ household, quest, entry }) => ({
         household,
         quest,
+        entry,
+      }));
+    })
+    .get("/api/rules", async (c) => {
+      return respondDoResult(c, await c.get("householdDo").listHouseRules());
+    })
+    .post("/api/rules", async (c) => {
+      const body = await parseJsonBody(c, createHouseRuleBodySchema, "Invalid house rule payload.");
+      if (!body.ok) {
+        return body.response;
+      }
+      return respondDoResult(
+        c,
+        await c.get("householdDo").createHouseRule({ actor: c.get("member").slot, ...body.data }),
+        201,
+      );
+    })
+    .patch("/api/rules/:id", async (c) => {
+      const body = await parseJsonBody(
+        c,
+        updateHouseRuleBodySchema,
+        "Invalid house rule update payload.",
+      );
+      if (!body.ok) {
+        return body.response;
+      }
+      return respondDoResult(
+        c,
+        await c.get("householdDo").updateHouseRule({
+          actor: c.get("member").slot,
+          id: c.req.param("id"),
+          ...body.data,
+        }),
+      );
+    })
+    .delete("/api/rules/:id", async (c) => {
+      return respondDoResult(
+        c,
+        await c.get("householdDo").deleteHouseRule({
+          actor: c.get("member").slot,
+          id: c.req.param("id"),
+        }),
+      );
+    })
+    .get("/api/makeups", async (c) => {
+      const includeCleared = c.req.query("includeCleared") === "true";
+      return respondDoResult(c, await c.get("householdDo").listMakeups(includeCleared));
+    })
+    .post("/api/makeups", async (c) => {
+      const body = await parseJsonBody(c, createMakeupBodySchema, "Invalid make-up payload.");
+      if (!body.ok) {
+        return body.response;
+      }
+      return respondDoResult(
+        c,
+        await c.get("householdDo").createMakeup({ actor: c.get("member").slot, ...body.data }),
+        201,
+      );
+    })
+    .post("/api/makeups/:id/submit", async (c) => {
+      const body = await parseJsonBody(
+        c,
+        submitMakeupBodySchema,
+        "Invalid make-up submission payload.",
+      );
+      if (!body.ok) {
+        return body.response;
+      }
+      const result = await c.get("householdDo").submitMakeupDone({
+        actor: c.get("member").slot,
+        makeupId: c.req.param("id"),
+        ...body.data,
+      });
+      return respondDoResult(c, result, 200, ({ household, makeup, entry }) => ({
+        household,
+        makeup,
+        entry,
+      }));
+    })
+    .post("/api/makeups/:id/sign-off", async (c) => {
+      const idem = requireIdempotencyKey(c);
+      if (!idem.ok) {
+        return idem.response;
+      }
+      const body = await parseJsonBody(
+        c,
+        signOffMakeupBodySchema,
+        "Invalid make-up sign-off payload.",
+      );
+      if (!body.ok) {
+        return body.response;
+      }
+      const result = await c.get("householdDo").signOffMakeup({
+        actor: c.get("member").slot,
+        makeupId: c.req.param("id"),
+        ...body.data,
+        idempotencyKey: idem.key,
+      });
+      return respondDoResult(c, result, 200, ({ household, makeup, entry }) => ({
+        household,
+        makeup,
+        entry,
+      }));
+    })
+    .post("/api/makeups/:id/send-back", async (c) => {
+      const body = await parseJsonBody(
+        c,
+        sendBackMakeupBodySchema,
+        "Invalid make-up feedback payload.",
+      );
+      if (!body.ok) {
+        return body.response;
+      }
+      const result = await c.get("householdDo").sendBackMakeup({
+        actor: c.get("member").slot,
+        makeupId: c.req.param("id"),
+        ...body.data,
+      });
+      return respondDoResult(c, result, 200, ({ household, makeup, entry }) => ({
+        household,
+        makeup,
         entry,
       }));
     })

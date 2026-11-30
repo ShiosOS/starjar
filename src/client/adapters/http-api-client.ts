@@ -4,7 +4,13 @@ import {
   adjustPointsResponseSchema,
   apiErrorBodySchema,
   authenticatedMemberSchema,
+  deleteHouseRuleDtoSchema,
+  houseRuleListDtoSchema,
+  houseRuleMutationDtoSchema,
   householdStateDtoSchema,
+  makeupActionResponseSchema,
+  makeupListDtoSchema,
+  makeupMutationDtoSchema,
   pushConfigDtoSchema,
   pushDispatchResultSchema,
   pushSubscriptionListDtoSchema,
@@ -27,7 +33,13 @@ import type {
   ActivityPageDto,
   AdjustPointsResponseDto,
   ClientApiPort,
+  DeleteHouseRuleDto,
+  HouseRuleListDto,
+  HouseRuleMutationDto,
   HouseholdStateDto,
+  MakeupActionResponseDto,
+  MakeupListDto,
+  MakeupMutationDto,
   PushConfigDto,
   PushDispatchResult,
   QuestActionResponseDto,
@@ -330,6 +342,101 @@ export function createHttpApiClient(options: HttpApiClientOptions = {}): ClientA
         fallbackError: "Failed to send quest back.",
         body: {
           encryptedRejectionNote: request.encryptedRejectionNote,
+        },
+      });
+    },
+
+    listHouseRules(): Promise<HouseRuleListDto> {
+      return requestJson({
+        method: "GET",
+        path: "/api/rules",
+        schema: houseRuleListDtoSchema,
+        fallbackError: "Failed to load house rules.",
+      });
+    },
+
+    createHouseRule(request): Promise<HouseRuleMutationDto> {
+      return requestJson({
+        method: "POST",
+        path: "/api/rules",
+        schema: houseRuleMutationDtoSchema,
+        fallbackError: "Failed to create house rule.",
+        body: request,
+      });
+    },
+
+    updateHouseRule(ruleId, request): Promise<HouseRuleMutationDto> {
+      return requestJson({
+        method: "PATCH",
+        path: `/api/rules/${encodeURIComponent(ruleId)}`,
+        schema: houseRuleMutationDtoSchema,
+        fallbackError: "Failed to update house rule.",
+        body: request,
+      });
+    },
+
+    deleteHouseRule(ruleId): Promise<DeleteHouseRuleDto> {
+      return requestJson({
+        method: "DELETE",
+        path: `/api/rules/${encodeURIComponent(ruleId)}`,
+        schema: deleteHouseRuleDtoSchema,
+        fallbackError: "Failed to delete house rule.",
+      });
+    },
+
+    listMakeups(includeCleared = false): Promise<MakeupListDto> {
+      return requestJson({
+        method: "GET",
+        path: includeCleared ? "/api/makeups?includeCleared=true" : "/api/makeups",
+        schema: makeupListDtoSchema,
+        fallbackError: "Failed to load make-up tasks.",
+      });
+    },
+
+    createMakeup(request): Promise<MakeupMutationDto> {
+      return requestJson({
+        method: "POST",
+        path: "/api/makeups",
+        schema: makeupMutationDtoSchema,
+        fallbackError: "Failed to create make-up task.",
+        body: request,
+      });
+    },
+
+    submitMakeupDone(makeupId, request): Promise<MakeupActionResponseDto> {
+      return requestJson({
+        method: "POST",
+        path: `/api/makeups/${encodeURIComponent(makeupId)}/submit`,
+        schema: makeupActionResponseSchema,
+        fallbackError: "Failed to mark make-up done.",
+        body: {
+          encryptedNote: request.encryptedNote,
+        },
+      });
+    },
+
+    signOffMakeup(makeupId, request): Promise<MakeupActionResponseDto> {
+      return requestJson({
+        method: "POST",
+        path: `/api/makeups/${encodeURIComponent(makeupId)}/sign-off`,
+        schema: makeupActionResponseSchema,
+        fallbackError: "Failed to sign off on make-up task.",
+        idempotencyKey: request.idempotencyKey,
+        body: {
+          entryId: request.entryId,
+          encryptedActivityMeta: request.encryptedActivityMeta,
+        },
+      });
+    },
+
+    sendBackMakeup(makeupId, request): Promise<MakeupActionResponseDto> {
+      return requestJson({
+        method: "POST",
+        path: `/api/makeups/${encodeURIComponent(makeupId)}/send-back`,
+        schema: makeupActionResponseSchema,
+        fallbackError: "Failed to send make-up task back.",
+        body: {
+          encryptedFeedbackNote: request.encryptedFeedbackNote,
         },
       });
     },

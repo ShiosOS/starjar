@@ -6,7 +6,8 @@ export interface CipherEnvelope {
   readonly ct: string;
 }
 
-type AadEntity = "household" | "quest" | "reward" | "redemption" | "activity" | "push";
+type AadEntity =
+  "household" | "quest" | "reward" | "redemption" | "activity" | "push" | "rule" | "makeup";
 
 export interface AadContext {
   readonly entity: AadEntity;

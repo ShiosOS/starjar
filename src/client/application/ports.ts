@@ -12,6 +12,7 @@ import type {
   RoleSwapBalanceMode,
 } from "../../shared/domain/household/household";
 import type { AuthenticatedMember, MemberSlot } from "../../shared/domain/household/member-slot";
+import type { MakeupPayload, MakeupSnapshot } from "../../shared/domain/makeups/makeup";
 import type {
   DiscreetModeConfig,
   NotificationEventType,
@@ -22,6 +23,7 @@ import type { QuestPayload, QuestSnapshot } from "../../shared/domain/quests/que
 import type { RecurrenceSchedule } from "../../shared/domain/quests/recurrence";
 import type { RedemptionSnapshot } from "../../shared/domain/rewards/redemption";
 import type { RewardPayload, RewardSnapshot } from "../../shared/domain/rewards/reward";
+import type { HouseRulePayload, HouseRuleSnapshot } from "../../shared/domain/rules/house-rule";
 
 export type HouseholdStateDto =
   | { readonly initialized: false }
@@ -44,6 +46,35 @@ export interface QuestMutationDto {
 export interface QuestActionResponseDto {
   readonly household: HouseholdSnapshot;
   readonly quest: QuestSnapshot;
+  readonly entry: ActivityEntry | null;
+}
+
+export interface HouseRuleListDto {
+  readonly rules: readonly HouseRuleSnapshot[];
+}
+
+export interface HouseRuleMutationDto {
+  readonly rule: HouseRuleSnapshot;
+  readonly version: number;
+}
+
+export interface DeleteHouseRuleDto {
+  readonly deleted: boolean;
+  readonly version: number;
+}
+
+export interface MakeupListDto {
+  readonly makeups: readonly MakeupSnapshot[];
+}
+
+export interface MakeupMutationDto {
+  readonly makeup: MakeupSnapshot;
+  readonly version: number;
+}
+
+export interface MakeupActionResponseDto {
+  readonly household: HouseholdSnapshot;
+  readonly makeup: MakeupSnapshot;
   readonly entry: ActivityEntry | null;
 }
 
@@ -155,6 +186,45 @@ export interface ClientApiPort {
     questId: string,
     request: { readonly encryptedRejectionNote: CipherEnvelope | null },
   ): Promise<QuestActionResponseDto>;
+  listHouseRules(): Promise<HouseRuleListDto>;
+  createHouseRule(request: {
+    readonly id: string;
+    readonly encryptedPayload: CipherEnvelope;
+    readonly defaultBonusPoints: number | null;
+    readonly defaultDeductionPoints: number | null;
+  }): Promise<HouseRuleMutationDto>;
+  updateHouseRule(
+    ruleId: string,
+    request: {
+      readonly encryptedPayload: CipherEnvelope;
+      readonly defaultBonusPoints: number | null;
+      readonly defaultDeductionPoints: number | null;
+    },
+  ): Promise<HouseRuleMutationDto>;
+  deleteHouseRule(ruleId: string): Promise<DeleteHouseRuleDto>;
+  listMakeups(includeCleared?: boolean): Promise<MakeupListDto>;
+  createMakeup(request: {
+    readonly id: string;
+    readonly ruleId: string | null;
+    readonly encryptedPayload: CipherEnvelope;
+    readonly pointsRestored: number;
+  }): Promise<MakeupMutationDto>;
+  submitMakeupDone(
+    makeupId: string,
+    request: { readonly encryptedNote: CipherEnvelope | null },
+  ): Promise<MakeupActionResponseDto>;
+  signOffMakeup(
+    makeupId: string,
+    request: {
+      readonly entryId: string;
+      readonly encryptedActivityMeta: CipherEnvelope | null;
+      readonly idempotencyKey: string;
+    },
+  ): Promise<MakeupActionResponseDto>;
+  sendBackMakeup(
+    makeupId: string,
+    request: { readonly encryptedFeedbackNote: CipherEnvelope | null },
+  ): Promise<MakeupActionResponseDto>;
   listShop(includeInactive?: boolean): Promise<ShopDto>;
   createReward(request: {
     readonly id: string;
@@ -259,6 +329,41 @@ export interface QuestDraftInput {
   readonly recurrence: RecurrenceSchedule;
 }
 
+export interface DecryptedHouseRuleItem {
+  readonly rule: HouseRuleSnapshot;
+  readonly payload: HouseRulePayload;
+}
+
+export interface HouseRuleDraftInput {
+  readonly title: string;
+  readonly detail: string;
+  readonly defaultBonusPoints: number | null;
+  readonly defaultDeductionPoints: number | null;
+}
+
+export interface DecryptedMakeupItem {
+  readonly makeup: MakeupSnapshot;
+  readonly payload: MakeupPayload;
+  readonly pendingNote: string | null;
+  readonly lastFeedbackNote: string | null;
+}
+
+export interface MakeupDraftInput {
+  readonly ruleId?: string | null;
+  readonly title: string;
+  readonly detail: string;
+  readonly pointsRestored: number;
+}
+
+export interface RuleSlipInput {
+  readonly amount: number;
+  readonly note: string;
+  readonly createMakeup: boolean;
+  readonly makeupTitle: string;
+  readonly makeupDetail: string;
+  readonly makeupPointsRestored: number;
+}
+
 export interface DecryptedRewardItem {
   readonly reward: RewardSnapshot;
   readonly payload: RewardPayload;
@@ -284,6 +389,8 @@ export interface OfflineWorkspaceSnapshot {
   readonly household: HouseholdSnapshot;
   readonly profile: HouseholdProfile;
   readonly quests: readonly DecryptedQuestItem[];
+  readonly rules?: readonly DecryptedHouseRuleItem[];
+  readonly makeups?: readonly DecryptedMakeupItem[];
   readonly rewards: readonly DecryptedRewardItem[];
   readonly redemptions: readonly DecryptedRedemptionItem[];
   readonly activity: readonly DecryptedActivityItem[];

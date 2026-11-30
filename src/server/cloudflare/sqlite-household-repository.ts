@@ -11,6 +11,7 @@ import {
 } from "../../shared/domain/activity/activity-entry";
 import { Household } from "../../shared/domain/household/household";
 import { parseMemberSlot, type MemberSlot } from "../../shared/domain/household/member-slot";
+import { Makeup, parseMakeupStatus } from "../../shared/domain/makeups/makeup";
 import {
   parseNotificationEventType,
   type NotificationEventType,
@@ -23,6 +24,7 @@ import {
 } from "../../shared/domain/quests/recurrence";
 import { parseRedemptionStatus, Redemption } from "../../shared/domain/rewards/redemption";
 import { Reward } from "../../shared/domain/rewards/reward";
+import { HouseRule } from "../../shared/domain/rules/house-rule";
 import {
   cipherEnvelopeSchema,
   recurrenceScheduleSchema,
@@ -66,6 +68,28 @@ interface QuestRow extends Record<string, SqlStorageValue> {
   last_rejection_note_enc: string | null;
   last_approval_note_enc: string | null;
   sort_order: number;
+  created_at: number;
+  updated_at: number;
+}
+
+interface HouseRuleRow extends Record<string, SqlStorageValue> {
+  id: string;
+  encrypted_payload: string;
+  default_bonus_points: number | null;
+  default_deduction_points: number | null;
+  sort_order: number;
+  created_at: number;
+  updated_at: number;
+}
+
+interface MakeupRow extends Record<string, SqlStorageValue> {
+  id: string;
+  rule_id: string | null;
+  encrypted_payload: string;
+  points_restored: number;
+  status: string;
+  pending_note_enc: string | null;
+  last_feedback_note_enc: string | null;
   created_at: number;
   updated_at: number;
 }
@@ -180,6 +204,42 @@ function mapQuestRow(row: QuestRow): Quest {
   });
 }
 
+function mapHouseRuleRow(row: HouseRuleRow): HouseRule {
+  return HouseRule.rehydrate({
+    id: row.id,
+    encryptedPayload: v.parse(cipherEnvelopeSchema, JSON.parse(row.encrypted_payload)),
+    defaultBonusPoints: row.default_bonus_points,
+    defaultDeductionPoints: row.default_deduction_points,
+    sortOrder: row.sort_order,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  });
+}
+
+function mapMakeupRow(row: MakeupRow): Makeup {
+  const status = parseMakeupStatus(row.status);
+  if (status === null) {
+    throw new Error(`Corrupted status in makeups: ${row.status}`);
+  }
+  return Makeup.rehydrate({
+    id: row.id,
+    ruleId: row.rule_id,
+    encryptedPayload: v.parse(cipherEnvelopeSchema, JSON.parse(row.encrypted_payload)),
+    pointsRestored: row.points_restored,
+    status,
+    pendingNoteEnc:
+      row.pending_note_enc === null
+        ? null
+        : v.parse(cipherEnvelopeSchema, JSON.parse(row.pending_note_enc)),
+    lastFeedbackNoteEnc:
+      row.last_feedback_note_enc === null
+        ? null
+        : v.parse(cipherEnvelopeSchema, JSON.parse(row.last_feedback_note_enc)),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  });
+}
+
 function mapRewardRow(row: RewardRow): Reward {
   return Reward.rehydrate({
     id: row.id,
@@ -285,6 +345,28 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
         last_rejection_note_enc TEXT,
         last_approval_note_enc TEXT,
         sort_order INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS house_rules (
+        id TEXT PRIMARY KEY,
+        encrypted_payload TEXT NOT NULL,
+        default_bonus_points INTEGER,
+        default_deduction_points INTEGER,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS makeups (
+        id TEXT PRIMARY KEY,
+        rule_id TEXT,
+        encrypted_payload TEXT NOT NULL,
+        points_restored INTEGER NOT NULL DEFAULT 0 CHECK (points_restored >= 0),
+        status TEXT NOT NULL,
+        pending_note_enc TEXT,
+        last_feedback_note_enc TEXT,
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL
       );
@@ -540,6 +622,136 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
       nextQuestSortOrder(): number {
         const row = sql.exec<MaxSortRow>("SELECT MAX(sort_order) AS max_sort FROM quests").one();
         return row.max_sort === null ? 1 : row.max_sort + 1;
+      },
+
+      listHouseRules(): readonly HouseRule[] {
+        const rows = sql
+          .exec<HouseRuleRow>(
+            `SELECT id, encrypted_payload, default_bonus_points, default_deduction_points,
+                    sort_order, created_at, updated_at
+             FROM house_rules
+             ORDER BY sort_order ASC, created_at ASC`,
+          )
+          .toArray();
+        return rows.map(mapHouseRuleRow);
+      },
+
+      getHouseRule(id: string): HouseRule | null {
+        const rows = sql
+          .exec<HouseRuleRow>(
+            `SELECT id, encrypted_payload, default_bonus_points, default_deduction_points,
+                    sort_order, created_at, updated_at
+             FROM house_rules
+             WHERE id = ?`,
+            id,
+          )
+          .toArray();
+        const row = rows[0];
+        return row === undefined ? null : mapHouseRuleRow(row);
+      },
+
+      saveHouseRule(rule: HouseRule): void {
+        const s = rule.toSnapshot();
+        sql.exec(
+          `INSERT INTO house_rules (
+             id, encrypted_payload, default_bonus_points, default_deduction_points,
+             sort_order, created_at, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET
+             encrypted_payload = excluded.encrypted_payload,
+             default_bonus_points = excluded.default_bonus_points,
+             default_deduction_points = excluded.default_deduction_points,
+             sort_order = excluded.sort_order,
+             updated_at = excluded.updated_at`,
+          s.id,
+          JSON.stringify(s.encryptedPayload),
+          s.defaultBonusPoints,
+          s.defaultDeductionPoints,
+          s.sortOrder,
+          s.createdAt,
+          s.updatedAt,
+        );
+      },
+
+      deleteHouseRule(id: string): boolean {
+        const existing = sql
+          .exec<{ id: string }>("SELECT id FROM house_rules WHERE id = ?", id)
+          .toArray();
+        if (existing.length === 0) {
+          return false;
+        }
+        sql.exec("DELETE FROM house_rules WHERE id = ?", id);
+        return true;
+      },
+
+      nextHouseRuleSortOrder(): number {
+        const row = sql
+          .exec<MaxSortRow>("SELECT MAX(sort_order) AS max_sort FROM house_rules")
+          .one();
+        return row.max_sort === null ? 1 : row.max_sort + 1;
+      },
+
+      listMakeups(includeCleared = false): readonly Makeup[] {
+        const rows = includeCleared
+          ? sql
+              .exec<MakeupRow>(
+                `SELECT id, rule_id, encrypted_payload, points_restored, status,
+                        pending_note_enc, last_feedback_note_enc, created_at, updated_at
+                 FROM makeups
+                 ORDER BY created_at DESC`,
+              )
+              .toArray()
+          : sql
+              .exec<MakeupRow>(
+                `SELECT id, rule_id, encrypted_payload, points_restored, status,
+                        pending_note_enc, last_feedback_note_enc, created_at, updated_at
+                 FROM makeups
+                 WHERE status != 'cleared'
+                 ORDER BY created_at ASC`,
+              )
+              .toArray();
+        return rows.map(mapMakeupRow);
+      },
+
+      getMakeup(id: string): Makeup | null {
+        const rows = sql
+          .exec<MakeupRow>(
+            `SELECT id, rule_id, encrypted_payload, points_restored, status,
+                    pending_note_enc, last_feedback_note_enc, created_at, updated_at
+             FROM makeups
+             WHERE id = ?`,
+            id,
+          )
+          .toArray();
+        const row = rows[0];
+        return row === undefined ? null : mapMakeupRow(row);
+      },
+
+      saveMakeup(makeup: Makeup): void {
+        const s = makeup.toSnapshot();
+        sql.exec(
+          `INSERT INTO makeups (
+             id, rule_id, encrypted_payload, points_restored, status,
+             pending_note_enc, last_feedback_note_enc, created_at, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET
+             rule_id = excluded.rule_id,
+             encrypted_payload = excluded.encrypted_payload,
+             points_restored = excluded.points_restored,
+             status = excluded.status,
+             pending_note_enc = excluded.pending_note_enc,
+             last_feedback_note_enc = excluded.last_feedback_note_enc,
+             updated_at = excluded.updated_at`,
+          s.id,
+          s.ruleId,
+          JSON.stringify(s.encryptedPayload),
+          s.pointsRestored,
+          s.status,
+          s.pendingNoteEnc === null ? null : JSON.stringify(s.pendingNoteEnc),
+          s.lastFeedbackNoteEnc === null ? null : JSON.stringify(s.lastFeedbackNoteEnc),
+          s.createdAt,
+          s.updatedAt,
+        );
       },
 
       listRewards(includeInactive = false): readonly Reward[] {

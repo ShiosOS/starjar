@@ -11,6 +11,7 @@ export const ACTIVITY_TYPES = [
   "reward_refunded",
   "role_swapped",
   "balance_reset",
+  "makeup_cleared",
 ] as const;
 
 export type ActivityType = (typeof ACTIVITY_TYPES)[number];

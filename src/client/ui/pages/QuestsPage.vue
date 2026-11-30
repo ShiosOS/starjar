@@ -7,6 +7,7 @@ import {
   Clock,
   Flame,
   Heart,
+  ListChecks,
   MessageSquare,
   Pencil,
   Plus,
@@ -15,7 +16,7 @@ import {
   ShieldCheck,
 } from "@lucide/vue";
 import { computed } from "vue";
-import type { DecryptedQuestItem } from "../../application/ports";
+import type { DecryptedMakeupItem, DecryptedQuestItem } from "../../application/ports";
 import type {
   HouseholdProfile,
   HouseholdSnapshot,
@@ -30,6 +31,7 @@ const props = defineProps<{
   household: HouseholdSnapshot;
   profile: HouseholdProfile;
   items: readonly DecryptedQuestItem[];
+  makeups: readonly DecryptedMakeupItem[];
   loading: boolean;
   busy: boolean;
 }>();
@@ -42,10 +44,18 @@ const emit = defineEmits<{
   approve: [item: DecryptedQuestItem];
   openApproveNote: [item: DecryptedQuestItem];
   openReject: [item: DecryptedQuestItem];
+  openCreateMakeup: [];
+  submitMakeupDone: [item: DecryptedMakeupItem];
+  openMakeupDoneNote: [item: DecryptedMakeupItem];
+  signOffMakeup: [item: DecryptedMakeupItem];
+  openSendBackMakeup: [item: DecryptedMakeupItem];
 }>();
 
 const isAssigner = computed(() => props.currentSlot === props.household.assignerSlot);
 
+const activeMakeups = computed(() =>
+  props.makeups.filter((item) => item.makeup.status !== "cleared"),
+);
 const pendingItems = computed(() =>
   props.items.filter((item) => item.quest.status === "pending_approval"),
 );
@@ -57,6 +67,136 @@ const completedItems = computed(() =>
 
 <template>
   <div class="space-y-4">
+    <AppCard
+      v-if="activeMakeups.length > 0"
+      data-testid="makeups-pinned-section"
+      class="space-y-3 border-accent/40"
+    >
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <ListChecks class="h-4 w-4 text-accent" />
+          <h2 class="text-sm font-semibold text-ink">Make-Ups</h2>
+          <span
+            class="rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent tabular-nums"
+          >
+            {{ activeMakeups.length }}
+          </span>
+        </div>
+      </div>
+
+      <ul class="space-y-3">
+        <li
+          v-for="item in activeMakeups"
+          :key="item.makeup.id"
+          data-testid="makeup-item"
+          class="space-y-3 rounded-2xl border border-border bg-surface p-3.5"
+        >
+          <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0 space-y-1">
+              <p class="text-sm font-semibold text-ink">{{ item.payload.title }}</p>
+              <p
+                v-if="item.payload.detail.length > 0"
+                class="text-xs leading-relaxed break-words text-ink-muted"
+              >
+                {{ item.payload.detail }}
+              </p>
+              <p
+                v-if="item.pendingNote !== null"
+                class="flex items-start gap-1.5 rounded-xl bg-surface-card px-2.5 py-2 text-xs text-ink-muted"
+              >
+                <MessageSquare class="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
+                <span class="break-words">{{ item.pendingNote }}</span>
+              </p>
+            </div>
+            <span
+              v-if="item.makeup.pointsRestored > 0"
+              class="shrink-0 rounded-full bg-positive/15 px-2.5 py-1 text-xs font-bold text-positive tabular-nums"
+            >
+              +{{ item.makeup.pointsRestored }} {{ profile.currencyEmoji }}
+            </span>
+            <span
+              v-else
+              class="shrink-0 rounded-full bg-surface-card px-2.5 py-1 text-xs font-medium text-ink-subtle"
+            >
+              Follow-up
+            </span>
+          </div>
+
+          <p
+            v-if="item.lastFeedbackNote !== null"
+            data-testid="makeup-feedback-note"
+            class="rounded-xl border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger"
+          >
+            {{ profile.assignerRoleLabel }} feedback: {{ item.lastFeedbackNote }}
+          </p>
+
+          <template v-if="item.makeup.status === 'pending_signoff'">
+            <div v-if="isAssigner" class="flex flex-wrap items-center gap-2">
+              <AppButton
+                variant="primary"
+                size="sm"
+                class="flex-1"
+                data-testid="makeup-sign-off-button"
+                :disabled="busy"
+                @click="emit('signOffMakeup', item)"
+              >
+                <Check class="mr-1 h-3.5 w-3.5" />
+                {{
+                  item.makeup.pointsRestored > 0
+                    ? `Sign Off (+${item.makeup.pointsRestored})`
+                    : "Sign Off"
+                }}
+              </AppButton>
+              <AppButton
+                variant="secondary"
+                size="sm"
+                data-testid="makeup-send-back-button"
+                :disabled="busy"
+                @click="emit('openSendBackMakeup', item)"
+              >
+                <RotateCcw class="mr-1 h-3.5 w-3.5" />
+                Send Back
+              </AppButton>
+            </div>
+            <p v-else class="text-xs text-warning">
+              Waiting for {{ profile.assignerRoleLabel }} sign-off
+            </p>
+          </template>
+
+          <template v-else>
+            <div v-if="!isAssigner" class="flex items-center gap-2">
+              <AppButton
+                variant="primary"
+                size="sm"
+                class="flex-1"
+                data-testid="makeup-done-button"
+                :aria-label="`Mark ${item.payload.title} done`"
+                :disabled="busy"
+                @click="emit('submitMakeupDone', item)"
+              >
+                <Check class="mr-1 h-3.5 w-3.5" />
+                Done
+              </AppButton>
+              <AppButton
+                variant="secondary"
+                size="sm"
+                data-testid="makeup-done-note-button"
+                :aria-label="`Add note for ${item.payload.title}`"
+                :disabled="busy"
+                @click="emit('openMakeupDoneNote', item)"
+              >
+                <MessageSquare class="mr-1 h-3.5 w-3.5" />
+                Note
+              </AppButton>
+            </div>
+            <p v-else class="text-xs text-ink-subtle">
+              Waiting for {{ profile.earnerRoleLabel }} to finish
+            </p>
+          </template>
+        </li>
+      </ul>
+    </AppCard>
+
     <AppCard v-if="pendingItems.length > 0" class="space-y-3 border-warning/40">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2">
@@ -143,16 +283,22 @@ const completedItems = computed(() =>
             {{ openItems.length }}
           </span>
         </div>
-        <AppButton
-          v-if="isAssigner"
-          variant="primary"
-          size="sm"
-          :disabled="busy"
-          @click="emit('openCreate')"
-        >
-          <Plus class="mr-1 h-3.5 w-3.5" />
-          New Task
-        </AppButton>
+        <div v-if="isAssigner" class="flex items-center gap-1.5">
+          <AppButton
+            variant="secondary"
+            size="sm"
+            data-testid="new-makeup-button"
+            :disabled="busy"
+            @click="emit('openCreateMakeup')"
+          >
+            <ListChecks class="mr-1 h-3.5 w-3.5" />
+            Make-Up
+          </AppButton>
+          <AppButton variant="primary" size="sm" :disabled="busy" @click="emit('openCreate')">
+            <Plus class="mr-1 h-3.5 w-3.5" />
+            New Task
+          </AppButton>
+        </div>
       </div>
 
       <p v-if="openItems.length === 0 && !loading" class="py-5 text-center text-xs text-ink-subtle">

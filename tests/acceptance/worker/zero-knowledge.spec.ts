@@ -17,6 +17,11 @@ const CANARIES = {
   questRejectNote: "CANARY_QUEST_REJECTION_NOTE_1000",
   questApprovalNote: "CANARY_QUEST_APPROVAL_NOTE_1006",
   quickNoteLabel: "CANARY_QUICK_NOTE_LABEL_1007",
+  houseRuleTitle: "CANARY_HOUSE_RULE_TITLE_1008",
+  houseRuleDetail: "CANARY_HOUSE_RULE_DETAIL_1009",
+  makeupTitle: "CANARY_MAKEUP_TITLE_1010",
+  makeupNote: "CANARY_MAKEUP_NOTE_1011",
+  makeupFeedback: "CANARY_MAKEUP_FEEDBACK_1012",
   rewardTitle: "CANARY_REWARD_TITLE_1001",
   rewardDesc: "CANARY_REWARD_DESCRIPTION_1002",
   fulfillNote: "CANARY_FULFILL_NOTE_1003",
@@ -234,6 +239,84 @@ describe("Zero-knowledge E2EE plaintext-leak acceptance guard", () => {
       },
     });
     expect(approveRes.status).toBe(200);
+
+    // 5b. Create encrypted House Rule and Make-Up with encrypted notes/feedback canaries
+    const ruleId = "zk-rule-1";
+    const encryptedRulePayload = await cipher.encryptJson(
+      rawKey,
+      { entity: "rule", id: ruleId, field: "payload" },
+      { title: CANARIES.houseRuleTitle, detail: CANARIES.houseRuleDetail },
+    );
+    expect(
+      (
+        await sendJson("/api/rules", {
+          method: "POST",
+          member: "member_a",
+          body: {
+            id: ruleId,
+            encryptedPayload: encryptedRulePayload,
+            defaultBonusPoints: 5,
+            defaultDeductionPoints: 5,
+          },
+        })
+      ).status,
+    ).toBe(201);
+
+    const makeupId = "zk-makeup-1";
+    const encryptedMakeupPayload = await cipher.encryptJson(
+      rawKey,
+      { entity: "makeup", id: makeupId, field: "payload" },
+      { title: CANARIES.makeupTitle, detail: "" },
+    );
+    expect(
+      (
+        await sendJson("/api/makeups", {
+          method: "POST",
+          member: "member_a",
+          body: {
+            id: makeupId,
+            ruleId,
+            encryptedPayload: encryptedMakeupPayload,
+            pointsRestored: 5,
+          },
+        })
+      ).status,
+    ).toBe(201);
+
+    const encryptedMakeupNote = await cipher.encryptJson(
+      rawKey,
+      { entity: "makeup", id: makeupId, field: "pending_note" },
+      { note: CANARIES.makeupNote },
+    );
+    expect(
+      (
+        await sendJson(`/api/makeups/${makeupId}/submit`, {
+          method: "POST",
+          member: "member_b",
+          body: { encryptedNote: encryptedMakeupNote },
+        })
+      ).status,
+    ).toBe(200);
+
+    const encryptedMakeupFeedback = await cipher.encryptJson(
+      rawKey,
+      { entity: "makeup", id: makeupId, field: "feedback_note" },
+      { note: CANARIES.makeupFeedback },
+    );
+    expect(
+      (
+        await sendJson(`/api/makeups/${makeupId}/send-back`, {
+          method: "POST",
+          member: "member_a",
+          body: { encryptedFeedbackNote: encryptedMakeupFeedback },
+        })
+      ).status,
+    ).toBe(200);
+
+    expect((await sendJson("/api/rules", { method: "GET", member: "member_b" })).status).toBe(200);
+    expect((await sendJson("/api/makeups", { method: "GET", member: "member_b" })).status).toBe(
+      200,
+    );
 
     // 6. Create reward, redeem by Member B, fulfill by Member A with encrypted notes/snapshots
     const rewardId = "zk-reward-1";

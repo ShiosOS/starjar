@@ -52,6 +52,8 @@ function titleForType(type: ActivityType): string {
       return "Roles Swapped";
     case "balance_reset":
       return "Balance Reset";
+    case "makeup_cleared":
+      return "Make-Up Cleared";
     default:
       return assertNever(type, "Unhandled activity entry type");
   }
@@ -70,6 +72,9 @@ function badgeClass(type: ActivityType, delta: number): string {
 function deltaClass(type: ActivityType, delta: number): string {
   if (type === "role_swapped") {
     return "text-accent";
+  }
+  if (type === "makeup_cleared" && delta === 0) {
+    return "text-positive";
   }
   if (delta > 0) {
     return "text-positive";
@@ -92,6 +97,9 @@ function formatTimestamp(ms: number): string {
 function formatDelta(type: ActivityType, delta: number): string {
   if (type === "role_swapped") {
     return "Swapped";
+  }
+  if (type === "makeup_cleared" && delta === 0) {
+    return "Cleared";
   }
   return delta > 0
     ? `+${delta} ${props.profile.currencyEmoji}`
