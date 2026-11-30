@@ -316,6 +316,7 @@ export function createHttpApiClient(options: HttpApiClientOptions = {}): ClientA
         idempotencyKey: request.idempotencyKey,
         body: {
           entryId: request.entryId,
+          encryptedApprovalNote: request.encryptedApprovalNote ?? null,
           encryptedActivityMeta: request.encryptedActivityMeta,
         },
       });

@@ -249,6 +249,7 @@ function createTestHarness() {
         pendingSubmissionId: null,
         pendingNoteEnc: null,
         lastRejectionNoteEnc: null,
+        lastApprovalNoteEnc: null,
         sortOrder: backend.quests.length,
         createdAt: nowMs,
         updatedAt: nowMs,
@@ -281,7 +282,12 @@ function createTestHarness() {
       if (existing === undefined) {
         throw new Error("Quest not found");
       }
-      const archived: QuestSnapshot = { ...existing, status: "archived", updatedAt: nowMs };
+      const archived: QuestSnapshot = {
+        ...existing,
+        status: "archived",
+        lastApprovalNoteEnc: null,
+        updatedAt: nowMs,
+      };
       backend.quests[idx] = archived;
       return Promise.resolve({ quest: archived, version: next.version });
     },
@@ -297,6 +303,7 @@ function createTestHarness() {
           status: "pending_approval",
           pendingSubmissionId: req.submissionId,
           pendingNoteEnc: req.encryptedNote,
+          lastApprovalNoteEnc: null,
           updatedAt: nowMs + 1000,
         };
         backend.quests[idx] = pending;
@@ -322,6 +329,7 @@ function createTestHarness() {
         status: "completed",
         streakCount: existing.streakCount + 1,
         lastCompletedCycle: existing.currentCycleKey,
+        lastApprovalNoteEnc: null,
         updatedAt: nowMs + 1000,
       };
       backend.quests[idx] = done;
@@ -354,6 +362,7 @@ function createTestHarness() {
         streakCount: existing.streakCount + 1,
         pendingSubmissionId: null,
         pendingNoteEnc: null,
+        lastApprovalNoteEnc: req.encryptedApprovalNote ?? null,
         updatedAt: nowMs + 1000,
       };
       backend.quests[idx] = done;
@@ -1026,6 +1035,109 @@ describe("AppController headless client workflows", () => {
     expect(h.controller.getState().isLocked).toBe(false);
 
     h.controller.clearError();
+    h.controller.dispose();
+  });
+
+  it("supports 1-tap task approval, approval with an encrypted encouraging note, and Quick Notes presets", async () => {
+    const h = createTestHarness();
+    await h.controller.start();
+    await h.controller.initializeHousehold("member_a");
+
+    // Save custom Quick Notes presets and verify they survive profile label edits and sync to member_b
+    const customPresets = [
+      { id: "p-1", kind: "bonus" as const, amount: 10, label: "Unloaded dishwasher" },
+      { id: "p-2", kind: "deduction" as const, amount: 5, label: "Left shoes out" },
+    ];
+    expect(await h.controller.saveQuickNotes(customPresets)).toBe(true);
+    const afterPresets = h.controller.getState().session;
+    expect(afterPresets?.kind).toBe("ready");
+    if (afterPresets?.kind === "ready") {
+      expect(afterPresets.profile.quickNotes).toEqual(customPresets);
+    }
+
+    expect(
+      await h.controller.updateProfile({
+        memberAName: "Parent",
+        memberBName: "Kid",
+        assignerRoleLabel: "Parent",
+        earnerRoleLabel: "Kid",
+        currencyName: "Stars",
+        currencyEmoji: "⭐",
+      }),
+    ).toBe(true);
+    const afterProfileUpdate = h.controller.getState().session;
+    expect(afterProfileUpdate?.kind).toBe("ready");
+    if (afterProfileUpdate?.kind === "ready") {
+      expect(afterProfileUpdate.profile.quickNotes).toEqual(customPresets);
+    }
+
+    // Create two approval-gated tasks: one for 1-tap approve, one for approve-with-note
+    expect(
+      await h.controller.saveQuest(null, {
+        title: "Feed the dog",
+        description: "",
+        points: 10,
+        requiresApproval: true,
+        recurrence: { type: "daily" },
+      }),
+    ).toBe(true);
+    expect(
+      await h.controller.saveQuest(null, {
+        title: "Tidy playroom",
+        description: "",
+        points: 15,
+        requiresApproval: true,
+        recurrence: { type: "daily" },
+      }),
+    ).toBe(true);
+
+    // Pair member_b and submit both tasks
+    const pairingKey = h.controller.getRecoveryKey() ?? "";
+    await h.controller.switchDevMember("member_b");
+    expect(await h.controller.pairWithKeyInput(pairingKey)).toBe(true);
+
+    const earnerSession = h.controller.getState().session;
+    expect(earnerSession?.kind).toBe("ready");
+    if (earnerSession?.kind === "ready") {
+      expect(earnerSession.profile.quickNotes).toEqual(customPresets);
+    }
+
+    const [firstQuest, secondQuest] = h.controller.getState().questItems;
+    expect(firstQuest).toBeDefined();
+    expect(secondQuest).toBeDefined();
+    if (firstQuest !== undefined && secondQuest !== undefined) {
+      expect(await h.controller.completeQuest(firstQuest, "")).toBe(true);
+      expect(await h.controller.completeQuest(secondQuest, "All put away!")).toBe(true);
+    }
+
+    // Switch back to Organizer: 1-tap approve first, approve-with-note second
+    await h.controller.switchDevMember("member_a");
+    const pendingList = h.controller.getState().questItems;
+    const pendingFirst = pendingList.find((q) => q.payload.title === "Feed the dog");
+    const pendingSecond = pendingList.find((q) => q.payload.title === "Tidy playroom");
+    expect(pendingFirst).toBeDefined();
+    expect(pendingSecond).toBeDefined();
+
+    if (pendingFirst !== undefined) {
+      expect(await h.controller.approveQuest(pendingFirst)).toBe(true);
+    }
+    if (pendingSecond !== undefined) {
+      expect(await h.controller.approveQuest(pendingSecond, "Great job cleaning up!")).toBe(true);
+    }
+
+    // Verify Earner sees warm approval note on completed task and in History
+    await h.controller.switchDevMember("member_b");
+    const earnerQuests = h.controller.getState().questItems;
+    expect(
+      earnerQuests.find((q) => q.payload.title === "Feed the dog")?.lastApprovalNote,
+    ).toBeNull();
+    expect(earnerQuests.find((q) => q.payload.title === "Tidy playroom")?.lastApprovalNote).toBe(
+      "Great job cleaning up!",
+    );
+    expect(h.controller.getState().activityItems[0]?.note).toBe(
+      "Tidy playroom — Great job cleaning up!",
+    );
+
     h.controller.dispose();
   });
 });

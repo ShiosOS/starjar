@@ -146,6 +146,7 @@ export interface ClientApiPort {
     questId: string,
     request: {
       readonly entryId: string;
+      readonly encryptedApprovalNote?: CipherEnvelope | null;
       readonly encryptedActivityMeta: CipherEnvelope | null;
       readonly idempotencyKey: string;
     },
@@ -247,6 +248,7 @@ export interface DecryptedQuestItem {
   readonly payload: QuestPayload;
   readonly pendingNote: string | null;
   readonly lastRejectionNote: string | null;
+  readonly lastApprovalNote: string | null;
 }
 
 export interface QuestDraftInput {

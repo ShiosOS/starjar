@@ -102,6 +102,7 @@ const questSnapshotSchema: v.GenericSchema<QuestSnapshot> = v.object({
   pendingSubmissionId: v.nullable(v.string()),
   pendingNoteEnc: v.nullable(cipherEnvelopeSchema),
   lastRejectionNoteEnc: v.nullable(cipherEnvelopeSchema),
+  lastApprovalNoteEnc: v.nullable(cipherEnvelopeSchema),
   sortOrder: v.number(),
   createdAt: v.number(),
   updatedAt: v.number(),
@@ -246,6 +247,7 @@ export const completeQuestBodySchema = v.object({
 
 export const approveQuestBodySchema = v.object({
   entryId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  encryptedApprovalNote: v.optional(v.nullable(cipherEnvelopeSchema)),
   encryptedActivityMeta: v.nullable(cipherEnvelopeSchema),
 });
 

@@ -61,7 +61,7 @@ const questSheetKey = ref(0);
 const editingQuest = ref<DecryptedQuestItem | null>(null);
 const questActionSheetOpen = ref(false);
 const questActionSheetKey = ref(0);
-const questActionMode = ref<"complete" | "reject">("complete");
+const questActionMode = ref<"complete" | "approve" | "reject">("complete");
 const questActionItem = ref<DecryptedQuestItem | null>(null);
 const rewardSheetOpen = ref(false);
 const rewardSheetKey = ref(0);
@@ -174,6 +174,14 @@ function openCompleteQuestSheet(item: DecryptedQuestItem): void {
   questActionSheetOpen.value = true;
 }
 
+function openApproveQuestSheet(item: DecryptedQuestItem): void {
+  controller.clearError();
+  questActionMode.value = "approve";
+  questActionItem.value = item;
+  questActionSheetKey.value += 1;
+  questActionSheetOpen.value = true;
+}
+
 function openRejectQuestSheet(item: DecryptedQuestItem): void {
   controller.clearError();
   questActionMode.value = "reject";
@@ -183,14 +191,16 @@ function openRejectQuestSheet(item: DecryptedQuestItem): void {
 }
 
 async function handleQuestActionConfirm(payload: {
-  mode: "complete" | "reject";
+  mode: "complete" | "approve" | "reject";
   item: DecryptedQuestItem;
   note: string;
 }): Promise<void> {
   const ok =
     payload.mode === "complete"
       ? await controller.completeQuest(payload.item, payload.note)
-      : await controller.rejectQuest(payload.item, payload.note);
+      : payload.mode === "approve"
+        ? await controller.approveQuest(payload.item, payload.note)
+        : await controller.rejectQuest(payload.item, payload.note);
   if (ok) {
     questActionSheetOpen.value = false;
   }
@@ -371,6 +381,7 @@ onUnmounted(() => {
           @archive="handleArchiveQuest"
           @open-complete="openCompleteQuestSheet"
           @approve="controller.approveQuest($event)"
+          @open-approve-note="openApproveQuestSheet"
           @open-reject="openRejectQuestSheet"
         />
 
@@ -433,6 +444,7 @@ onUnmounted(() => {
           :error-message="state.errorMessage"
           @update:open="adjustSheetOpen = $event"
           @submit="handleAdjustPoints"
+          @save-presets="controller.saveQuickNotes($event)"
         />
 
         <RoleSwapSheet

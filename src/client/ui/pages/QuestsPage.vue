@@ -6,6 +6,7 @@ import {
   CheckSquare,
   Clock,
   Flame,
+  Heart,
   MessageSquare,
   Pencil,
   Plus,
@@ -39,6 +40,7 @@ const emit = defineEmits<{
   archive: [questId: string];
   openComplete: [item: DecryptedQuestItem];
   approve: [item: DecryptedQuestItem];
+  openApproveNote: [item: DecryptedQuestItem];
   openReject: [item: DecryptedQuestItem];
 }>();
 
@@ -93,10 +95,27 @@ const completedItems = computed(() =>
             </span>
           </div>
 
-          <div v-if="isAssigner" class="grid grid-cols-2 gap-2">
-            <AppButton variant="primary" size="sm" :disabled="busy" @click="emit('approve', item)">
+          <div v-if="isAssigner" class="flex flex-wrap items-center gap-2">
+            <AppButton
+              variant="primary"
+              size="sm"
+              class="flex-1"
+              :disabled="busy"
+              @click="emit('approve', item)"
+            >
               <Check class="mr-1 h-3.5 w-3.5" />
               Approve +{{ item.quest.points }}
+            </AppButton>
+            <AppButton
+              variant="secondary"
+              size="sm"
+              data-testid="quest-approve-note-button"
+              :aria-label="`Approve ${item.payload.title} with note`"
+              :disabled="busy"
+              @click="emit('openApproveNote', item)"
+            >
+              <MessageSquare class="mr-1 h-3.5 w-3.5" />
+              Note
             </AppButton>
             <AppButton
               variant="secondary"
@@ -254,28 +273,41 @@ const completedItems = computed(() =>
           v-for="item in completedItems"
           :key="item.quest.id"
           data-testid="quest-completed-item"
-          class="flex items-center justify-between gap-3 rounded-2xl border border-border bg-surface/70 px-3.5 py-2.5"
+          class="space-y-2 rounded-2xl border border-border bg-surface/70 px-3.5 py-2.5"
         >
-          <div class="min-w-0">
-            <p class="truncate text-sm font-medium text-ink-muted line-through">
-              {{ item.payload.title }}
-            </p>
-            <p class="mt-0.5 text-xs text-ink-subtle">
-              {{ formatRecurrenceSummary(item.quest.recurrence) }}
-            </p>
+          <div class="flex items-center justify-between gap-3">
+            <div class="min-w-0">
+              <p class="truncate text-sm font-medium text-ink-muted line-through">
+                {{ item.payload.title }}
+              </p>
+              <p class="mt-0.5 text-xs text-ink-subtle">
+                {{ formatRecurrenceSummary(item.quest.recurrence) }}
+              </p>
+            </div>
+            <div class="flex shrink-0 items-center gap-2">
+              <span
+                v-if="item.quest.streakCount > 0"
+                class="inline-flex items-center gap-1 rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent tabular-nums"
+              >
+                <Flame class="h-3 w-3" />
+                {{ item.quest.streakCount }}
+              </span>
+              <span class="text-xs font-semibold text-positive tabular-nums">
+                +{{ item.quest.points }} {{ profile.currencyEmoji }}
+              </span>
+            </div>
           </div>
-          <div class="flex shrink-0 items-center gap-2">
-            <span
-              v-if="item.quest.streakCount > 0"
-              class="inline-flex items-center gap-1 rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent tabular-nums"
-            >
-              <Flame class="h-3 w-3" />
-              {{ item.quest.streakCount }}
+
+          <p
+            v-if="item.lastApprovalNote !== null"
+            data-testid="quest-approval-note"
+            class="flex items-start gap-1.5 rounded-xl border border-positive/30 bg-positive/10 px-3 py-2 text-xs text-positive"
+          >
+            <Heart class="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span class="break-words">
+              <strong>{{ profile.assignerRoleLabel }}:</strong> {{ item.lastApprovalNote }}
             </span>
-            <span class="text-xs font-semibold text-positive tabular-nums">
-              +{{ item.quest.points }} {{ profile.currencyEmoji }}
-            </span>
-          </div>
+          </p>
         </li>
       </ul>
     </AppCard>

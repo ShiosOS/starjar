@@ -46,6 +46,7 @@ export interface ApproveQuestCommand {
   readonly actor: MemberSlot;
   readonly questId: string;
   readonly entryId: string;
+  readonly encryptedApprovalNote?: CipherEnvelope | null;
   readonly encryptedActivityMeta: CipherEnvelope | null;
   readonly idempotencyKey: string;
 }
@@ -257,7 +258,7 @@ export function approveQuest(
       }
 
       const snapshotBefore = quest.toSnapshot();
-      quest.approve(nowMs);
+      quest.approve(nowMs, command.encryptedApprovalNote ?? null);
       const newEntry = household.creditQuestPoints({
         actor: command.actor,
         entryType: "quest_approved",

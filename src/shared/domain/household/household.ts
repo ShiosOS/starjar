@@ -9,6 +9,19 @@ import { otherMemberSlot, type MemberSlot } from "./member-slot";
 
 export type HouseholdRole = "assigner" | "earner";
 
+export interface QuickNotePreset {
+  readonly id: string;
+  readonly kind: PointAdjustmentKind;
+  readonly amount: number;
+  readonly label: string;
+}
+
+export const DEFAULT_QUICK_NOTE_PRESETS: readonly QuickNotePreset[] = [
+  { id: "preset-dinner", kind: "bonus", amount: 5, label: "Helped with dinner" },
+  { id: "preset-attitude", kind: "bonus", amount: 5, label: "Great attitude" },
+  { id: "preset-chore", kind: "deduction", amount: 5, label: "Forgot chore" },
+];
+
 export interface HouseholdProfile {
   readonly memberAName: string;
   readonly memberBName: string;
@@ -16,6 +29,7 @@ export interface HouseholdProfile {
   readonly earnerRoleLabel: string;
   readonly currencyName: string;
   readonly currencyEmoji: string;
+  readonly quickNotes?: readonly QuickNotePreset[];
 }
 
 export const HOUSEHOLD_PROFILE_LIMITS = {
@@ -25,6 +39,8 @@ export const HOUSEHOLD_PROFILE_LIMITS = {
   earnerRoleLabel: 32,
   currencyName: 24,
   currencyEmoji: 12,
+  quickNoteLabel: 60,
+  maxQuickNotes: 12,
 } as const;
 
 export const DEFAULT_HOUSEHOLD_PROFILE: HouseholdProfile = {
@@ -34,7 +50,12 @@ export const DEFAULT_HOUSEHOLD_PROFILE: HouseholdProfile = {
   earnerRoleLabel: "Earner",
   currencyName: "Stars",
   currencyEmoji: "⭐",
+  quickNotes: DEFAULT_QUICK_NOTE_PRESETS,
 };
+
+export function resolveQuickNotePresets(profile: HouseholdProfile): readonly QuickNotePreset[] {
+  return profile.quickNotes ?? DEFAULT_QUICK_NOTE_PRESETS;
+}
 
 export type HouseholdPresetId = "parent_kid" | "partners" | "roommates" | "custom";
 
@@ -172,8 +193,30 @@ function validateEntryId(raw: string, label: string): string {
   return trimmed;
 }
 
+export function validateQuickNotePresets(
+  presets: readonly QuickNotePreset[],
+): readonly QuickNotePreset[] {
+  if (presets.length > HOUSEHOLD_PROFILE_LIMITS.maxQuickNotes) {
+    throw new DomainError(
+      "INVALID_INPUT",
+      `You can save at most ${HOUSEHOLD_PROFILE_LIMITS.maxQuickNotes} quick notes.`,
+    );
+  }
+  return presets.map((preset) => {
+    const id = validateEntryId(preset.id, "Quick note ID");
+    const label = validateLabel(
+      preset.label,
+      "Quick note label",
+      HOUSEHOLD_PROFILE_LIMITS.quickNoteLabel,
+    );
+    const amount = validatePositivePointAmount(preset.amount);
+    const kind: PointAdjustmentKind = preset.kind === "deduction" ? "deduction" : "bonus";
+    return { id, kind, amount, label };
+  });
+}
+
 export function validateHouseholdProfile(profile: HouseholdProfile): HouseholdProfile {
-  return {
+  const base: HouseholdProfile = {
     memberAName: validateLabel(
       profile.memberAName,
       "Member A name",
@@ -205,6 +248,13 @@ export function validateHouseholdProfile(profile: HouseholdProfile): HouseholdPr
       HOUSEHOLD_PROFILE_LIMITS.currencyEmoji,
     ),
   };
+  if (profile.quickNotes !== undefined) {
+    return {
+      ...base,
+      quickNotes: validateQuickNotePresets(profile.quickNotes),
+    };
+  }
+  return base;
 }
 
 export class Household {

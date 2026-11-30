@@ -330,7 +330,9 @@ function buildWorkerApp(authOptions: AccessAuthenticatorOptions = {}) {
       const result = await c.get("householdDo").approveQuest({
         actor: c.get("member").slot,
         questId: c.req.param("id"),
-        ...body.data,
+        entryId: body.data.entryId,
+        encryptedApprovalNote: body.data.encryptedApprovalNote ?? null,
+        encryptedActivityMeta: body.data.encryptedActivityMeta,
         idempotencyKey: idem.key,
       });
       return respondDoResult(c, result, 200, ({ household, quest, entry }) => ({

@@ -12,8 +12,10 @@ import {
 import {
   DEFAULT_HOUSEHOLD_PROFILE,
   validateHouseholdProfile,
+  validateQuickNotePresets,
   type HouseholdProfile,
   type HouseholdSnapshot,
+  type QuickNotePreset,
   type RoleSwapBalanceMode,
 } from "../../shared/domain/household/household";
 import type { AuthenticatedMember, MemberSlot } from "../../shared/domain/household/member-slot";
@@ -120,6 +122,7 @@ export interface AppController {
   initializeHousehold(assignerSlot: MemberSlot, profile?: HouseholdProfile): Promise<boolean>;
   pairWithKeyInput(rawInput: string): Promise<boolean>;
   updateProfile(profile: HouseholdProfile): Promise<boolean>;
+  saveQuickNotes(presets: readonly QuickNotePreset[]): Promise<boolean>;
   adjustPoints(input: {
     readonly kind: PointAdjustmentKind;
     readonly amount: number;
@@ -131,7 +134,7 @@ export interface AppController {
   saveQuest(questId: string | null, draft: QuestDraftInput): Promise<boolean>;
   archiveQuest(questId: string): Promise<boolean>;
   completeQuest(item: DecryptedQuestItem, note: string): Promise<boolean>;
-  approveQuest(item: DecryptedQuestItem): Promise<boolean>;
+  approveQuest(item: DecryptedQuestItem, approvalNote?: string): Promise<boolean>;
   rejectQuest(item: DecryptedQuestItem, note: string): Promise<boolean>;
   saveReward(rewardId: string | null, draft: RewardDraftInput): Promise<boolean>;
   redeemReward(item: DecryptedRewardItem): Promise<boolean>;
@@ -187,6 +190,34 @@ function errorText(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
 
+function parseRawQuickNotes(raw: unknown): readonly QuickNotePreset[] | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  if (!Array.isArray(raw)) {
+    return undefined;
+  }
+  const presets: QuickNotePreset[] = [];
+  for (const item of raw) {
+    if (!isRecord(item)) {
+      continue;
+    }
+    const id = item["id"];
+    const kind = item["kind"];
+    const amount = item["amount"];
+    const label = item["label"];
+    if (
+      typeof id === "string" &&
+      (kind === "bonus" || kind === "deduction") &&
+      typeof amount === "number" &&
+      typeof label === "string"
+    ) {
+      presets.push({ id, kind, amount, label });
+    }
+  }
+  return validateQuickNotePresets(presets);
+}
+
 function parseDecryptedProfile(raw: unknown): HouseholdProfile {
   if (!isRecord(raw)) {
     throw new DomainError("INVALID_INPUT", "Decrypted household profile has an invalid shape.");
@@ -207,6 +238,7 @@ function parseDecryptedProfile(raw: unknown): HouseholdProfile {
   ) {
     throw new DomainError("INVALID_INPUT", "Decrypted household profile is missing fields.");
   }
+  const quickNotes = parseRawQuickNotes(raw["quickNotes"]);
   return validateHouseholdProfile({
     memberAName,
     memberBName,
@@ -214,6 +246,7 @@ function parseDecryptedProfile(raw: unknown): HouseholdProfile {
     earnerRoleLabel,
     currencyName,
     currencyEmoji,
+    ...(quickNotes !== undefined ? { quickNotes } : {}),
   });
 }
 
@@ -263,7 +296,10 @@ function questPayloadAad(questId: string): AadContext {
   return { entity: "quest", id: questId, field: "payload" };
 }
 
-function questNoteAad(questId: string, field: "pending_note" | "rejection_note"): AadContext {
+function questNoteAad(
+  questId: string,
+  field: "pending_note" | "rejection_note" | "approval_note",
+): AadContext {
   return { entity: "quest", id: questId, field };
 }
 
@@ -401,7 +437,22 @@ export function createAppController(deps: AppControllerDeps): AppController {
         }
       }
 
-      items.push({ quest, payload, pendingNote, lastRejectionNote });
+      let lastApprovalNote: string | null = null;
+      if (quest.lastApprovalNoteEnc !== null) {
+        try {
+          lastApprovalNote = extractOptionalNote(
+            await deps.cipher.decryptJson(
+              rawKey,
+              questNoteAad(quest.id, "approval_note"),
+              quest.lastApprovalNoteEnc,
+            ),
+          );
+        } catch (_error) {
+          lastApprovalNote = null;
+        }
+      }
+
+      items.push({ quest, payload, pendingNote, lastRejectionNote, lastApprovalNote });
     }
     return items;
   }
@@ -895,7 +946,11 @@ export function createAppController(deps: AppControllerDeps): AppController {
       nextEpoch();
       setState({ busy: true, errorMessage: null, savedNotice: null });
       try {
-        const validated = validateHouseholdProfile(profile);
+        const mergedQuickNotes = profile.quickNotes ?? state.session.profile.quickNotes;
+        const validated = validateHouseholdProfile({
+          ...profile,
+          ...(mergedQuickNotes !== undefined ? { quickNotes: mergedQuickNotes } : {}),
+        });
         const encryptedProfile = await deps.cipher.encryptJson(
           currentRawKey,
           PROFILE_AAD,
@@ -907,12 +962,46 @@ export function createAppController(deps: AppControllerDeps): AppController {
         }
         setState({
           session: { kind: "ready", household: dto.household, profile: validated },
-          savedNotice: "Encrypted labels saved.",
+          savedNotice: "Household labels saved.",
         });
         await persistOfflineCache();
         return true;
       } catch (error) {
         setState({ errorMessage: errorText(error, "Failed to save labels.") });
+        return false;
+      } finally {
+        setState({ busy: false });
+      }
+    },
+
+    async saveQuickNotes(presets: readonly QuickNotePreset[]): Promise<boolean> {
+      if (state.session?.kind !== "ready" || currentRawKey === null) {
+        return false;
+      }
+      nextEpoch();
+      setState({ busy: true, errorMessage: null });
+      try {
+        const validatedPresets = validateQuickNotePresets(presets);
+        const nextProfile = validateHouseholdProfile({
+          ...state.session.profile,
+          quickNotes: validatedPresets,
+        });
+        const encryptedProfile = await deps.cipher.encryptJson(
+          currentRawKey,
+          PROFILE_AAD,
+          nextProfile,
+        );
+        const dto = await deps.api.updateHouseholdProfile({ encryptedProfile });
+        if (!dto.initialized) {
+          throw new DomainError("INVALID_STATE_TRANSITION", "Household is not initialized.");
+        }
+        setState({
+          session: { kind: "ready", household: dto.household, profile: nextProfile },
+        });
+        await persistOfflineCache();
+        return true;
+      } catch (error) {
+        setState({ errorMessage: errorText(error, "Failed to save quick notes.") });
         return false;
       } finally {
         setState({ busy: false });
@@ -1216,7 +1305,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       }
     },
 
-    async approveQuest(item: DecryptedQuestItem): Promise<boolean> {
+    async approveQuest(item: DecryptedQuestItem, rawApprovalNote = ""): Promise<boolean> {
       if (state.session?.kind !== "ready" || currentRawKey === null) {
         return false;
       }
@@ -1226,10 +1315,17 @@ export function createAppController(deps: AppControllerDeps): AppController {
       setState({ busy: true, errorMessage: null });
       try {
         const entryId = deps.createId();
+        const { note: approvalNote, envelope: encryptedApprovalNote } = await encryptOptionalNote(
+          rawKey,
+          questNoteAad(item.quest.id, "approval_note"),
+          rawApprovalNote,
+        );
         const activityNote =
-          item.pendingNote !== null
-            ? `${item.payload.title} — ${item.pendingNote}`
-            : item.payload.title;
+          approvalNote !== null
+            ? `${item.payload.title} — ${approvalNote}`
+            : item.pendingNote !== null
+              ? `${item.payload.title} — ${item.pendingNote}`
+              : item.payload.title;
         const encryptedActivityMeta = await deps.cipher.encryptJson(
           rawKey,
           activityMetaAad(entryId),
@@ -1237,6 +1333,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         );
         const response = await deps.api.approveQuest(item.quest.id, {
           entryId,
+          encryptedApprovalNote,
           encryptedActivityMeta,
           idempotencyKey: deps.createId(),
         });
@@ -1245,7 +1342,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         });
         sendEncryptedEventBestEffort(rawKey, "quest_approved", {
           title: `${profile.currencyEmoji} +${item.quest.points} ${profile.currencyName}`,
-          body: `Approved: ${item.payload.title}`,
+          body: approvalNote ?? `Approved: ${item.payload.title}`,
           url: "/",
         });
         await fetchWorkspaceData(

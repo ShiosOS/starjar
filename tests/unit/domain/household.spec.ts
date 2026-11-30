@@ -2,12 +2,15 @@ import { describe, expect, it } from "vitest";
 import {
   assignerDisplayName,
   DEFAULT_HOUSEHOLD_PROFILE,
+  DEFAULT_QUICK_NOTE_PRESETS,
   earnerDisplayName,
   Household,
   HOUSEHOLD_PROFILE_LIMITS,
   memberDisplayName,
+  resolveQuickNotePresets,
   roleLabelForMember,
   validateHouseholdProfile,
+  validateQuickNotePresets,
 } from "../../../src/shared/domain/household/household";
 import { formatAad, type CipherEnvelope } from "../../../src/shared/domain/privacy/cipher-envelope";
 import { DomainError } from "../../../src/shared/domain/shared/errors";
@@ -265,6 +268,50 @@ describe("Household aggregate & AAD formatting", () => {
         ...profile,
         memberAName: "a".repeat(HOUSEHOLD_PROFILE_LIMITS.memberAName + 1),
       }),
+    ).toThrow(DomainError);
+  });
+
+  it("validates and resolves Quick Notes presets with defaults, trimming, and bounds", () => {
+    const profileWithoutPresets = {
+      memberAName: "Alex",
+      memberBName: "Sam",
+      assignerRoleLabel: "Organizer",
+      earnerRoleLabel: "Earner",
+      currencyName: "Points",
+      currencyEmoji: "✨",
+    };
+    expect(resolveQuickNotePresets(profileWithoutPresets)).toEqual(DEFAULT_QUICK_NOTE_PRESETS);
+
+    const trimmed = validateQuickNotePresets([
+      { id: "  p-1 ", kind: "bonus", amount: 5, label: "  Helped with dinner  " },
+      { id: "p-2", kind: "deduction", amount: 10, label: "Forgot chore" },
+    ]);
+    expect(trimmed).toEqual([
+      { id: "p-1", kind: "bonus", amount: 5, label: "Helped with dinner" },
+      { id: "p-2", kind: "deduction", amount: 10, label: "Forgot chore" },
+    ]);
+
+    const validatedProfile = validateHouseholdProfile({
+      ...profileWithoutPresets,
+      quickNotes: trimmed,
+    });
+    expect(resolveQuickNotePresets(validatedProfile)).toEqual(trimmed);
+
+    expect(() =>
+      validateQuickNotePresets([{ id: "p-1", kind: "bonus", amount: 5, label: "   " }]),
+    ).toThrow(DomainError);
+    expect(() =>
+      validateQuickNotePresets([{ id: "p-1", kind: "bonus", amount: 0, label: "Zero" }]),
+    ).toThrow(DomainError);
+    expect(() =>
+      validateQuickNotePresets(
+        Array.from({ length: HOUSEHOLD_PROFILE_LIMITS.maxQuickNotes + 1 }, (_, idx) => ({
+          id: `p-${idx}`,
+          kind: "bonus" as const,
+          amount: 5,
+          label: `Preset ${idx}`,
+        })),
+      ),
     ).toThrow(DomainError);
   });
 });

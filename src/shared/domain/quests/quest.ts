@@ -50,6 +50,7 @@ export interface QuestSnapshot {
   readonly pendingSubmissionId: string | null;
   readonly pendingNoteEnc: CipherEnvelope | null;
   readonly lastRejectionNoteEnc: CipherEnvelope | null;
+  readonly lastApprovalNoteEnc: CipherEnvelope | null;
   readonly sortOrder: number;
   readonly createdAt: number;
   readonly updatedAt: number;
@@ -106,6 +107,7 @@ export class Quest {
   #pendingSubmissionId: string | null;
   #pendingNoteEnc: CipherEnvelope | null;
   #lastRejectionNoteEnc: CipherEnvelope | null;
+  #lastApprovalNoteEnc: CipherEnvelope | null;
   readonly #sortOrder: number;
   readonly #createdAt: number;
   #updatedAt: number;
@@ -123,6 +125,7 @@ export class Quest {
     this.#pendingSubmissionId = snapshot.pendingSubmissionId;
     this.#pendingNoteEnc = snapshot.pendingNoteEnc;
     this.#lastRejectionNoteEnc = snapshot.lastRejectionNoteEnc;
+    this.#lastApprovalNoteEnc = snapshot.lastApprovalNoteEnc;
     this.#sortOrder = snapshot.sortOrder;
     this.#createdAt = snapshot.createdAt;
     this.#updatedAt = snapshot.updatedAt;
@@ -147,6 +150,7 @@ export class Quest {
       pendingSubmissionId: null,
       pendingNoteEnc: null,
       lastRejectionNoteEnc: null,
+      lastApprovalNoteEnc: null,
       sortOrder: input.sortOrder,
       createdAt: input.nowMs,
       updatedAt: input.nowMs,
@@ -175,6 +179,7 @@ export class Quest {
       this.#pendingSubmissionId = null;
       this.#pendingNoteEnc = null;
       this.#lastRejectionNoteEnc = null;
+      this.#lastApprovalNoteEnc = null;
     }
     this.#updatedAt = nowMs;
     return true;
@@ -201,6 +206,7 @@ export class Quest {
         "This quest requires Assigner approval before points are credited.",
       );
     }
+    this.#lastApprovalNoteEnc = null;
     this.#applyCompletion(nowMs);
   }
 
@@ -219,13 +225,15 @@ export class Quest {
     this.#pendingSubmissionId = submissionId;
     this.#pendingNoteEnc = input.pendingNoteEnc;
     this.#lastRejectionNoteEnc = null;
+    this.#lastApprovalNoteEnc = null;
     this.#updatedAt = input.nowMs;
   }
 
-  public approve(nowMs: number): void {
+  public approve(nowMs: number, approvalNoteEnc: CipherEnvelope | null = null): void {
     if (this.#status !== "pending_approval") {
       throw new DomainError("INVALID_STATE_TRANSITION", "Only pending quests can be approved.");
     }
+    this.#lastApprovalNoteEnc = approvalNoteEnc;
     this.#applyCompletion(nowMs);
   }
 
@@ -237,6 +245,7 @@ export class Quest {
     this.#pendingSubmissionId = null;
     this.#pendingNoteEnc = null;
     this.#lastRejectionNoteEnc = input.rejectionNoteEnc;
+    this.#lastApprovalNoteEnc = null;
     this.#updatedAt = input.nowMs;
   }
 
@@ -248,6 +257,7 @@ export class Quest {
     this.#pendingSubmissionId = null;
     this.#pendingNoteEnc = null;
     this.#lastRejectionNoteEnc = null;
+    this.#lastApprovalNoteEnc = null;
     this.#updatedAt = nowMs;
   }
 
@@ -282,6 +292,7 @@ export class Quest {
       pendingSubmissionId: this.#pendingSubmissionId,
       pendingNoteEnc: this.#pendingNoteEnc,
       lastRejectionNoteEnc: this.#lastRejectionNoteEnc,
+      lastApprovalNoteEnc: this.#lastApprovalNoteEnc,
       sortOrder: this.#sortOrder,
       createdAt: this.#createdAt,
       updatedAt: this.#updatedAt,

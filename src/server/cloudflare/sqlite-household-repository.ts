@@ -64,6 +64,7 @@ interface QuestRow extends Record<string, SqlStorageValue> {
   pending_submission_id: string | null;
   pending_note_enc: string | null;
   last_rejection_note_enc: string | null;
+  last_approval_note_enc: string | null;
   sort_order: number;
   created_at: number;
   updated_at: number;
@@ -169,6 +170,10 @@ function mapQuestRow(row: QuestRow): Quest {
       row.last_rejection_note_enc === null
         ? null
         : v.parse(cipherEnvelopeSchema, JSON.parse(row.last_rejection_note_enc)),
+    lastApprovalNoteEnc:
+      row.last_approval_note_enc === null
+        ? null
+        : v.parse(cipherEnvelopeSchema, JSON.parse(row.last_approval_note_enc)),
     sortOrder: row.sort_order,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -278,6 +283,7 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
         pending_submission_id TEXT,
         pending_note_enc TEXT,
         last_rejection_note_enc TEXT,
+        last_approval_note_enc TEXT,
         sort_order INTEGER NOT NULL DEFAULT 0,
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL
@@ -454,7 +460,7 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
               .exec<QuestRow>(
                 `SELECT id, encrypted_payload, points, requires_approval, recurrence_type, recurrence_config,
                         status, current_cycle_key, streak_count, last_completed_cycle, pending_submission_id,
-                        pending_note_enc, last_rejection_note_enc, sort_order, created_at, updated_at
+                        pending_note_enc, last_rejection_note_enc, last_approval_note_enc, sort_order, created_at, updated_at
                  FROM quests
                  ORDER BY sort_order ASC, created_at ASC`,
               )
@@ -463,7 +469,7 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
               .exec<QuestRow>(
                 `SELECT id, encrypted_payload, points, requires_approval, recurrence_type, recurrence_config,
                         status, current_cycle_key, streak_count, last_completed_cycle, pending_submission_id,
-                        pending_note_enc, last_rejection_note_enc, sort_order, created_at, updated_at
+                        pending_note_enc, last_rejection_note_enc, last_approval_note_enc, sort_order, created_at, updated_at
                  FROM quests
                  WHERE status != 'archived'
                  ORDER BY sort_order ASC, created_at ASC`,
@@ -477,7 +483,7 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
           .exec<QuestRow>(
             `SELECT id, encrypted_payload, points, requires_approval, recurrence_type, recurrence_config,
                     status, current_cycle_key, streak_count, last_completed_cycle, pending_submission_id,
-                    pending_note_enc, last_rejection_note_enc, sort_order, created_at, updated_at
+                    pending_note_enc, last_rejection_note_enc, last_approval_note_enc, sort_order, created_at, updated_at
              FROM quests
              WHERE id = ?`,
             id,
@@ -493,8 +499,8 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
           `INSERT INTO quests (
              id, encrypted_payload, points, requires_approval, recurrence_type, recurrence_config,
              status, current_cycle_key, streak_count, last_completed_cycle, pending_submission_id,
-             pending_note_enc, last_rejection_note_enc, sort_order, created_at, updated_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             pending_note_enc, last_rejection_note_enc, last_approval_note_enc, sort_order, created_at, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(id) DO UPDATE SET
              encrypted_payload = excluded.encrypted_payload,
              points = excluded.points,
@@ -508,6 +514,7 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
              pending_submission_id = excluded.pending_submission_id,
              pending_note_enc = excluded.pending_note_enc,
              last_rejection_note_enc = excluded.last_rejection_note_enc,
+             last_approval_note_enc = excluded.last_approval_note_enc,
              sort_order = excluded.sort_order,
              updated_at = excluded.updated_at`,
           s.id,
@@ -523,6 +530,7 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
           s.pendingSubmissionId,
           s.pendingNoteEnc === null ? null : JSON.stringify(s.pendingNoteEnc),
           s.lastRejectionNoteEnc === null ? null : JSON.stringify(s.lastRejectionNoteEnc),
+          s.lastApprovalNoteEnc === null ? null : JSON.stringify(s.lastApprovalNoteEnc),
           s.sortOrder,
           s.createdAt,
           s.updatedAt,

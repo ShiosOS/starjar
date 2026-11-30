@@ -15,6 +15,8 @@ const CANARIES = {
   questDesc: "CANARY_QUEST_DESCRIPTION_998",
   questCompleteNote: "CANARY_QUEST_COMPLETION_NOTE_999",
   questRejectNote: "CANARY_QUEST_REJECTION_NOTE_1000",
+  questApprovalNote: "CANARY_QUEST_APPROVAL_NOTE_1006",
+  quickNoteLabel: "CANARY_QUICK_NOTE_LABEL_1007",
   rewardTitle: "CANARY_REWARD_TITLE_1001",
   rewardDesc: "CANARY_REWARD_DESCRIPTION_1002",
   fulfillNote: "CANARY_FULFILL_NOTE_1003",
@@ -82,7 +84,7 @@ describe("Zero-knowledge E2EE plaintext-leak acceptance guard", () => {
       return res;
     }
 
-    // 1. Initialize Household with encrypted profile canaries
+    // 1. Initialize Household with encrypted profile & Quick Notes canaries
     const encryptedProfile = await cipher.encryptJson(
       rawKey,
       { entity: "household", id: "primary", field: "profile" },
@@ -93,6 +95,7 @@ describe("Zero-knowledge E2EE plaintext-leak acceptance guard", () => {
         earnerRoleLabel: CANARIES.earnerLabel,
         currencyName: CANARIES.currencyName,
         currencyEmoji: "✨",
+        quickNotes: [{ id: "zk-qn-1", kind: "bonus", amount: 5, label: CANARIES.quickNoteLabel }],
       },
     );
     const initRes = await sendJson("/api/household/init", {
@@ -164,7 +167,7 @@ describe("Zero-knowledge E2EE plaintext-leak acceptance guard", () => {
     });
     expect(createQuestRes.status).toBe(201);
 
-    // 5. Member B submits quest with encrypted completion note -> Member A rejects with encrypted rejection note
+    // 5. Member B submits quest -> Member A rejects -> Member B resubmits -> Member A approves with encouraging note canary
     const submissionId = "zk-sub-1";
     const encryptedCompleteNote = await cipher.encryptJson(
       rawKey,
@@ -195,6 +198,42 @@ describe("Zero-knowledge E2EE plaintext-leak acceptance guard", () => {
       body: { encryptedRejectionNote: encryptedRejectNote },
     });
     expect(rejectRes.status).toBe(200);
+
+    const resubmitRes = await sendJson(`/api/quests/${questId}/complete`, {
+      method: "POST",
+      member: "member_b",
+      idempotencyKey: "zk-idem-complete-2",
+      body: {
+        entryId: "zk-entry-q2",
+        submissionId: "zk-sub-2",
+        encryptedNote: null,
+        encryptedActivityMeta: null,
+      },
+    });
+    expect(resubmitRes.status).toBe(200);
+
+    const approveEntryId = "zk-entry-approve-1";
+    const encryptedApprovalNote = await cipher.encryptJson(
+      rawKey,
+      { entity: "quest", id: questId, field: "approval_note" },
+      { note: CANARIES.questApprovalNote },
+    );
+    const encryptedApprovalActivityMeta = await cipher.encryptJson(
+      rawKey,
+      { entity: "activity", id: approveEntryId, field: "meta" },
+      { note: `${CANARIES.questTitle} — ${CANARIES.questApprovalNote}` },
+    );
+    const approveRes = await sendJson(`/api/quests/${questId}/approve`, {
+      method: "POST",
+      member: "member_a",
+      idempotencyKey: "zk-idem-approve-1",
+      body: {
+        entryId: approveEntryId,
+        encryptedApprovalNote,
+        encryptedActivityMeta: encryptedApprovalActivityMeta,
+      },
+    });
+    expect(approveRes.status).toBe(200);
 
     // 6. Create reward, redeem by Member B, fulfill by Member A with encrypted notes/snapshots
     const rewardId = "zk-reward-1";
