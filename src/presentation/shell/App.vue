@@ -6,6 +6,8 @@ import type { HealthClientPort } from "../../application/health/health-port";
 import type { AuthenticatedPartner, PartnerSlot } from "../../domain/household/partner-slot";
 import type { HealthStatus } from "../../domain/shared/health";
 import DevPartnerSwitcher from "../components/DevPartnerSwitcher.vue";
+import AppButton from "../components/ui/AppButton.vue";
+import AppCard from "../components/ui/AppCard.vue";
 
 const props = defineProps<{
   healthClient: HealthClientPort;
@@ -82,17 +84,17 @@ onMounted(() => {
 </script>
 
 <template>
-  <main class="safe-top safe-bottom mx-auto flex min-h-dvh max-w-md flex-col justify-between px-5">
+  <main class="mx-auto flex min-h-dvh max-w-md flex-col justify-between px-5 safe-top safe-bottom">
     <header class="space-y-3 py-4">
       <div class="flex items-center gap-3">
         <div
-          class="flex h-11 w-11 items-center justify-center rounded-2xl bg-indigo-900/90 text-amber-300 shadow-lg shadow-indigo-950/50"
+          class="flex h-11 w-11 items-center justify-center rounded-2xl bg-accent-soft text-warning shadow-md"
         >
           <Sparkles class="h-5 w-5" />
         </div>
         <div>
-          <h1 class="text-lg font-semibold tracking-tight text-slate-50">Our Points</h1>
-          <p class="text-xs text-slate-400">Private encrypted couples PWA</p>
+          <h1 class="text-lg font-semibold tracking-tight text-ink">Our Points</h1>
+          <p class="text-xs text-ink-subtle">Private encrypted couples PWA</p>
         </div>
       </div>
 
@@ -105,30 +107,25 @@ onMounted(() => {
     </header>
 
     <div class="space-y-4">
-      <section class="rounded-3xl border border-slate-800 bg-slate-900/80 p-5 shadow-xl">
-        <div class="flex items-center gap-2 text-sm font-medium text-slate-200">
-          <ShieldCheck class="h-4 w-4 text-emerald-400" />
+      <AppCard>
+        <div class="flex items-center gap-2 text-sm font-medium text-ink">
+          <ShieldCheck class="h-4 w-4 text-positive" />
           <span>Identity</span>
         </div>
-        <p class="mt-2 text-sm text-slate-300">{{ partnerLabel }}</p>
-      </section>
+        <p class="mt-2 text-sm text-ink-muted">{{ partnerLabel }}</p>
+      </AppCard>
 
-      <section class="rounded-3xl border border-slate-800 bg-slate-900/80 p-5 shadow-xl">
-        <p class="text-sm font-medium text-slate-200">System Status</p>
-        <p class="mt-2 text-sm text-slate-400">{{ statusLabel }}</p>
+      <AppCard>
+        <p class="text-sm font-medium text-ink">System Status</p>
+        <p class="mt-2 text-sm text-ink-subtle">{{ statusLabel }}</p>
 
-        <button
-          type="button"
-          :disabled="checkingHealth"
-          class="mt-4 w-full rounded-2xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white transition active:scale-[0.99] disabled:opacity-60"
-          @click="runHealthCheck"
-        >
+        <AppButton class="mt-4" block :disabled="checkingHealth" @click="runHealthCheck">
           {{ checkingHealth ? "Checking..." : "Check Edge Health" }}
-        </button>
-      </section>
+        </AppButton>
+      </AppCard>
     </div>
 
-    <footer class="py-3 text-center text-xs text-slate-500">
+    <footer class="py-3 text-center text-xs text-ink-subtle">
       iOS &amp; Android PWA &middot; End-to-End Encrypted
     </footer>
   </main>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { PartnerSlot } from "../../domain/household/partner-slot";
+import AppCard from "./ui/AppCard.vue";
 
 const props = defineProps<{
   activeSlot: PartnerSlot;
@@ -16,26 +17,23 @@ function choose(slot: PartnerSlot): void {
   }
   emit("select", slot);
 }
+
+function segmentClass(slot: PartnerSlot): string {
+  return slot === props.activeSlot ? "bg-warning text-surface" : "text-ink-muted hover:text-ink";
+}
 </script>
 
 <template>
-  <aside
-    aria-label="Local development partner switcher"
-    class="rounded-2xl border border-amber-500/30 bg-amber-950/30 p-3"
-  >
+  <AppCard tone="warning" compact aria-label="Local development partner switcher">
     <div class="flex items-center justify-between gap-2">
-      <span class="text-xs font-medium tracking-wide text-amber-300 uppercase">
-        Local Dev Mode
-      </span>
-      <div class="inline-flex rounded-xl bg-slate-950/70 p-1">
+      <span class="text-xs font-medium tracking-wide text-warning uppercase"> Local Dev Mode </span>
+      <div class="inline-flex rounded-xl bg-surface p-1">
         <button
           type="button"
           :disabled="busy"
           :class="[
             'rounded-lg px-3 py-1.5 text-xs font-semibold transition',
-            activeSlot === 'partner_a'
-              ? 'bg-amber-400 text-slate-950'
-              : 'text-slate-300 hover:text-white',
+            segmentClass('partner_a'),
           ]"
           @click="choose('partner_a')"
         >
@@ -46,9 +44,7 @@ function choose(slot: PartnerSlot): void {
           :disabled="busy"
           :class="[
             'rounded-lg px-3 py-1.5 text-xs font-semibold transition',
-            activeSlot === 'partner_b'
-              ? 'bg-amber-400 text-slate-950'
-              : 'text-slate-300 hover:text-white',
+            segmentClass('partner_b'),
           ]"
           @click="choose('partner_b')"
         >
@@ -56,5 +52,5 @@ function choose(slot: PartnerSlot): void {
         </button>
       </div>
     </div>
-  </aside>
+  </AppCard>
 </template>
