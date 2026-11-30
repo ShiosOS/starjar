@@ -1,0 +1,18 @@
+export type DomainErrorCode =
+  | "INVALID_PARTNER_EMAILS"
+  | "UNAUTHORIZED_ROLE"
+  | "INSUFFICIENT_POINTS"
+  | "OUT_OF_STOCK"
+  | "COOLDOWN_ACTIVE"
+  | "INVALID_STATE_TRANSITION"
+  | "INVALID_INPUT";
+
+export class DomainError extends Error {
+  public readonly code: DomainErrorCode;
+
+  public constructor(code: DomainErrorCode, message: string) {
+    super(message);
+    this.name = "DomainError";
+    this.code = code;
+  }
+}
