@@ -1,9 +1,22 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import * as v from "valibot";
 import { describe, expect, it } from "vitest";
 
 const rootDir = resolve(import.meta.dirname, "../..");
 const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+
+const manifestSchema = v.object({
+  display: v.string(),
+  icons: v.array(
+    v.object({
+      src: v.string(),
+      sizes: v.string(),
+      type: v.string(),
+      purpose: v.string(),
+    }),
+  ),
+});
 
 function readPngDimensions(relativePath: string): { width: number; height: number } {
   const bytes = readFileSync(resolve(rootDir, relativePath));
@@ -37,10 +50,7 @@ describe("Story 1.1: iOS & Android PWA Icons, Manifest, and Mobile Viewport", ()
 
   it("declares standalone manifest with any and maskable PNG icons", () => {
     const raw = readFileSync(resolve(rootDir, "public/manifest.webmanifest"), "utf8");
-    const manifest = JSON.parse(raw) as {
-      display: string;
-      icons: Array<{ src: string; sizes: string; type: string; purpose: string }>;
-    };
+    const manifest = v.parse(manifestSchema, JSON.parse(raw));
 
     expect(manifest.display).toBe("standalone");
     expect(manifest.icons).toEqual(
