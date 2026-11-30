@@ -18,27 +18,15 @@ import {
 } from "../../domain/notifications/notification-event";
 import { parseQuestStatus, Quest } from "../../domain/quests/quest";
 import {
-  parseWeekdayNumber,
   validateRecurrenceSchedule,
   type RecurrenceSchedule,
-  type WeekdayNumber,
 } from "../../domain/quests/recurrence";
 import { parseRedemptionStatus, Redemption } from "../../domain/rewards/redemption";
 import { Reward } from "../../domain/rewards/reward";
-
-const storedEnvelopeSchema = v.object({
-  v: v.literal(1),
-  iv: v.pipe(v.string(), v.minLength(1)),
-  ct: v.pipe(v.string(), v.minLength(1)),
-});
-
-const storedRecurrenceSchema = v.variant("type", [
-  v.object({ type: v.literal("none") }),
-  v.object({ type: v.literal("daily") }),
-  v.object({ type: v.literal("weekdays"), days: v.array(v.number()) }),
-  v.object({ type: v.literal("weekly"), dayOfWeek: v.number() }),
-  v.object({ type: v.literal("interval"), everyDays: v.number(), anchorDate: v.string() }),
-]);
+import {
+  cipherEnvelopeSchema,
+  recurrenceScheduleSchema,
+} from "../../shared/contracts/wire-schemas";
 
 interface HouseholdStateRow extends Record<string, SqlStorageValue> {
   assigner_slot: string;
@@ -127,37 +115,7 @@ interface PushSubscriptionRow extends Record<string, SqlStorageValue> {
 }
 
 function parseStoredRecurrence(json: string): RecurrenceSchedule {
-  const parsed = v.parse(storedRecurrenceSchema, JSON.parse(json));
-  switch (parsed.type) {
-    case "none":
-      return { type: "none" };
-    case "daily":
-      return { type: "daily" };
-    case "weekdays": {
-      const days: WeekdayNumber[] = [];
-      for (const raw of parsed.days) {
-        const day = parseWeekdayNumber(raw);
-        if (day === null) {
-          throw new Error("Corrupted weekday in quests.recurrence_config.");
-        }
-        days.push(day);
-      }
-      return validateRecurrenceSchedule({ type: "weekdays", days });
-    }
-    case "weekly": {
-      const dayOfWeek = parseWeekdayNumber(parsed.dayOfWeek);
-      if (dayOfWeek === null) {
-        throw new Error("Corrupted dayOfWeek in quests.recurrence_config.");
-      }
-      return validateRecurrenceSchedule({ type: "weekly", dayOfWeek });
-    }
-    case "interval":
-      return validateRecurrenceSchedule({
-        type: "interval",
-        everyDays: parsed.everyDays,
-        anchorDate: parsed.anchorDate,
-      });
-  }
+  return validateRecurrenceSchedule(v.parse(recurrenceScheduleSchema, JSON.parse(json)));
 }
 
 function mapActivityRow(row: ActivityEntryRow): ActivityEntry {
@@ -172,7 +130,7 @@ function mapActivityRow(row: ActivityEntryRow): ActivityEntry {
   const encryptedMeta =
     row.encrypted_meta === null
       ? null
-      : v.parse(storedEnvelopeSchema, JSON.parse(row.encrypted_meta));
+      : v.parse(cipherEnvelopeSchema, JSON.parse(row.encrypted_meta));
 
   return {
     seq: row.seq,
@@ -194,7 +152,7 @@ function mapQuestRow(row: QuestRow): Quest {
   }
   return Quest.rehydrate({
     id: row.id,
-    encryptedPayload: v.parse(storedEnvelopeSchema, JSON.parse(row.encrypted_payload)),
+    encryptedPayload: v.parse(cipherEnvelopeSchema, JSON.parse(row.encrypted_payload)),
     points: row.points,
     requiresApproval: row.requires_approval === 1,
     recurrence: parseStoredRecurrence(row.recurrence_config),
@@ -206,11 +164,11 @@ function mapQuestRow(row: QuestRow): Quest {
     pendingNoteEnc:
       row.pending_note_enc === null
         ? null
-        : v.parse(storedEnvelopeSchema, JSON.parse(row.pending_note_enc)),
+        : v.parse(cipherEnvelopeSchema, JSON.parse(row.pending_note_enc)),
     lastRejectionNoteEnc:
       row.last_rejection_note_enc === null
         ? null
-        : v.parse(storedEnvelopeSchema, JSON.parse(row.last_rejection_note_enc)),
+        : v.parse(cipherEnvelopeSchema, JSON.parse(row.last_rejection_note_enc)),
     sortOrder: row.sort_order,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -220,7 +178,7 @@ function mapQuestRow(row: QuestRow): Quest {
 function mapRewardRow(row: RewardRow): Reward {
   return Reward.rehydrate({
     id: row.id,
-    encryptedPayload: v.parse(storedEnvelopeSchema, JSON.parse(row.encrypted_payload)),
+    encryptedPayload: v.parse(cipherEnvelopeSchema, JSON.parse(row.encrypted_payload)),
     cost: row.cost,
     stockRemaining: row.stock_remaining,
     cooldownHours: row.cooldown_hours,
@@ -244,14 +202,14 @@ function mapRedemptionRow(row: RedemptionRow): Redemption {
   return Redemption.rehydrate({
     id: row.id,
     rewardId: row.reward_id,
-    encryptedSnapshot: v.parse(storedEnvelopeSchema, JSON.parse(row.encrypted_snapshot)),
+    encryptedSnapshot: v.parse(cipherEnvelopeSchema, JSON.parse(row.encrypted_snapshot)),
     cost: row.cost,
     status,
     redeemedBy,
     resolvedNoteEnc:
       row.resolved_note_enc === null
         ? null
-        : v.parse(storedEnvelopeSchema, JSON.parse(row.resolved_note_enc)),
+        : v.parse(cipherEnvelopeSchema, JSON.parse(row.resolved_note_enc)),
     createdAt: row.created_at,
     resolvedAt: row.resolved_at,
   });
@@ -404,7 +362,7 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
         if (assignerSlot === null) {
           throw new Error("Corrupted assigner_slot in household_state.");
         }
-        const encryptedProfile = v.parse(storedEnvelopeSchema, JSON.parse(row.encrypted_profile));
+        const encryptedProfile = v.parse(cipherEnvelopeSchema, JSON.parse(row.encrypted_profile));
         return Household.rehydrate({
           assignerSlot,
           balance: row.balance,

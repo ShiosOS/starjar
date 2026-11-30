@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  assignerDisplayName,
   DEFAULT_HOUSEHOLD_PROFILE,
+  earnerDisplayName,
   Household,
+  HOUSEHOLD_PROFILE_LIMITS,
+  partnerDisplayName,
+  roleLabelForPartner,
   validateHouseholdProfile,
 } from "../../../src/domain/household/household";
 import { formatAad, type CipherEnvelope } from "../../../src/domain/privacy/cipher-envelope";
@@ -236,5 +241,30 @@ describe("Household aggregate & AAD formatting", () => {
       }),
     ).toThrow(DomainError);
     expect(household.roleFor("partner_a")).toBe("assigner");
+  });
+
+  it("resolves partner display names, role labels, and enforces exported profile length limits", () => {
+    const profile = {
+      partnerAName: "Alex",
+      partnerBName: "Sam",
+      assignerRoleLabel: "Guide",
+      earnerRoleLabel: "Star",
+      currencyName: "Stars",
+      currencyEmoji: "⭐",
+    };
+
+    expect(partnerDisplayName(profile, "partner_a")).toBe("Alex");
+    expect(partnerDisplayName(profile, "partner_b")).toBe("Sam");
+    expect(assignerDisplayName(profile, "partner_b")).toBe("Sam");
+    expect(earnerDisplayName(profile, "partner_b")).toBe("Alex");
+    expect(roleLabelForPartner(profile, "partner_b", "partner_b")).toBe("Guide");
+    expect(roleLabelForPartner(profile, "partner_b", "partner_a")).toBe("Star");
+
+    expect(() =>
+      validateHouseholdProfile({
+        ...profile,
+        partnerAName: "a".repeat(HOUSEHOLD_PROFILE_LIMITS.partnerAName + 1),
+      }),
+    ).toThrow(DomainError);
   });
 });

@@ -1,4 +1,4 @@
-import type { PlatformInfoPort } from "../../application/household/household-client-port";
+import type { PlatformInfoPort } from "../../application/device/browser-ports";
 
 function hasStandaloneNavigatorFlag(nav: Navigator): boolean {
   if (!("standalone" in nav)) {

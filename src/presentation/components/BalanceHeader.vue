@@ -2,7 +2,13 @@
 import { Minus, Plus, ShieldCheck, Wifi, WifiOff } from "@lucide/vue";
 import { computed } from "vue";
 import type { PointAdjustmentKind } from "../../domain/activity/activity-entry";
-import type { HouseholdProfile, HouseholdSnapshot } from "../../domain/household/household";
+import {
+  earnerDisplayName,
+  partnerDisplayName,
+  roleLabelForPartner,
+  type HouseholdProfile,
+  type HouseholdSnapshot,
+} from "../../domain/household/household";
 import type { PartnerSlot } from "../../domain/household/partner-slot";
 import AppButton from "./ui/AppButton.vue";
 import AppCard from "./ui/AppCard.vue";
@@ -22,19 +28,11 @@ const emit = defineEmits<{
 const isAssigner = computed(() => props.currentSlot === props.household.assignerSlot);
 const inDebt = computed(() => props.household.balance < 0);
 
-const activePartnerName = computed(() =>
-  props.currentSlot === "partner_a" ? props.profile.partnerAName : props.profile.partnerBName,
-);
-
+const activePartnerName = computed(() => partnerDisplayName(props.profile, props.currentSlot));
 const activeRoleLabel = computed(() =>
-  isAssigner.value ? props.profile.assignerRoleLabel : props.profile.earnerRoleLabel,
+  roleLabelForPartner(props.profile, props.household.assignerSlot, props.currentSlot),
 );
-
-const earnerName = computed(() =>
-  props.household.assignerSlot === "partner_a"
-    ? props.profile.partnerBName
-    : props.profile.partnerAName,
-);
+const earnerName = computed(() => earnerDisplayName(props.profile, props.household.assignerSlot));
 </script>
 
 <template>

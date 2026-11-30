@@ -41,7 +41,7 @@ describe("Story 1.1: Deterministic DDD, TypeScript & No-Slop Guardrails", () => 
   it("rejects presentation UI importing directly from src/infrastructure", async () => {
     const messages = await lintSnippet(
       PRESENTATION_UI_FILE,
-      '<script setup lang="ts">\nimport { createHttpHealthClient } from "../../infrastructure/sync/health-client";\nexport const client = createHttpHealthClient();\n</script>\n<template><div /></template>\n',
+      '<script setup lang="ts">\nimport { createHttpApiClient } from "../../infrastructure/sync/http-api-client";\nexport const client = createHttpApiClient();\n</script>\n<template><div /></template>\n',
     );
     expect(messages.some((m) => m.ruleId === "boundaries/dependencies")).toBe(true);
   });

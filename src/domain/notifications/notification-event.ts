@@ -21,13 +21,13 @@ export const SUBSCRIBABLE_NOTIFICATION_EVENTS: readonly NotificationEventType[] 
   "role_swapped",
 ];
 
-const ALL_EVENTS: readonly NotificationEventType[] = [
+export const ALL_NOTIFICATION_EVENTS: readonly NotificationEventType[] = [
   ...SUBSCRIBABLE_NOTIFICATION_EVENTS,
   "test_push",
 ];
 
 export function parseNotificationEventType(raw: string): NotificationEventType | null {
-  for (const event of ALL_EVENTS) {
+  for (const event of ALL_NOTIFICATION_EVENTS) {
     if (event === raw) {
       return event;
     }

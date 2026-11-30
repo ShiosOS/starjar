@@ -7,19 +7,12 @@ import type {
 import type { CipherPort } from "../../application/privacy/crypto-port";
 import type { AuthenticatedPartner } from "../../domain/household/partner-slot";
 import type { CipherEnvelope } from "../../domain/privacy/cipher-envelope";
+import {
+  authenticatedPartnerSchema,
+  cipherEnvelopeSchema,
+} from "../../shared/contracts/wire-schemas";
 
 const LAST_PARTNER_STORAGE_KEY = "our-points:last-partner";
-
-const lastPartnerSchema: v.GenericSchema<AuthenticatedPartner> = v.object({
-  slot: v.picklist(["partner_a", "partner_b"]),
-  devMode: v.boolean(),
-});
-
-const storedEnvelopeSchema = v.object({
-  v: v.literal(1),
-  iv: v.string(),
-  ct: v.string(),
-});
 
 function isOfflineSnapshot(value: unknown): value is OfflineWorkspaceSnapshot {
   if (typeof value !== "object" || value === null) {
@@ -62,7 +55,7 @@ export function createLocalOfflineCache(cipher: CipherPort): OfflineCachePort {
         if (raw === null) {
           return null;
         }
-        const parsed = v.safeParse(lastPartnerSchema, JSON.parse(raw));
+        const parsed = v.safeParse(authenticatedPartnerSchema, JSON.parse(raw));
         return parsed.success ? parsed.output : null;
       } catch {
         return null;
@@ -91,7 +84,7 @@ export function createLocalOfflineCache(cipher: CipherPort): OfflineCachePort {
       let envelope: CipherEnvelope | null = null;
       try {
         const stored = await get<unknown>(scope, store);
-        const parsed = v.safeParse(storedEnvelopeSchema, stored);
+        const parsed = v.safeParse(cipherEnvelopeSchema, stored);
         if (parsed.success) {
           envelope = parsed.output;
         }

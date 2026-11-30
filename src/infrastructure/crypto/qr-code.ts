@@ -1,9 +1,6 @@
 import jsQR from "jsqr";
 import QRCode from "qrcode";
-import type {
-  QrCodeGeneratorPort,
-  QrDecoderPort,
-} from "../../application/household/household-client-port";
+import type { QrCodeGeneratorPort, QrDecoderPort } from "../../application/device/browser-ports";
 
 export function createQrCodeGenerator(): QrCodeGeneratorPort {
   return {

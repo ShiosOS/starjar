@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Check, Copy, KeyRound, X } from "@lucide/vue";
 import { computed, onMounted, ref } from "vue";
-import type { QrCodeGeneratorPort } from "../../application/household/household-client-port";
+import type { QrCodeGeneratorPort } from "../../application/device/browser-ports";
 import { encodeRecoveryKey, formatQrPayload } from "../../domain/privacy/recovery-key";
 import AppButton from "./ui/AppButton.vue";
 import AppCard from "./ui/AppCard.vue";

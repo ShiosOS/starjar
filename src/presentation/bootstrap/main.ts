@@ -14,29 +14,19 @@ import { createLocalPrivacyLockStore } from "../../infrastructure/device/local-p
 import { createLocalThemeStore } from "../../infrastructure/device/local-theme-store";
 import { createBrowserPushManager } from "../../infrastructure/notifications/browser-push-manager";
 import { createLocalDiscreetStore } from "../../infrastructure/notifications/local-discreet-store";
-import { createHttpPushClient } from "../../infrastructure/notifications/push-client";
-import { createHttpActivityClient } from "../../infrastructure/sync/activity-client";
-import { createHttpAuthClient } from "../../infrastructure/sync/auth-client";
-import { createHttpHouseholdClient } from "../../infrastructure/sync/household-client";
+import { createHttpApiClient } from "../../infrastructure/sync/http-api-client";
 import { createWebSocketLiveSync } from "../../infrastructure/sync/live-sync-client";
 import { createBrowserPlatformInfo } from "../../infrastructure/sync/platform-info";
-import { createHttpQuestClient } from "../../infrastructure/sync/quest-client";
-import { createHttpRewardClient } from "../../infrastructure/sync/reward-client";
 import App from "../shell/App.vue";
 import "../styles/main.css";
 
 const themeStore = createLocalThemeStore();
 themeStore.apply(themeStore.load());
 
-const authClient = createHttpAuthClient();
-const householdClient = createHttpHouseholdClient(authClient);
-const activityClient = createHttpActivityClient(authClient);
-const questClient = createHttpQuestClient(authClient);
-const rewardClient = createHttpRewardClient(authClient);
-const pushClient = createHttpPushClient(authClient);
+const apiClient = createHttpApiClient();
 const discreetStore = createLocalDiscreetStore();
 const browserPush = createBrowserPushManager();
-const liveSync = createWebSocketLiveSync(authClient);
+const liveSync = createWebSocketLiveSync(() => apiClient.getDevPartnerOverride());
 const cipher = createWebCryptoCipher();
 const keyStore = createIndexedDbKeyStore();
 const offlineCache = createLocalOfflineCache(cipher);
@@ -47,7 +37,7 @@ const qrGenerator = createQrCodeGenerator();
 const qrDecoder = createJsQrDecoder();
 
 const sessionService = createHouseholdSessionService({
-  householdClient,
+  householdClient: apiClient,
   cipher,
   keyStore,
   platform,
@@ -55,25 +45,25 @@ const sessionService = createHouseholdSessionService({
 });
 
 const activityService = createActivitySessionService({
-  activityClient,
+  activityClient: apiClient,
   cipher,
   createId: () => crypto.randomUUID(),
 });
 
 const questService = createQuestSessionService({
-  questClient,
+  questClient: apiClient,
   cipher,
   createId: () => crypto.randomUUID(),
 });
 
 const rewardService = createRewardSessionService({
-  rewardClient,
+  rewardClient: apiClient,
   cipher,
   createId: () => crypto.randomUUID(),
 });
 
 const pushService = createPushSessionService({
-  pushClient,
+  pushClient: apiClient,
   discreetStore,
   cipher,
   createId: () => crypto.randomUUID(),
@@ -82,7 +72,7 @@ const pushService = createPushSessionService({
 void browserPush.registerServiceWorker();
 
 createApp(App, {
-  authClient,
+  authClient: apiClient,
   sessionService,
   activityService,
   questService,

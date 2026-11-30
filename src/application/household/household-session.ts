@@ -9,8 +9,9 @@ import type { AuthenticatedPartner, PartnerSlot } from "../../domain/household/p
 import type { AadContext } from "../../domain/privacy/cipher-envelope";
 import { parseQrPayload } from "../../domain/privacy/recovery-key";
 import { DomainError } from "../../domain/shared/errors";
+import type { PlatformInfoPort } from "../device/browser-ports";
 import type { CipherPort, KeyStorePort } from "../privacy/crypto-port";
-import type { HouseholdClientPort, PlatformInfoPort } from "./household-client-port";
+import type { HouseholdClientPort } from "./household-client-port";
 
 export const PROFILE_AAD: AadContext = {
   entity: "household",
