@@ -1,19 +1,24 @@
 <script setup lang="ts">
 import { ArrowLeftRight, KeyRound, SlidersHorizontal } from "@lucide/vue";
 import { computed, ref } from "vue";
-import type { QrCodeGeneratorPort } from "../../application/household/household-client-port";
+import type { QrCodeGeneratorPort } from "../../application/device/browser-ports";
 import type { BrowserPushPort } from "../../application/notifications/push-client-port";
 import type { PushSessionService } from "../../application/notifications/push-session";
 import type { PrivacyLockConfig, ThemePreference } from "../../domain/device/device-preferences";
-import type { HouseholdProfile, HouseholdSnapshot } from "../../domain/household/household";
+import {
+  assignerDisplayName,
+  earnerDisplayName,
+  type HouseholdProfile,
+  type HouseholdSnapshot,
+} from "../../domain/household/household";
 import type { PartnerSlot } from "../../domain/household/partner-slot";
 import AppearanceCard from "../components/AppearanceCard.vue";
+import HouseholdProfileFields from "../components/HouseholdProfileFields.vue";
 import NotificationsCard from "../components/NotificationsCard.vue";
 import PairingKeyModal from "../components/PairingKeyModal.vue";
 import PrivacyLockCard from "../components/PrivacyLockCard.vue";
 import AppButton from "../components/ui/AppButton.vue";
 import AppCard from "../components/ui/AppCard.vue";
-import AppInput from "../components/ui/AppInput.vue";
 
 const props = defineProps<{
   currentSlot: PartnerSlot;
@@ -43,34 +48,18 @@ const emit = defineEmits<{
 }>();
 
 const showPairing = ref(props.initiallyShowPairing);
-const partnerAName = ref(props.profile.partnerAName);
-const partnerBName = ref(props.profile.partnerBName);
-const assignerRoleLabel = ref(props.profile.assignerRoleLabel);
-const earnerRoleLabel = ref(props.profile.earnerRoleLabel);
-const currencyName = ref(props.profile.currencyName);
-const currencyEmoji = ref(props.profile.currencyEmoji);
+const profileDraft = ref<HouseholdProfile>({ ...props.profile });
 
 const isAssigner = computed(() => props.currentSlot === props.household.assignerSlot);
 const currentAssignerName = computed(() =>
-  props.household.assignerSlot === "partner_a"
-    ? props.profile.partnerAName
-    : props.profile.partnerBName,
+  assignerDisplayName(props.profile, props.household.assignerSlot),
 );
 const currentEarnerName = computed(() =>
-  props.household.assignerSlot === "partner_a"
-    ? props.profile.partnerBName
-    : props.profile.partnerAName,
+  earnerDisplayName(props.profile, props.household.assignerSlot),
 );
 
 function submitProfile(): void {
-  emit("saveProfile", {
-    partnerAName: partnerAName.value,
-    partnerBName: partnerBName.value,
-    assignerRoleLabel: assignerRoleLabel.value,
-    earnerRoleLabel: earnerRoleLabel.value,
-    currencyName: currencyName.value,
-    currencyEmoji: currencyEmoji.value,
-  });
+  emit("saveProfile", { ...profileDraft.value });
 }
 </script>
 
@@ -152,58 +141,11 @@ function submitProfile(): void {
       </div>
 
       <form class="space-y-3" @submit.prevent="submitProfile">
-        <div class="grid grid-cols-2 gap-3">
-          <AppInput
-            id="profile-partner-a"
-            v-model="partnerAName"
-            label="Partner A Name"
-            :maxlength="40"
-            :disabled="!isAssigner || busy"
-          />
-          <AppInput
-            id="profile-partner-b"
-            v-model="partnerBName"
-            label="Partner B Name"
-            :maxlength="40"
-            :disabled="!isAssigner || busy"
-          />
-        </div>
-
-        <div class="grid grid-cols-2 gap-3">
-          <AppInput
-            id="profile-assigner-label"
-            v-model="assignerRoleLabel"
-            label="Assigner Title"
-            :maxlength="32"
-            :disabled="!isAssigner || busy"
-          />
-          <AppInput
-            id="profile-earner-label"
-            v-model="earnerRoleLabel"
-            label="Earner Title"
-            :maxlength="32"
-            :disabled="!isAssigner || busy"
-          />
-        </div>
-
-        <div class="grid grid-cols-3 gap-3">
-          <div class="col-span-2">
-            <AppInput
-              id="profile-currency-name"
-              v-model="currencyName"
-              label="Currency Name"
-              :maxlength="24"
-              :disabled="!isAssigner || busy"
-            />
-          </div>
-          <AppInput
-            id="profile-currency-emoji"
-            v-model="currencyEmoji"
-            label="Emoji"
-            :maxlength="12"
-            :disabled="!isAssigner || busy"
-          />
-        </div>
+        <HouseholdProfileFields
+          v-model="profileDraft"
+          id-prefix="profile"
+          :disabled="!isAssigner || busy"
+        />
 
         <p v-if="!isAssigner" class="text-xs text-ink-subtle">
           Only the current {{ profile.assignerRoleLabel }} can edit household labels.

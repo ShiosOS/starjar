@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { ArrowLeftRight, CheckCircle2, RotateCcw } from "@lucide/vue";
 import { computed, ref } from "vue";
-import type {
-  HouseholdProfile,
-  HouseholdSnapshot,
-  RoleSwapBalanceMode,
+import {
+  assignerDisplayName,
+  earnerDisplayName,
+  type HouseholdProfile,
+  type HouseholdSnapshot,
+  type RoleSwapBalanceMode,
 } from "../../domain/household/household";
 import AppButton from "./ui/AppButton.vue";
 import AppSheet from "./ui/AppSheet.vue";
@@ -25,15 +27,11 @@ const emit = defineEmits<{
 const balanceMode = ref<RoleSwapBalanceMode>("keep");
 
 const currentAssignerName = computed(() =>
-  props.household.assignerSlot === "partner_a"
-    ? props.profile.partnerAName
-    : props.profile.partnerBName,
+  assignerDisplayName(props.profile, props.household.assignerSlot),
 );
 
 const nextAssignerName = computed(() =>
-  props.household.assignerSlot === "partner_a"
-    ? props.profile.partnerBName
-    : props.profile.partnerAName,
+  earnerDisplayName(props.profile, props.household.assignerSlot),
 );
 
 function optionCardClass(mode: RoleSwapBalanceMode): string {

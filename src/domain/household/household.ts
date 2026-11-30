@@ -5,7 +5,7 @@ import {
 } from "../activity/activity-entry";
 import { assertValidKeyFingerprint, type CipherEnvelope } from "../privacy/cipher-envelope";
 import { DomainError } from "../shared/errors";
-import type { PartnerSlot } from "./partner-slot";
+import { otherPartnerSlot, type PartnerSlot } from "./partner-slot";
 
 export type HouseholdRole = "assigner" | "earner";
 
@@ -18,6 +18,15 @@ export interface HouseholdProfile {
   readonly currencyEmoji: string;
 }
 
+export const HOUSEHOLD_PROFILE_LIMITS = {
+  partnerAName: 40,
+  partnerBName: 40,
+  assignerRoleLabel: 32,
+  earnerRoleLabel: 32,
+  currencyName: 24,
+  currencyEmoji: 12,
+} as const;
+
 export const DEFAULT_HOUSEHOLD_PROFILE: HouseholdProfile = {
   partnerAName: "Partner A",
   partnerBName: "Partner B",
@@ -26,6 +35,26 @@ export const DEFAULT_HOUSEHOLD_PROFILE: HouseholdProfile = {
   currencyName: "Points",
   currencyEmoji: "✨",
 };
+
+export function partnerDisplayName(profile: HouseholdProfile, slot: PartnerSlot): string {
+  return slot === "partner_a" ? profile.partnerAName : profile.partnerBName;
+}
+
+export function assignerDisplayName(profile: HouseholdProfile, assignerSlot: PartnerSlot): string {
+  return partnerDisplayName(profile, assignerSlot);
+}
+
+export function earnerDisplayName(profile: HouseholdProfile, assignerSlot: PartnerSlot): string {
+  return partnerDisplayName(profile, otherPartnerSlot(assignerSlot));
+}
+
+export function roleLabelForPartner(
+  profile: HouseholdProfile,
+  assignerSlot: PartnerSlot,
+  slot: PartnerSlot,
+): string {
+  return slot === assignerSlot ? profile.assignerRoleLabel : profile.earnerRoleLabel;
+}
 
 export interface HouseholdSnapshot {
   readonly assignerSlot: PartnerSlot;
@@ -93,12 +122,36 @@ function validateEntryId(raw: string, label: string): string {
 
 export function validateHouseholdProfile(profile: HouseholdProfile): HouseholdProfile {
   return {
-    partnerAName: validateLabel(profile.partnerAName, "Partner A name", 40),
-    partnerBName: validateLabel(profile.partnerBName, "Partner B name", 40),
-    assignerRoleLabel: validateLabel(profile.assignerRoleLabel, "Assigner role label", 32),
-    earnerRoleLabel: validateLabel(profile.earnerRoleLabel, "Earner role label", 32),
-    currencyName: validateLabel(profile.currencyName, "Currency name", 24),
-    currencyEmoji: validateLabel(profile.currencyEmoji, "Currency emoji", 12),
+    partnerAName: validateLabel(
+      profile.partnerAName,
+      "Partner A name",
+      HOUSEHOLD_PROFILE_LIMITS.partnerAName,
+    ),
+    partnerBName: validateLabel(
+      profile.partnerBName,
+      "Partner B name",
+      HOUSEHOLD_PROFILE_LIMITS.partnerBName,
+    ),
+    assignerRoleLabel: validateLabel(
+      profile.assignerRoleLabel,
+      "Assigner role label",
+      HOUSEHOLD_PROFILE_LIMITS.assignerRoleLabel,
+    ),
+    earnerRoleLabel: validateLabel(
+      profile.earnerRoleLabel,
+      "Earner role label",
+      HOUSEHOLD_PROFILE_LIMITS.earnerRoleLabel,
+    ),
+    currencyName: validateLabel(
+      profile.currencyName,
+      "Currency name",
+      HOUSEHOLD_PROFILE_LIMITS.currencyName,
+    ),
+    currencyEmoji: validateLabel(
+      profile.currencyEmoji,
+      "Currency emoji",
+      HOUSEHOLD_PROFILE_LIMITS.currencyEmoji,
+    ),
   };
 }
 
@@ -210,7 +263,7 @@ export class Household {
       });
     }
 
-    this.#assignerSlot = this.#assignerSlot === "partner_a" ? "partner_b" : "partner_a";
+    this.#assignerSlot = otherPartnerSlot(this.#assignerSlot);
     this.#version += 1;
     this.#updatedAt = input.nowMs;
 

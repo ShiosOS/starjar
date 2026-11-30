@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { KeyRound, QrCode, Sparkles } from "@lucide/vue";
 import { ref } from "vue";
-import type { QrDecoderPort } from "../../application/household/household-client-port";
+import type { QrDecoderPort } from "../../application/device/browser-ports";
 import {
   DEFAULT_HOUSEHOLD_PROFILE,
   type HouseholdProfile,
@@ -9,6 +9,7 @@ import {
 } from "../../domain/household/household";
 import type { PartnerSlot } from "../../domain/household/partner-slot";
 import IosInstallGuide from "../components/IosInstallGuide.vue";
+import HouseholdProfileFields from "../components/HouseholdProfileFields.vue";
 import QrScannerPanel from "../components/QrScannerPanel.vue";
 import AppButton from "../components/ui/AppButton.vue";
 import AppCard from "../components/ui/AppCard.vue";
@@ -33,26 +34,14 @@ const iosGuideDismissed = ref(false);
 const scannerOpen = ref(false);
 
 const assignerSlot = ref<PartnerSlot>(props.currentSlot);
-const partnerAName = ref(DEFAULT_HOUSEHOLD_PROFILE.partnerAName);
-const partnerBName = ref(DEFAULT_HOUSEHOLD_PROFILE.partnerBName);
-const assignerRoleLabel = ref(DEFAULT_HOUSEHOLD_PROFILE.assignerRoleLabel);
-const earnerRoleLabel = ref(DEFAULT_HOUSEHOLD_PROFILE.earnerRoleLabel);
-const currencyName = ref(DEFAULT_HOUSEHOLD_PROFILE.currencyName);
-const currencyEmoji = ref(DEFAULT_HOUSEHOLD_PROFILE.currencyEmoji);
+const profileDraft = ref<HouseholdProfile>({ ...DEFAULT_HOUSEHOLD_PROFILE });
 
 const recoveryInput = ref("");
 
 function submitInit(): void {
   emit("initialize", {
     assignerSlot: assignerSlot.value,
-    profile: {
-      partnerAName: partnerAName.value,
-      partnerBName: partnerBName.value,
-      assignerRoleLabel: assignerRoleLabel.value,
-      earnerRoleLabel: earnerRoleLabel.value,
-      currencyName: currencyName.value,
-      currencyEmoji: currencyEmoji.value,
-    },
+    profile: { ...profileDraft.value },
   });
 }
 
@@ -117,58 +106,7 @@ function roleChoiceClass(slot: PartnerSlot): string {
           </div>
         </div>
 
-        <div class="grid grid-cols-2 gap-3">
-          <AppInput
-            id="init-partner-a"
-            v-model="partnerAName"
-            label="Partner A Name"
-            :maxlength="40"
-            :disabled="busy"
-          />
-          <AppInput
-            id="init-partner-b"
-            v-model="partnerBName"
-            label="Partner B Name"
-            :maxlength="40"
-            :disabled="busy"
-          />
-        </div>
-
-        <div class="grid grid-cols-2 gap-3">
-          <AppInput
-            id="init-assigner-label"
-            v-model="assignerRoleLabel"
-            label="Assigner Title"
-            :maxlength="32"
-            :disabled="busy"
-          />
-          <AppInput
-            id="init-earner-label"
-            v-model="earnerRoleLabel"
-            label="Earner Title"
-            :maxlength="32"
-            :disabled="busy"
-          />
-        </div>
-
-        <div class="grid grid-cols-3 gap-3">
-          <div class="col-span-2">
-            <AppInput
-              id="init-currency-name"
-              v-model="currencyName"
-              label="Currency Name"
-              :maxlength="24"
-              :disabled="busy"
-            />
-          </div>
-          <AppInput
-            id="init-currency-emoji"
-            v-model="currencyEmoji"
-            label="Emoji"
-            :maxlength="12"
-            :disabled="busy"
-          />
-        </div>
+        <HouseholdProfileFields v-model="profileDraft" id-prefix="init" :disabled="busy" />
 
         <p v-if="errorMessage !== null" role="alert" class="text-xs text-danger">
           {{ errorMessage }}

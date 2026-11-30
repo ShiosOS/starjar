@@ -9,7 +9,7 @@ import {
 } from "@lucide/vue";
 import type { DecryptedActivityItem } from "../../application/activity/activity-session";
 import type { ActivityType } from "../../domain/activity/activity-entry";
-import type { HouseholdProfile } from "../../domain/household/household";
+import { partnerDisplayName, type HouseholdProfile } from "../../domain/household/household";
 import type { PartnerSlot } from "../../domain/household/partner-slot";
 import { assertNever } from "../../domain/shared/exhaustive";
 import AppButton from "../components/ui/AppButton.vue";
@@ -28,7 +28,7 @@ const emit = defineEmits<{
 }>();
 
 function actorName(slot: PartnerSlot): string {
-  return slot === "partner_a" ? props.profile.partnerAName : props.profile.partnerBName;
+  return partnerDisplayName(props.profile, slot);
 }
 
 function titleForType(type: ActivityType): string {
