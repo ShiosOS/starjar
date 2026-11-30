@@ -1,132 +1,208 @@
 <script setup lang="ts">
-import { ShieldCheck, Sparkles } from "@lucide/vue";
-import { computed, onMounted, ref } from "vue";
+import { Sparkles } from "@lucide/vue";
+import { onMounted, ref } from "vue";
 import type { AuthSessionClientPort } from "../../application/auth/auth-port";
-import type { HealthClientPort } from "../../application/health/health-port";
+import type {
+  PlatformInfoPort,
+  QrCodeGeneratorPort,
+  QrDecoderPort,
+} from "../../application/household/household-client-port";
+import type {
+  HouseholdSessionService,
+  SessionViewState,
+} from "../../application/household/household-session";
+import type { HouseholdProfile } from "../../domain/household/household";
 import type { AuthenticatedPartner, PartnerSlot } from "../../domain/household/partner-slot";
-import type { HealthStatus } from "../../domain/shared/health";
 import DevPartnerSwitcher from "../components/DevPartnerSwitcher.vue";
-import AppButton from "../components/ui/AppButton.vue";
 import AppCard from "../components/ui/AppCard.vue";
+import OnboardingPage from "../pages/OnboardingPage.vue";
+import ProfileSettingsPage from "../pages/ProfileSettingsPage.vue";
 
 const props = defineProps<{
-  healthClient: HealthClientPort;
   authClient: AuthSessionClientPort;
+  sessionService: HouseholdSessionService;
+  qrGenerator: QrCodeGeneratorPort;
+  qrDecoder: QrDecoderPort;
+  platform: PlatformInfoPort;
 }>();
 
 const partner = ref<AuthenticatedPartner | null>(null);
-const authError = ref<string | null>(null);
-const loadingAuth = ref(true);
+const session = ref<SessionViewState | null>(null);
+const loading = ref(true);
+const busy = ref(false);
+const errorMessage = ref<string | null>(null);
+const savedNotice = ref<string | null>(null);
+const justInitialized = ref(false);
 
-const health = ref<HealthStatus | null>(null);
-const healthError = ref<string | null>(null);
-const checkingHealth = ref(false);
+const showIosInstallGuide = props.platform.isIosNonStandalone();
 
-const partnerLabel = computed(() => {
-  if (loadingAuth.value) {
-    return "Verifying edge session...";
-  }
-  if (authError.value !== null) {
-    return authError.value;
-  }
-  if (partner.value === null) {
-    return "Not signed in";
-  }
-  return partner.value.slot === "partner_a" ? "Signed in as Partner A" : "Signed in as Partner B";
-});
-
-const statusLabel = computed(() => {
-  if (checkingHealth.value) {
-    return "Checking connection...";
-  }
-  if (healthError.value !== null) {
-    return healthError.value;
-  }
-  if (health.value !== null) {
-    return "Online (SQLite DO ready)";
-  }
-  return "Ready to check connection";
-});
-
-async function loadPartnerSession(): Promise<void> {
-  loadingAuth.value = true;
-  authError.value = null;
+async function loadAll(): Promise<void> {
+  loading.value = true;
+  errorMessage.value = null;
+  savedNotice.value = null;
   try {
-    partner.value = await props.authClient.getCurrentPartner();
+    const currentPartner = await props.authClient.getCurrentPartner();
+    partner.value = currentPartner;
+    session.value = await props.sessionService.load(currentPartner);
   } catch (error) {
     partner.value = null;
-    authError.value = error instanceof Error ? error.message : "Authentication failed.";
+    session.value = null;
+    errorMessage.value = error instanceof Error ? error.message : "Unable to load session.";
   } finally {
-    loadingAuth.value = false;
+    loading.value = false;
   }
 }
 
 async function switchDevPartner(slot: PartnerSlot): Promise<void> {
+  justInitialized.value = false;
   props.authClient.setDevPartnerOverride(slot);
-  await loadPartnerSession();
+  await loadAll();
 }
 
-async function runHealthCheck(): Promise<void> {
-  checkingHealth.value = true;
-  healthError.value = null;
+async function handleInitialize(payload: {
+  assignerSlot: PartnerSlot;
+  profile: HouseholdProfile;
+}): Promise<void> {
+  if (partner.value === null) {
+    return;
+  }
+  busy.value = true;
+  errorMessage.value = null;
   try {
-    health.value = await props.healthClient.checkHealth();
+    session.value = await props.sessionService.initialize(
+      partner.value,
+      payload.assignerSlot,
+      payload.profile,
+    );
+    justInitialized.value = true;
   } catch (error) {
-    healthError.value = error instanceof Error ? error.message : "Unable to reach service.";
+    errorMessage.value = error instanceof Error ? error.message : "Initialization failed.";
   } finally {
-    checkingHealth.value = false;
+    busy.value = false;
+  }
+}
+
+async function handlePair(rawInput: string): Promise<void> {
+  if (partner.value === null || session.value?.kind !== "needs_pairing") {
+    return;
+  }
+  busy.value = true;
+  errorMessage.value = null;
+  try {
+    session.value = await props.sessionService.pairWithKeyInput(
+      partner.value,
+      session.value.household,
+      rawInput,
+    );
+    justInitialized.value = false;
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : "Pairing failed.";
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function handleSaveProfile(profile: HouseholdProfile): Promise<void> {
+  if (partner.value === null || session.value?.kind !== "ready") {
+    return;
+  }
+  busy.value = true;
+  errorMessage.value = null;
+  savedNotice.value = null;
+  try {
+    session.value = await props.sessionService.updateProfile(
+      partner.value,
+      session.value.rawKey,
+      profile,
+    );
+    savedNotice.value = "Encrypted labels saved.";
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : "Failed to save labels.";
+  } finally {
+    busy.value = false;
   }
 }
 
 onMounted(() => {
-  void loadPartnerSession();
+  void loadAll();
 });
 </script>
 
 <template>
   <main class="mx-auto flex min-h-dvh max-w-md flex-col justify-between px-5 safe-top safe-bottom">
-    <header class="space-y-3 py-4">
-      <div class="flex items-center gap-3">
-        <div
-          class="flex h-11 w-11 items-center justify-center rounded-2xl bg-accent-soft text-warning shadow-md"
-        >
-          <Sparkles class="h-5 w-5" />
-        </div>
-        <div>
-          <h1 class="text-lg font-semibold tracking-tight text-ink">Our Points</h1>
-          <p class="text-xs text-ink-subtle">Private encrypted couples PWA</p>
-        </div>
-      </div>
-
-      <DevPartnerSwitcher
-        v-if="partner !== null && partner.devMode"
-        :active-slot="partner.slot"
-        :busy="loadingAuth"
-        @select="switchDevPartner"
-      />
-    </header>
-
     <div class="space-y-4">
-      <AppCard>
-        <div class="flex items-center gap-2 text-sm font-medium text-ink">
-          <ShieldCheck class="h-4 w-4 text-positive" />
-          <span>Identity</span>
+      <header class="space-y-3 py-4">
+        <div class="flex items-center gap-3">
+          <div
+            class="flex h-11 w-11 items-center justify-center rounded-2xl bg-accent-soft text-warning shadow-md"
+          >
+            <Sparkles class="h-5 w-5" />
+          </div>
+          <div>
+            <h1 class="text-lg font-semibold tracking-tight text-ink">Our Points</h1>
+            <p class="text-xs text-ink-subtle">Private end-to-end encrypted couples PWA</p>
+          </div>
         </div>
-        <p class="mt-2 text-sm text-ink-muted">{{ partnerLabel }}</p>
+
+        <DevPartnerSwitcher
+          v-if="partner !== null && partner.devMode"
+          :active-slot="partner.slot"
+          :busy="loading || busy"
+          @select="switchDevPartner"
+        />
+      </header>
+
+      <AppCard v-if="loading">
+        <p class="text-sm text-ink-muted">Loading encrypted household...</p>
       </AppCard>
 
-      <AppCard>
-        <p class="text-sm font-medium text-ink">System Status</p>
-        <p class="mt-2 text-sm text-ink-subtle">{{ statusLabel }}</p>
-
-        <AppButton class="mt-4" block :disabled="checkingHealth" @click="runHealthCheck">
-          {{ checkingHealth ? "Checking..." : "Check Edge Health" }}
-        </AppButton>
+      <AppCard v-else-if="partner === null || session === null">
+        <p class="text-sm text-danger">{{ errorMessage ?? "Unable to reach household." }}</p>
       </AppCard>
+
+      <OnboardingPage
+        v-else-if="session.kind === 'uninitialized'"
+        mode="uninitialized"
+        :current-slot="partner.slot"
+        :show-ios-install-guide="showIosInstallGuide"
+        :busy="busy"
+        :error-message="errorMessage"
+        :qr-decoder="qrDecoder"
+        @initialize="handleInitialize"
+        @pair="handlePair"
+      />
+
+      <OnboardingPage
+        v-else-if="session.kind === 'needs_pairing'"
+        mode="needs_pairing"
+        :current-slot="partner.slot"
+        :household="session.household"
+        :show-ios-install-guide="showIosInstallGuide"
+        :busy="busy"
+        :error-message="errorMessage"
+        :qr-decoder="qrDecoder"
+        @initialize="handleInitialize"
+        @pair="handlePair"
+      />
+
+      <ProfileSettingsPage
+        v-else
+        :key="`${partner.slot}-${session.household.version}`"
+        :current-slot="partner.slot"
+        :household="session.household"
+        :profile="session.profile"
+        :raw-key="session.rawKey"
+        :qr-generator="qrGenerator"
+        :initially-show-pairing="justInitialized"
+        :busy="busy"
+        :error-message="errorMessage"
+        :saved-notice="savedNotice"
+        @save-profile="handleSaveProfile"
+      />
     </div>
 
-    <footer class="py-3 text-center text-xs text-ink-subtle">
-      iOS &amp; Android PWA &middot; End-to-End Encrypted
+    <footer class="py-4 text-center text-xs text-ink-subtle">
+      iOS &amp; Android PWA &middot; AES-256-GCM End-to-End Encrypted
     </footer>
   </main>
 </template>

@@ -1,6 +1,7 @@
 import * as v from "valibot";
 import type { HealthClientPort } from "../../application/health/health-port";
 import { createHealthStatus, type HealthStatus } from "../../domain/shared/health";
+import { createApiRpcClient } from "./api-client";
 
 const healthResponseSchema = v.object({
   ok: v.literal(true),
@@ -9,11 +10,11 @@ const healthResponseSchema = v.object({
 });
 
 export function createHttpHealthClient(): HealthClientPort {
+  const rpc = createApiRpcClient();
+
   return {
     async checkHealth(): Promise<HealthStatus> {
-      const response = await fetch("/api/health", {
-        headers: { Accept: "application/json" },
-      });
+      const response = await rpc.api.health.$get();
       if (!response.ok) {
         throw new Error(`Health check failed with status ${response.status}.`);
       }
