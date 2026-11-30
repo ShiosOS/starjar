@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { Sparkles } from "@lucide/vue";
-import { onMounted, ref } from "vue";
+import { onMounted, onUnmounted, ref } from "vue";
+import type {
+  ActivitySessionService,
+  DecryptedActivityItem,
+} from "../../application/activity/activity-session";
 import type { AuthSessionClientPort } from "../../application/auth/auth-port";
 import type {
   PlatformInfoPort,
@@ -11,16 +15,25 @@ import type {
   HouseholdSessionService,
   SessionViewState,
 } from "../../application/household/household-session";
+import type { LiveSyncPort } from "../../application/sync/live-sync-port";
+import type { PointAdjustmentKind } from "../../domain/activity/activity-entry";
 import type { HouseholdProfile } from "../../domain/household/household";
 import type { AuthenticatedPartner, PartnerSlot } from "../../domain/household/partner-slot";
+import BalanceHeader from "../components/BalanceHeader.vue";
+import BottomTabBar from "../components/BottomTabBar.vue";
+import type { AppTab } from "../components/navigation";
 import DevPartnerSwitcher from "../components/DevPartnerSwitcher.vue";
+import QuickAdjustSheet from "../components/QuickAdjustSheet.vue";
 import AppCard from "../components/ui/AppCard.vue";
+import ActivityPage from "../pages/ActivityPage.vue";
 import OnboardingPage from "../pages/OnboardingPage.vue";
 import ProfileSettingsPage from "../pages/ProfileSettingsPage.vue";
 
 const props = defineProps<{
   authClient: AuthSessionClientPort;
   sessionService: HouseholdSessionService;
+  activityService: ActivitySessionService;
+  liveSync: LiveSyncPort;
   qrGenerator: QrCodeGeneratorPort;
   qrDecoder: QrDecoderPort;
   platform: PlatformInfoPort;
@@ -28,6 +41,16 @@ const props = defineProps<{
 
 const partner = ref<AuthenticatedPartner | null>(null);
 const session = ref<SessionViewState | null>(null);
+const activityItems = ref<readonly DecryptedActivityItem[]>([]);
+const activityHasMore = ref(false);
+const loadingActivity = ref(false);
+
+const activeTab = ref<AppTab>("activity");
+const adjustSheetOpen = ref(false);
+const adjustSheetKind = ref<PointAdjustmentKind>("bonus");
+const adjustSheetKey = ref(0);
+const liveConnected = ref(false);
+
 const loading = ref(true);
 const busy = ref(false);
 const errorMessage = ref<string | null>(null);
@@ -35,6 +58,72 @@ const savedNotice = ref<string | null>(null);
 const justInitialized = ref(false);
 
 const showIosInstallGuide = props.platform.isIosNonStandalone();
+let disconnectLiveSync: (() => void) | null = null;
+
+async function refreshActivity(rawKey: Uint8Array): Promise<void> {
+  loadingActivity.value = true;
+  try {
+    const page = await props.activityService.listActivity(rawKey, 30);
+    activityItems.value = page.items;
+    activityHasMore.value = page.hasMore;
+  } finally {
+    loadingActivity.value = false;
+  }
+}
+
+async function loadMoreActivity(): Promise<void> {
+  if (session.value?.kind !== "ready" || loadingActivity.value) {
+    return;
+  }
+  const lastSeq = activityItems.value[activityItems.value.length - 1]?.entry.seq;
+  if (lastSeq === undefined) {
+    return;
+  }
+  loadingActivity.value = true;
+  try {
+    const page = await props.activityService.listActivity(session.value.rawKey, 30, lastSeq);
+    activityItems.value = [...activityItems.value, ...page.items];
+    activityHasMore.value = page.hasMore;
+  } finally {
+    loadingActivity.value = false;
+  }
+}
+
+async function silentRefreshIfReady(): Promise<void> {
+  if (partner.value === null) {
+    return;
+  }
+  try {
+    const nextSession = await props.sessionService.load(partner.value);
+    session.value = nextSession;
+    if (nextSession.kind === "ready") {
+      await refreshActivity(nextSession.rawKey);
+    }
+  } catch {
+    return;
+  }
+}
+
+function attachLiveSync(): void {
+  if (disconnectLiveSync !== null) {
+    disconnectLiveSync();
+    disconnectLiveSync = null;
+  }
+  disconnectLiveSync = props.liveSync.connect({
+    onVersionChanged(version: number): void {
+      if (session.value?.kind === "ready" && session.value.household.version >= version) {
+        return;
+      }
+      void silentRefreshIfReady();
+    },
+    onStatusChange(connected: boolean): void {
+      liveConnected.value = connected;
+    },
+    onResume(): void {
+      void silentRefreshIfReady();
+    },
+  });
+}
 
 async function loadAll(): Promise<void> {
   loading.value = true;
@@ -43,7 +132,15 @@ async function loadAll(): Promise<void> {
   try {
     const currentPartner = await props.authClient.getCurrentPartner();
     partner.value = currentPartner;
-    session.value = await props.sessionService.load(currentPartner);
+    const nextSession = await props.sessionService.load(currentPartner);
+    session.value = nextSession;
+    if (nextSession.kind === "ready") {
+      await refreshActivity(nextSession.rawKey);
+    } else {
+      activityItems.value = [];
+      activityHasMore.value = false;
+    }
+    attachLiveSync();
   } catch (error) {
     partner.value = null;
     session.value = null;
@@ -55,6 +152,7 @@ async function loadAll(): Promise<void> {
 
 async function switchDevPartner(slot: PartnerSlot): Promise<void> {
   justInitialized.value = false;
+  adjustSheetOpen.value = false;
   props.authClient.setDevPartnerOverride(slot);
   await loadAll();
 }
@@ -69,12 +167,15 @@ async function handleInitialize(payload: {
   busy.value = true;
   errorMessage.value = null;
   try {
-    session.value = await props.sessionService.initialize(
+    const ready = await props.sessionService.initialize(
       partner.value,
       payload.assignerSlot,
       payload.profile,
     );
+    session.value = ready;
     justInitialized.value = true;
+    activeTab.value = "settings";
+    await refreshActivity(ready.rawKey);
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : "Initialization failed.";
   } finally {
@@ -89,12 +190,15 @@ async function handlePair(rawInput: string): Promise<void> {
   busy.value = true;
   errorMessage.value = null;
   try {
-    session.value = await props.sessionService.pairWithKeyInput(
+    const ready = await props.sessionService.pairWithKeyInput(
       partner.value,
       session.value.household,
       rawInput,
     );
+    session.value = ready;
     justInitialized.value = false;
+    activeTab.value = "activity";
+    await refreshActivity(ready.rawKey);
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : "Pairing failed.";
   } finally {
@@ -123,13 +227,58 @@ async function handleSaveProfile(profile: HouseholdProfile): Promise<void> {
   }
 }
 
+function openAdjustSheet(kind: PointAdjustmentKind): void {
+  errorMessage.value = null;
+  adjustSheetKind.value = kind;
+  adjustSheetKey.value += 1;
+  adjustSheetOpen.value = true;
+}
+
+async function handleAdjustPoints(payload: {
+  kind: PointAdjustmentKind;
+  amount: number;
+  note: string;
+}): Promise<void> {
+  if (session.value?.kind !== "ready") {
+    return;
+  }
+  busy.value = true;
+  errorMessage.value = null;
+  try {
+    const result = await props.activityService.adjustPoints(session.value.rawKey, payload);
+    session.value = {
+      ...session.value,
+      household: result.household,
+    };
+    activityItems.value = [result.item, ...activityItems.value];
+    adjustSheetOpen.value = false;
+    activeTab.value = "activity";
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : "Failed to adjust points.";
+  } finally {
+    busy.value = false;
+  }
+}
+
 onMounted(() => {
   void loadAll();
+});
+
+onUnmounted(() => {
+  if (disconnectLiveSync !== null) {
+    disconnectLiveSync();
+    disconnectLiveSync = null;
+  }
 });
 </script>
 
 <template>
-  <main class="mx-auto flex min-h-dvh max-w-md flex-col justify-between px-5 safe-top safe-bottom">
+  <main
+    :class="[
+      'mx-auto flex min-h-dvh max-w-md flex-col justify-between px-5 safe-top',
+      session?.kind === 'ready' ? 'pb-24' : 'safe-bottom',
+    ]"
+  >
     <div class="space-y-4">
       <header class="space-y-3 py-4">
         <div class="flex items-center gap-3">
@@ -185,23 +334,61 @@ onMounted(() => {
         @pair="handlePair"
       />
 
-      <ProfileSettingsPage
-        v-else
-        :key="`${partner.slot}-${session.household.version}`"
-        :current-slot="partner.slot"
-        :household="session.household"
-        :profile="session.profile"
-        :raw-key="session.rawKey"
-        :qr-generator="qrGenerator"
-        :initially-show-pairing="justInitialized"
-        :busy="busy"
-        :error-message="errorMessage"
-        :saved-notice="savedNotice"
-        @save-profile="handleSaveProfile"
-      />
+      <template v-else>
+        <BalanceHeader
+          :current-slot="partner.slot"
+          :household="session.household"
+          :profile="session.profile"
+          :live-connected="liveConnected"
+          @open-adjust="openAdjustSheet"
+        />
+
+        <ActivityPage
+          v-if="activeTab === 'activity'"
+          :items="activityItems"
+          :has-more="activityHasMore"
+          :loading="loadingActivity"
+          :profile="session.profile"
+          @refresh="refreshActivity(session.rawKey)"
+          @load-more="loadMoreActivity"
+        />
+
+        <ProfileSettingsPage
+          v-else
+          :key="`${partner.slot}-${session.household.version}`"
+          :current-slot="partner.slot"
+          :household="session.household"
+          :profile="session.profile"
+          :raw-key="session.rawKey"
+          :qr-generator="qrGenerator"
+          :initially-show-pairing="justInitialized"
+          :busy="busy"
+          :error-message="errorMessage"
+          :saved-notice="savedNotice"
+          @save-profile="handleSaveProfile"
+        />
+
+        <QuickAdjustSheet
+          :key="adjustSheetKey"
+          :open="adjustSheetOpen"
+          :initial-kind="adjustSheetKind"
+          :current-balance="session.household.balance"
+          :profile="session.profile"
+          :busy="busy"
+          :error-message="errorMessage"
+          @update:open="adjustSheetOpen = $event"
+          @submit="handleAdjustPoints"
+        />
+      </template>
     </div>
 
-    <footer class="py-4 text-center text-xs text-ink-subtle">
+    <BottomTabBar
+      v-if="session?.kind === 'ready'"
+      :active-tab="activeTab"
+      @select="activeTab = $event"
+    />
+
+    <footer v-else class="py-4 text-center text-xs text-ink-subtle">
       iOS &amp; Android PWA &middot; AES-256-GCM End-to-End Encrypted
     </footer>
   </main>

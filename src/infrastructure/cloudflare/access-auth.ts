@@ -92,11 +92,12 @@ export class AccessJwtAuthenticator {
     env: AuthEnvConfig,
   ): Promise<AuthenticatedPartner | null> {
     if (env.DEV_AUTH_BYPASS === "true") {
-      const rawHeader = request.headers.get("X-Dev-Partner");
-      if (rawHeader === null || rawHeader.trim() === "") {
+      const urlPartner = new URL(request.url).searchParams.get("devPartner");
+      const rawValue = request.headers.get("X-Dev-Partner") ?? urlPartner;
+      if (rawValue === null || rawValue.trim() === "") {
         return { slot: "partner_a", devMode: true };
       }
-      const parsedSlot = parsePartnerSlot(rawHeader.trim());
+      const parsedSlot = parsePartnerSlot(rawValue.trim());
       return parsedSlot === null ? null : { slot: parsedSlot, devMode: true };
     }
 
