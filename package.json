@@ -16,6 +16,7 @@
     "test:unit": "vitest run --project unit",
     "test:workers": "vitest run --project workers",
     "icons:generate": "node scripts/generate-icons.mjs",
+    "vapid:generate": "node scripts/generate-vapid.mjs",
     "cf-typegen": "wrangler types",
     "check": "pnpm cf-typegen && pnpm typecheck && pnpm lint && pnpm format:check && pnpm test && pnpm build"
   },
