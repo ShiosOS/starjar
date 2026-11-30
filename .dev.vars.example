@@ -1,0 +1,2 @@
+# Copy to .dev.vars for local development only. Never set DEV_AUTH_BYPASS in production.
+DEV_AUTH_BYPASS=true
