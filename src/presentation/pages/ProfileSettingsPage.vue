@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { KeyRound, ShieldCheck, SlidersHorizontal } from "@lucide/vue";
+import { KeyRound, SlidersHorizontal } from "@lucide/vue";
 import { computed, ref } from "vue";
 import type { QrCodeGeneratorPort } from "../../application/household/household-client-port";
 import type { HouseholdProfile, HouseholdSnapshot } from "../../domain/household/household";
@@ -35,14 +35,6 @@ const currencyEmoji = ref(props.profile.currencyEmoji);
 
 const isAssigner = computed(() => props.currentSlot === props.household.assignerSlot);
 
-const activePartnerName = computed(() =>
-  props.currentSlot === "partner_a" ? props.profile.partnerAName : props.profile.partnerBName,
-);
-
-const activeRoleLabel = computed(() =>
-  isAssigner.value ? props.profile.assignerRoleLabel : props.profile.earnerRoleLabel,
-);
-
 function submitProfile(): void {
   emit("saveProfile", {
     partnerAName: partnerAName.value,
@@ -58,26 +50,13 @@ function submitProfile(): void {
 <template>
   <div class="space-y-4">
     <AppCard class="space-y-3">
-      <div class="flex items-center justify-between gap-3">
-        <div>
-          <p class="text-xs font-medium text-ink-subtle">
-            {{ activePartnerName }} &middot; {{ activeRoleLabel }}
-          </p>
-          <p class="mt-1 text-3xl font-bold tracking-tight text-ink">
-            {{ household.balance }}
-            <span class="text-base font-medium text-ink-muted">
-              {{ profile.currencyEmoji }} {{ profile.currencyName }}
-            </span>
-          </p>
-        </div>
-        <div
-          class="flex items-center gap-1.5 rounded-full bg-surface px-3 py-1 text-xs font-medium text-positive"
-        >
-          <ShieldCheck class="h-3.5 w-3.5" />
-          <span>E2EE</span>
-        </div>
+      <div class="flex items-center gap-2">
+        <KeyRound class="h-4 w-4 text-warning" />
+        <h2 class="text-sm font-semibold text-ink">Encryption &amp; Device Pairing</h2>
       </div>
-
+      <p class="text-xs leading-relaxed text-ink-subtle">
+        Show your QR code to pair your partner's phone or copy your Recovery Key for safe backup.
+      </p>
       <AppButton variant="secondary" size="sm" @click="showPairing = !showPairing">
         <KeyRound class="mr-1.5 h-3.5 w-3.5" />
         {{ showPairing ? "Hide Pairing QR & Recovery Key" : "Pair Second Phone / Recovery Key" }}
