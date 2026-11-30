@@ -1,5 +1,12 @@
 import { DurableObject } from "cloudflare:workers";
 import {
+  adjustPoints,
+  listActivity,
+  type ActivityPageDto,
+  type AdjustPointsCommand,
+  type AdjustPointsResult,
+} from "../../application/activity/use-cases";
+import {
   getHouseholdState,
   initializeHousehold,
   updateHouseholdProfile,
@@ -33,6 +40,35 @@ export class HouseholdDurableObject extends DurableObject<Env> {
     this.#uow = new SqliteHouseholdUnitOfWork(ctx.storage);
   }
 
+  public override fetch(request: Request): Response {
+    if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+      return new Response("Not Found", { status: 404 });
+    }
+    const pair = new WebSocketPair();
+    const client = pair[0];
+    const server = pair[1];
+    this.ctx.acceptWebSocket(server);
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  public override webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): void {
+    if (message === "ping") {
+      try {
+        ws.send("pong");
+      } catch {
+        return;
+      }
+    }
+  }
+
+  public override webSocketClose(ws: WebSocket, code: number, reason: string): void {
+    try {
+      ws.close(code, reason);
+    } catch {
+      return;
+    }
+  }
+
   public checkHealth(): HealthStatus {
     const row = this.ctx.storage.sql.exec<{ ok: number }>("SELECT 1 AS ok").one();
     return createHealthStatus(row.ok);
@@ -43,12 +79,45 @@ export class HouseholdDurableObject extends DurableObject<Env> {
   }
 
   public initializeHousehold(command: InitializeHouseholdCommand): DoResult<HouseholdStateDto> {
-    return executeDomainAction(() => initializeHousehold(this.#uow, command, Date.now()));
+    const result = executeDomainAction(() => initializeHousehold(this.#uow, command, Date.now()));
+    if (result.ok && result.data.initialized) {
+      this.#broadcastStateUpdated(result.data.household.version);
+    }
+    return result;
   }
 
   public updateHouseholdProfile(
     command: UpdateHouseholdProfileCommand,
   ): DoResult<HouseholdStateDto> {
-    return executeDomainAction(() => updateHouseholdProfile(this.#uow, command, Date.now()));
+    const result = executeDomainAction(() =>
+      updateHouseholdProfile(this.#uow, command, Date.now()),
+    );
+    if (result.ok && result.data.initialized) {
+      this.#broadcastStateUpdated(result.data.household.version);
+    }
+    return result;
+  }
+
+  public adjustPoints(command: AdjustPointsCommand): DoResult<AdjustPointsResult> {
+    const result = executeDomainAction(() => adjustPoints(this.#uow, command, Date.now()));
+    if (result.ok && !result.data.replayed) {
+      this.#broadcastStateUpdated(result.data.household.version);
+    }
+    return result;
+  }
+
+  public listActivity(limit?: number, beforeSeq?: number): DoResult<ActivityPageDto> {
+    return executeDomainAction(() => listActivity(this.#uow, limit, beforeSeq));
+  }
+
+  #broadcastStateUpdated(version: number): void {
+    const payload = JSON.stringify({ type: "state_updated", version });
+    for (const socket of this.ctx.getWebSockets()) {
+      try {
+        socket.send(payload);
+      } catch {
+        continue;
+      }
+    }
   }
 }
