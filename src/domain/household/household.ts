@@ -54,6 +54,16 @@ export interface AdjustPointsInput {
   readonly nowMs: number;
 }
 
+export type RoleSwapBalanceMode = "keep" | "reset";
+
+export interface SwapRolesInput {
+  readonly actor: PartnerSlot;
+  readonly balanceMode: RoleSwapBalanceMode;
+  readonly resetEntryId: string;
+  readonly swapEntryId: string;
+  readonly nowMs: number;
+}
+
 function validateLabel(raw: string, fieldName: string, maxLength: number): string {
   const trimmed = raw.trim();
   if (trimmed.length === 0 || trimmed.length > maxLength) {
@@ -73,6 +83,14 @@ function validateTimezone(raw: string): string {
   return trimmed;
 }
 
+function validateEntryId(raw: string, label: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.length === 0 || trimmed.length > 64) {
+    throw new DomainError("INVALID_INPUT", `${label} must be non-empty.`);
+  }
+  return trimmed;
+}
+
 export function validateHouseholdProfile(profile: HouseholdProfile): HouseholdProfile {
   return {
     partnerAName: validateLabel(profile.partnerAName, "Partner A name", 40),
@@ -85,7 +103,7 @@ export function validateHouseholdProfile(profile: HouseholdProfile): HouseholdPr
 }
 
 export class Household {
-  readonly #assignerSlot: PartnerSlot;
+  #assignerSlot: PartnerSlot;
   #balance: number;
   readonly #keyFingerprint: string;
   #encryptedProfile: CipherEnvelope;
@@ -152,10 +170,7 @@ export class Household {
   public adjustPoints(input: AdjustPointsInput): NewActivityEntry {
     this.assertAssigner(input.actor);
     const amount = validatePositivePointAmount(input.amount);
-    const entryId = input.entryId.trim();
-    if (entryId.length === 0 || entryId.length > 64) {
-      throw new DomainError("INVALID_INPUT", "Activity entry ID must be non-empty.");
-    }
+    const entryId = validateEntryId(input.entryId, "Activity entry ID");
 
     const delta = input.kind === "bonus" ? amount : -amount;
     this.#balance += delta;
@@ -172,6 +187,45 @@ export class Household {
       encryptedMeta: input.encryptedMeta,
       createdAt: input.nowMs,
     };
+  }
+
+  public swapRoles(input: SwapRolesInput): readonly NewActivityEntry[] {
+    this.assertAssigner(input.actor);
+    const swapEntryId = validateEntryId(input.swapEntryId, "Role swap entry ID");
+    const entries: NewActivityEntry[] = [];
+
+    if (input.balanceMode === "reset" && this.#balance !== 0) {
+      const resetEntryId = validateEntryId(input.resetEntryId, "Balance reset entry ID");
+      const resetDelta = -this.#balance;
+      this.#balance = 0;
+      entries.push({
+        id: resetEntryId,
+        entryType: "balance_reset",
+        delta: resetDelta,
+        balanceAfter: 0,
+        actorSlot: input.actor,
+        refId: null,
+        encryptedMeta: null,
+        createdAt: input.nowMs,
+      });
+    }
+
+    this.#assignerSlot = this.#assignerSlot === "partner_a" ? "partner_b" : "partner_a";
+    this.#version += 1;
+    this.#updatedAt = input.nowMs;
+
+    entries.push({
+      id: swapEntryId,
+      entryType: "role_swapped",
+      delta: 0,
+      balanceAfter: this.#balance,
+      actorSlot: input.actor,
+      refId: null,
+      encryptedMeta: null,
+      createdAt: input.nowMs,
+    });
+
+    return entries;
   }
 
   public toSnapshot(): HouseholdSnapshot {
