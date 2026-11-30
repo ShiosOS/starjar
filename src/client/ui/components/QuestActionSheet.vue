@@ -41,16 +41,9 @@ function submitForm(): void {
     :title="
       mode === 'complete'
         ? item?.quest.requiresApproval
-          ? 'Submit Quest for Approval'
-          : 'Complete Quest'
-        : 'Send Quest Back'
-    "
-    :description="
-      mode === 'complete'
-        ? item?.quest.requiresApproval
-          ? `Your encrypted check-in note will be sent to ${profile.assignerRoleLabel} for review.`
-          : `Earn +${item?.quest.points ?? 0} ${profile.currencyEmoji} ${profile.currencyName} immediately.`
-        : `Return this quest to open with an optional encrypted feedback note.`
+          ? 'Submit Task'
+          : 'Complete Task'
+        : 'Send Task Back'
     "
     @update:open="emit('update:open', $event)"
   >
@@ -68,16 +61,14 @@ function submitForm(): void {
           v-if="mode === 'reject' && item.pendingNote !== null"
           class="mt-2 rounded-xl bg-surface-card px-3 py-2 text-xs text-ink-muted"
         >
-          Check-in note: &ldquo;{{ item.pendingNote }}&rdquo;
+          Note: &ldquo;{{ item.pendingNote }}&rdquo;
         </p>
       </div>
 
       <AppInput
         id="quest-action-note"
         v-model="note"
-        :label="
-          mode === 'complete' ? 'Check-in Note (optional, E2EE)' : 'Feedback Note (optional, E2EE)'
-        "
+        :label="mode === 'complete' ? 'Note' : 'Feedback'"
         :placeholder="
           mode === 'complete'
             ? 'All done and tidied up!'
@@ -104,9 +95,9 @@ function submitForm(): void {
             ? "Saving..."
             : mode === "complete"
               ? item.quest.requiresApproval
-                ? "Submit for Approval"
-                : `Complete & Earn +${item.quest.points} ${profile.currencyName}`
-              : "Send Back to Open"
+                ? "Submit Task"
+                : `Done · +${item.quest.points} ${profile.currencyName}`
+              : "Send Back"
         }}
       </AppButton>
     </form>

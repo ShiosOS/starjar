@@ -62,8 +62,7 @@ function submitPin(): void {
     </div>
 
     <p class="text-xs leading-relaxed text-ink-subtle">
-      Blur the screen automatically when you switch apps and optionally require a salted local
-      4-digit PIN on this device. Zero network calls.
+      Hide the screen when switching apps or require a 4-digit PIN on this device.
     </p>
 
     <div class="flex items-center justify-between gap-2 border-t border-border pt-3">

@@ -28,13 +28,65 @@ export const HOUSEHOLD_PROFILE_LIMITS = {
 } as const;
 
 export const DEFAULT_HOUSEHOLD_PROFILE: HouseholdProfile = {
-  memberAName: "Member A",
-  memberBName: "Member B",
-  assignerRoleLabel: "Assigner",
+  memberAName: "Alex",
+  memberBName: "Sam",
+  assignerRoleLabel: "Organizer",
   earnerRoleLabel: "Earner",
   currencyName: "Points",
   currencyEmoji: "✨",
 };
+
+export type HouseholdPresetId = "parent_kid" | "partners" | "roommates" | "custom";
+
+export interface HouseholdPreset {
+  readonly id: HouseholdPresetId;
+  readonly label: string;
+  readonly profile: HouseholdProfile | null;
+}
+
+export const HOUSEHOLD_PRESETS: readonly HouseholdPreset[] = [
+  {
+    id: "parent_kid",
+    label: "Parent & Kid",
+    profile: {
+      memberAName: "Parent",
+      memberBName: "Kid",
+      assignerRoleLabel: "Parent",
+      earnerRoleLabel: "Kid",
+      currencyName: "Stars",
+      currencyEmoji: "⭐",
+    },
+  },
+  {
+    id: "partners",
+    label: "Partners",
+    profile: {
+      memberAName: "Alex",
+      memberBName: "Sam",
+      assignerRoleLabel: "Organizer",
+      earnerRoleLabel: "Earner",
+      currencyName: "Points",
+      currencyEmoji: "✨",
+    },
+  },
+  {
+    id: "roommates",
+    label: "Roommates",
+    profile: {
+      memberAName: "Alex",
+      memberBName: "Sam",
+      assignerRoleLabel: "Organizer",
+      earnerRoleLabel: "Earner",
+      currencyName: "Points",
+      currencyEmoji: "🏡",
+    },
+  },
+  {
+    id: "custom",
+    label: "Custom",
+    profile: null,
+  },
+];
 
 export function memberDisplayName(profile: HouseholdProfile, slot: MemberSlot): string {
   return slot === "member_a" ? profile.memberAName : profile.memberBName;

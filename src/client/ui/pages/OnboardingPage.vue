@@ -72,16 +72,18 @@ function roleChoiceClass(slot: MemberSlot): string {
     <AppCard v-if="mode === 'uninitialized'" class="space-y-4">
       <div class="flex items-center gap-2">
         <Sparkles class="h-4 w-4 text-warning" />
-        <h2 class="text-base font-semibold text-ink">Set Up Your Private Household</h2>
+        <h2 class="text-base font-semibold text-ink">Set Up Your Household</h2>
       </div>
       <p class="text-xs leading-relaxed text-ink-subtle">
-        We'll generate a random 256-bit encryption key on this device. All names, role labels,
-        quests, and rewards are encrypted end-to-end before leaving your phone.
+        Pick a preset or customize your names, roles, and points. Everything stays private to your
+        devices.
       </p>
 
       <form class="space-y-3" @submit.prevent="submitInit">
         <div class="space-y-1.5">
-          <span class="block text-xs font-medium text-ink-muted">Who starts as Assigner?</span>
+          <span class="block text-xs font-medium text-ink-muted">
+            Who starts as {{ profileDraft.assignerRoleLabel }}?
+          </span>
           <div class="grid grid-cols-2 gap-2">
             <button
               type="button"
@@ -91,7 +93,7 @@ function roleChoiceClass(slot: MemberSlot): string {
               ]"
               @click="assignerSlot = 'member_a'"
             >
-              Member A
+              {{ profileDraft.memberAName.trim() || "Member A" }}
             </button>
             <button
               type="button"
@@ -101,7 +103,7 @@ function roleChoiceClass(slot: MemberSlot): string {
               ]"
               @click="assignerSlot = 'member_b'"
             >
-              Member B
+              {{ profileDraft.memberBName.trim() || "Member B" }}
             </button>
           </div>
         </div>
@@ -113,7 +115,7 @@ function roleChoiceClass(slot: MemberSlot): string {
         </p>
 
         <AppButton type="submit" block :disabled="busy">
-          {{ busy ? "Creating Encrypted Household..." : "Create Household & Encryption Key" }}
+          {{ busy ? "Setting Up..." : "Start Household" }}
         </AppButton>
       </form>
     </AppCard>
@@ -129,11 +131,10 @@ function roleChoiceClass(slot: MemberSlot): string {
       <AppCard class="space-y-4">
         <div class="flex items-center gap-2">
           <KeyRound class="h-4 w-4 text-warning" />
-          <h2 class="text-base font-semibold text-ink">Pair This Device</h2>
+          <h2 class="text-base font-semibold text-ink">Join Your Household</h2>
         </div>
         <p class="text-xs leading-relaxed text-ink-subtle">
-          Your household is already initialized and end-to-end encrypted. Scan the QR code on your
-          member's phone or paste your Recovery Key below to unlock.
+          Scan the QR code from the other device or paste your Backup Code below.
         </p>
 
         <AppButton
@@ -144,14 +145,14 @@ function roleChoiceClass(slot: MemberSlot): string {
           @click="scannerOpen = true"
         >
           <QrCode class="mr-2 h-4 w-4" />
-          Scan Pairing QR Code
+          Scan QR Code
         </AppButton>
 
         <form class="space-y-3" @submit.prevent="submitPair">
           <AppInput
             id="pair-recovery-key"
             v-model="recoveryInput"
-            label="Or Paste Recovery Key"
+            label="Backup Code"
             placeholder="XXXXX-XXXXX-XXXXX-..."
             :maxlength="120"
             :disabled="busy"
@@ -163,7 +164,7 @@ function roleChoiceClass(slot: MemberSlot): string {
           </p>
 
           <AppButton type="submit" block :disabled="busy || recoveryInput.trim().length === 0">
-            {{ busy ? "Verifying & Decrypting..." : "Unlock Household" }}
+            {{ busy ? "Unlocking..." : "Join Household" }}
           </AppButton>
         </form>
       </AppCard>

@@ -64,7 +64,7 @@ function submitProfile(): void {
     <AppCard class="space-y-3">
       <div class="flex items-center gap-2">
         <ArrowLeftRight class="h-4 w-4 text-accent" />
-        <h2 class="text-sm font-semibold text-ink">Role Mode</h2>
+        <h2 class="text-sm font-semibold text-ink">Roles</h2>
       </div>
       <div class="grid grid-cols-2 gap-2.5 text-xs">
         <div class="rounded-2xl border border-border bg-surface p-3">
@@ -86,22 +86,19 @@ function submitProfile(): void {
         <ArrowLeftRight class="mr-1.5 h-3.5 w-3.5" />
         Swap Roles
       </AppButton>
-      <p v-else class="text-xs text-ink-subtle">
-        Only the current {{ profile.assignerRoleLabel }} can initiate a role swap.
-      </p>
     </AppCard>
 
     <AppCard class="space-y-3">
       <div class="flex items-center gap-2">
         <KeyRound class="h-4 w-4 text-warning" />
-        <h2 class="text-sm font-semibold text-ink">Encryption &amp; Device Pairing</h2>
+        <h2 class="text-sm font-semibold text-ink">Add Another Device</h2>
       </div>
       <p class="text-xs leading-relaxed text-ink-subtle">
-        Show your QR code to pair your member's phone or copy your Recovery Key for safe backup.
+        Show a QR code to link another phone or save your Backup Code somewhere safe.
       </p>
       <AppButton variant="secondary" size="sm" @click="showPairing = !showPairing">
         <KeyRound class="mr-1.5 h-3.5 w-3.5" />
-        {{ showPairing ? "Hide Pairing QR & Recovery Key" : "Pair Second Phone / Recovery Key" }}
+        {{ showPairing ? "Hide Backup Code" : "Show Pairing QR & Backup Code" }}
       </AppButton>
     </AppCard>
 
@@ -120,22 +117,14 @@ function submitProfile(): void {
       @lock-now="emit('lockNow')"
     />
 
-    <AppCard class="space-y-4">
+    <AppCard v-if="isAssigner" data-testid="household-labels-card" class="space-y-4">
       <div class="flex items-center gap-2">
         <SlidersHorizontal class="h-4 w-4 text-accent" />
-        <h2 class="text-sm font-semibold text-ink">Encrypted Household Labels</h2>
+        <h2 class="text-sm font-semibold text-ink">Household Labels</h2>
       </div>
 
       <form class="space-y-3" @submit.prevent="submitProfile">
-        <HouseholdProfileFields
-          v-model="profileDraft"
-          id-prefix="profile"
-          :disabled="!isAssigner || busy"
-        />
-
-        <p v-if="!isAssigner" class="text-xs text-ink-subtle">
-          Only the current {{ profile.assignerRoleLabel }} can edit household labels.
-        </p>
+        <HouseholdProfileFields v-model="profileDraft" id-prefix="profile" :disabled="busy" />
 
         <p v-if="errorMessage !== null" role="alert" class="text-xs text-danger">
           {{ errorMessage }}
@@ -145,8 +134,8 @@ function submitProfile(): void {
           {{ savedNotice }}
         </p>
 
-        <AppButton v-if="isAssigner" type="submit" block :disabled="busy">
-          {{ busy ? "Encrypting & Saving..." : "Save Encrypted Labels" }}
+        <AppButton type="submit" block :disabled="busy">
+          {{ busy ? "Saving..." : "Save Labels" }}
         </AppButton>
       </form>
     </AppCard>

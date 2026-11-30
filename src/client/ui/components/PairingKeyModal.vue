@@ -42,16 +42,16 @@ onMounted(() => {
     <div class="flex items-center justify-between gap-2">
       <div class="flex items-center gap-2">
         <KeyRound class="h-4 w-4 text-warning" />
-        <h2 class="text-sm font-semibold text-ink">Pair Member &amp; Recovery Key</h2>
+        <h2 class="text-sm font-semibold text-ink">Link Device &amp; Backup Code</h2>
       </div>
-      <AppButton variant="ghost" size="sm" aria-label="Close pairing key" @click="emit('close')">
+      <AppButton variant="ghost" size="sm" aria-label="Close backup code" @click="emit('close')">
         <X class="h-4 w-4" />
       </AppButton>
     </div>
 
     <p class="text-xs leading-relaxed text-ink-subtle">
-      Scan this QR code from your member's phone inside Our Points, or save the Recovery Key in your
-      password manager. Your encryption key never leaves your devices.
+      Scan this QR code on another device, or keep the Backup Code in a password manager. Your
+      private key stays only on your devices.
     </p>
 
     <div class="flex justify-center">
@@ -72,7 +72,7 @@ onMounted(() => {
     </div>
 
     <div class="rounded-2xl border border-border bg-surface p-3">
-      <p class="text-xs font-medium text-ink-subtle">Recovery Key (Base32 + CRC-16)</p>
+      <p class="text-xs font-medium text-ink-subtle">Backup Code</p>
       <p
         data-testid="recovery-key-value"
         class="mt-1.5 font-mono text-xs leading-relaxed break-all text-ink select-all"
@@ -84,7 +84,7 @@ onMounted(() => {
     <AppButton variant="secondary" block @click="copyRecoveryKey">
       <Check v-if="copied" class="mr-2 h-4 w-4" />
       <Copy v-else class="mr-2 h-4 w-4" />
-      {{ copied ? "Copied Recovery Key" : "Copy Recovery Key" }}
+      {{ copied ? "Copied Backup Code" : "Copy Backup Code" }}
     </AppButton>
   </AppCard>
 </template>

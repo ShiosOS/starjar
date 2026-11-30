@@ -104,7 +104,7 @@ function formatDelta(type: ActivityType, delta: number): string {
     <div class="flex items-center justify-between gap-2">
       <div class="flex items-center gap-2">
         <History class="h-4 w-4 text-accent" />
-        <h2 class="text-sm font-semibold text-ink">Activity</h2>
+        <h2 class="text-sm font-semibold text-ink">History</h2>
       </div>
       <AppButton variant="ghost" size="sm" :disabled="loading" @click="emit('refresh')">
         <RefreshCw :class="['h-3.5 w-3.5', loading ? 'animate-spin' : '']" />
@@ -112,7 +112,7 @@ function formatDelta(type: ActivityType, delta: number): string {
     </div>
 
     <p v-if="items.length === 0 && !loading" class="py-6 text-center text-xs text-ink-subtle">
-      No activity yet. Bonus awards, deductions, quests, and redemptions will appear here.
+      No history yet. Completed tasks, bonuses, deductions, and rewards will show up here.
     </p>
 
     <ul v-else class="divide-y divide-border">

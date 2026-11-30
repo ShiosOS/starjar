@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Minus, Plus, ShieldCheck, Wifi, WifiOff } from "@lucide/vue";
+import { Minus, Plus, WifiOff } from "@lucide/vue";
 import { computed } from "vue";
 import type { PointAdjustmentKind } from "../../../shared/domain/activity/activity-entry";
 import {
@@ -33,6 +33,7 @@ const activeRoleLabel = computed(() =>
   roleLabelForMember(props.profile, props.household.assignerSlot, props.currentSlot),
 );
 const earnerName = computed(() => earnerDisplayName(props.profile, props.household.assignerSlot));
+const showConnectionPill = computed(() => props.offline || !props.liveConnected);
 </script>
 
 <template>
@@ -40,7 +41,10 @@ const earnerName = computed(() => earnerDisplayName(props.profile, props.househo
     <div class="flex items-start justify-between gap-3">
       <div>
         <p class="text-xs font-medium text-ink-subtle">
-          {{ activeMemberName }} &middot; {{ activeRoleLabel }}
+          <template v-if="activeMemberName === activeRoleLabel">
+            {{ activeMemberName }}
+          </template>
+          <template v-else> {{ activeMemberName }} &middot; {{ activeRoleLabel }} </template>
         </p>
         <p class="mt-1 flex items-baseline gap-2">
           <span
@@ -67,24 +71,16 @@ const earnerName = computed(() => earnerDisplayName(props.profile, props.househo
         </p>
       </div>
 
-      <div class="flex flex-col items-end gap-1.5">
-        <span
-          class="inline-flex items-center gap-1 rounded-full bg-surface px-2.5 py-1 text-xs font-medium text-positive"
-        >
-          <ShieldCheck class="h-3.5 w-3.5" />
-          E2EE
-        </span>
-        <span
-          :class="[
-            'inline-flex items-center gap-1 text-xs',
-            offline ? 'text-warning' : liveConnected ? 'text-positive' : 'text-ink-subtle',
-          ]"
-        >
-          <Wifi v-if="!offline && liveConnected" class="h-3 w-3" />
-          <WifiOff v-else class="h-3 w-3" />
-          {{ offline ? "Offline" : liveConnected ? "Live" : "Syncing" }}
-        </span>
-      </div>
+      <span
+        v-if="showConnectionPill"
+        :class="[
+          'inline-flex items-center gap-1 rounded-full bg-surface px-2.5 py-1 text-xs font-medium',
+          offline ? 'text-warning' : 'text-ink-subtle',
+        ]"
+      >
+        <WifiOff class="h-3 w-3" />
+        {{ offline ? "Offline" : "Reconnecting" }}
+      </span>
     </div>
 
     <div v-if="isAssigner" class="grid grid-cols-2 gap-2.5">
@@ -95,7 +91,7 @@ const earnerName = computed(() => earnerDisplayName(props.profile, props.househo
         @click="emit('openAdjust', 'bonus')"
       >
         <Plus class="mr-1.5 h-4 w-4" />
-        Award Bonus
+        Bonus
       </AppButton>
       <AppButton
         variant="secondary"

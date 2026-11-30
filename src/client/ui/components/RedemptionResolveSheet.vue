@@ -38,12 +38,7 @@ function submitForm(): void {
 <template>
   <AppSheet
     :open="open && item !== null"
-    :title="mode === 'fulfill' ? 'Mark Reward Fulfilled' : 'Refund Redemption'"
-    :description="
-      mode === 'fulfill'
-        ? 'Marks this treat as delivered without changing the current balance.'
-        : `Credits +${item?.redemption.cost ?? 0} ${profile.currencyEmoji} ${profile.currencyName} back and restores stock if limited.`
-    "
+    :title="mode === 'fulfill' ? 'Mark Reward Delivered' : 'Refund Reward'"
     @update:open="emit('update:open', $event)"
   >
     <form v-if="item !== null" class="space-y-4" @submit.prevent="submitForm">
@@ -59,13 +54,9 @@ function submitForm(): void {
       <AppInput
         id="redemption-resolve-note"
         v-model="note"
-        :label="
-          mode === 'fulfill'
-            ? 'Fulfillment Note (optional, E2EE)'
-            : 'Refund Reason (optional, E2EE)'
-        "
+        :label="mode === 'fulfill' ? 'Note' : 'Reason'"
         :placeholder="
-          mode === 'fulfill' ? 'Booked for Friday night!' : 'Rain check — refunded for next week'
+          mode === 'fulfill' ? 'Movie night is set for Friday!' : 'Rain check — refunded for later'
         "
         :maxlength="280"
         :disabled="busy"
@@ -87,7 +78,7 @@ function submitForm(): void {
           busy
             ? "Saving..."
             : mode === "fulfill"
-              ? "Confirm Fulfilled"
+              ? "Mark Delivered"
               : `Refund +${item.redemption.cost} ${profile.currencyName}`
         }}
       </AppButton>

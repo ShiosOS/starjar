@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Sparkles } from "@lucide/vue";
+import { Settings, Sparkles } from "@lucide/vue";
 import { onMounted, onUnmounted, ref } from "vue";
 import type { PointAdjustmentKind } from "../../../shared/domain/activity/activity-entry";
 import type {
@@ -34,6 +34,7 @@ import ActivityPage from "../pages/ActivityPage.vue";
 import OnboardingPage from "../pages/OnboardingPage.vue";
 import ProfileSettingsPage from "../pages/ProfileSettingsPage.vue";
 import QuestsPage from "../pages/QuestsPage.vue";
+import RulesPage from "../pages/RulesPage.vue";
 import ShopPage from "../pages/ShopPage.vue";
 import { provideAppController } from "../stores/use-app";
 
@@ -49,7 +50,7 @@ const { controller, state } = provideAppController({
   qrDecoder: props.qrDecoder,
 });
 
-const activeTab = ref<AppTab>("quests");
+const activeTab = ref<AppTab>("tasks");
 const adjustSheetOpen = ref(false);
 const adjustSheetKind = ref<PointAdjustmentKind>("bonus");
 const adjustSheetKey = ref(0);
@@ -97,7 +98,7 @@ async function handleInitialize(payload: {
 async function handlePair(rawInput: string): Promise<void> {
   const ok = await controller.pairWithKeyInput(rawInput);
   if (ok) {
-    activeTab.value = "quests";
+    activeTab.value = "tasks";
   }
 }
 
@@ -116,7 +117,7 @@ async function handleAdjustPoints(payload: {
   const ok = await controller.adjustPoints(payload);
   if (ok) {
     adjustSheetOpen.value = false;
-    activeTab.value = "activity";
+    activeTab.value = "history";
   }
 }
 
@@ -130,7 +131,7 @@ async function handleSwapRoles(balanceMode: RoleSwapBalanceMode): Promise<void> 
   const ok = await controller.swapRoles(balanceMode);
   if (ok) {
     roleSwapSheetOpen.value = false;
-    activeTab.value = "activity";
+    activeTab.value = "history";
   }
 }
 
@@ -277,16 +278,31 @@ onUnmounted(() => {
   >
     <div class="space-y-4">
       <header class="space-y-3 py-4">
-        <div class="flex items-center gap-3">
-          <div
-            class="flex h-11 w-11 items-center justify-center rounded-2xl bg-accent-soft text-warning shadow-md"
-          >
-            <Sparkles class="h-5 w-5" />
-          </div>
-          <div>
+        <div class="flex items-center justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <div
+              class="flex h-10 w-10 items-center justify-center rounded-2xl bg-accent-soft text-warning shadow-md"
+            >
+              <Sparkles class="h-5 w-5" />
+            </div>
             <h1 class="text-lg font-semibold tracking-tight text-ink">Our Points</h1>
-            <p class="text-xs text-ink-subtle">Private end-to-end encrypted couples PWA</p>
           </div>
+
+          <button
+            v-if="state.session?.kind === 'ready'"
+            type="button"
+            aria-label="Settings"
+            data-testid="settings-gear-button"
+            :class="[
+              'flex h-10 w-10 items-center justify-center rounded-2xl border transition',
+              activeTab === 'settings'
+                ? 'border-accent bg-accent-soft text-accent'
+                : 'border-border bg-surface-card text-ink-subtle hover:text-ink',
+            ]"
+            @click="activeTab = activeTab === 'settings' ? 'tasks' : 'settings'"
+          >
+            <Settings class="h-5 w-5" />
+          </button>
         </div>
 
         <DevMemberSwitcher
@@ -300,7 +316,7 @@ onUnmounted(() => {
       </header>
 
       <AppCard v-if="state.loading">
-        <p class="text-sm text-ink-muted">Loading encrypted household...</p>
+        <p class="text-sm text-ink-muted">Loading your household...</p>
       </AppCard>
 
       <AppCard v-else-if="state.member === null || state.session === null">
@@ -343,7 +359,7 @@ onUnmounted(() => {
         />
 
         <QuestsPage
-          v-if="activeTab === 'quests'"
+          v-if="activeTab === 'tasks'"
           :current-slot="state.member.slot"
           :household="state.session.household"
           :profile="state.session.profile"
@@ -358,8 +374,10 @@ onUnmounted(() => {
           @open-reject="openRejectQuestSheet"
         />
 
+        <RulesPage v-else-if="activeTab === 'rules'" />
+
         <ShopPage
-          v-else-if="activeTab === 'shop'"
+          v-else-if="activeTab === 'rewards'"
           :current-slot="state.member.slot"
           :household="state.session.household"
           :profile="state.session.profile"
@@ -374,7 +392,7 @@ onUnmounted(() => {
         />
 
         <ActivityPage
-          v-else-if="activeTab === 'activity'"
+          v-else-if="activeTab === 'history'"
           :items="state.activityItems"
           :has-more="state.activityHasMore && !state.isOffline"
           :loading="state.loadingActivity"
@@ -485,7 +503,7 @@ onUnmounted(() => {
     />
 
     <footer v-else class="py-4 text-center text-xs text-ink-subtle">
-      iOS &amp; Android PWA &middot; AES-256-GCM End-to-End Encrypted
+      Private household points &amp; rewards
     </footer>
   </main>
 
