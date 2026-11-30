@@ -1,0 +1,350 @@
+import type {
+  ActivityEntry,
+  PointAdjustmentKind,
+} from "../../shared/domain/activity/activity-entry";
+import type {
+  PrivacyLockConfig,
+  ThemePreference,
+} from "../../shared/domain/device/device-preferences";
+import type {
+  HouseholdProfile,
+  HouseholdSnapshot,
+  RoleSwapBalanceMode,
+} from "../../shared/domain/household/household";
+import type { AuthenticatedPartner, PartnerSlot } from "../../shared/domain/household/partner-slot";
+import type {
+  DiscreetModeConfig,
+  NotificationEventType,
+  PushSubscriptionRecord,
+} from "../../shared/domain/notifications/notification-event";
+import type { AadContext, CipherEnvelope } from "../../shared/domain/privacy/cipher-envelope";
+import type { QuestPayload, QuestSnapshot } from "../../shared/domain/quests/quest";
+import type { RecurrenceSchedule } from "../../shared/domain/quests/recurrence";
+import type { RedemptionSnapshot } from "../../shared/domain/rewards/redemption";
+import type { RewardPayload, RewardSnapshot } from "../../shared/domain/rewards/reward";
+
+export type HouseholdStateDto =
+  | { readonly initialized: false }
+  | { readonly initialized: true; readonly household: HouseholdSnapshot };
+
+export interface ActivityPageDto {
+  readonly entries: readonly ActivityEntry[];
+  readonly hasMore: boolean;
+}
+
+export interface QuestListDto {
+  readonly quests: readonly QuestSnapshot[];
+}
+
+export interface QuestMutationDto {
+  readonly quest: QuestSnapshot;
+  readonly version: number;
+}
+
+export interface QuestActionResponseDto {
+  readonly household: HouseholdSnapshot;
+  readonly quest: QuestSnapshot;
+  readonly entry: ActivityEntry | null;
+}
+
+export interface ShopDto {
+  readonly rewards: readonly RewardSnapshot[];
+  readonly redemptions: readonly RedemptionSnapshot[];
+}
+
+export interface RewardMutationDto {
+  readonly reward: RewardSnapshot;
+  readonly version: number;
+}
+
+export interface RedemptionActionResponseDto {
+  readonly household: HouseholdSnapshot;
+  readonly reward: RewardSnapshot | null;
+  readonly redemption: RedemptionSnapshot;
+  readonly entry: ActivityEntry | null;
+}
+
+export interface PushConfigDto {
+  readonly vapidPublicKey: string | null;
+  readonly configured: boolean;
+}
+
+export interface PushDispatchResult {
+  readonly sent: number;
+  readonly pruned: number;
+  readonly skipped: number;
+}
+
+export interface SwapRolesResponseDto {
+  readonly household: HouseholdSnapshot;
+  readonly entries: readonly ActivityEntry[];
+}
+
+export interface AdjustPointsResponseDto {
+  readonly household: HouseholdSnapshot;
+  readonly entry: ActivityEntry;
+}
+
+export interface ClientApiPort {
+  getDevPartnerOverride(): PartnerSlot;
+  setDevPartnerOverride(slot: PartnerSlot): void;
+  getCurrentPartner(): Promise<AuthenticatedPartner>;
+  getHouseholdState(): Promise<HouseholdStateDto>;
+  initializeHousehold(request: {
+    readonly assignerSlot: PartnerSlot;
+    readonly keyFingerprint: string;
+    readonly encryptedProfile: CipherEnvelope;
+    readonly timezone: string;
+  }): Promise<HouseholdStateDto>;
+  updateHouseholdProfile(request: {
+    readonly encryptedProfile: CipherEnvelope;
+    readonly timezone?: string;
+  }): Promise<HouseholdStateDto>;
+  swapRoles(request: {
+    readonly balanceMode: RoleSwapBalanceMode;
+    readonly resetEntryId: string;
+    readonly swapEntryId: string;
+    readonly idempotencyKey: string;
+  }): Promise<SwapRolesResponseDto>;
+  adjustPoints(request: {
+    readonly kind: PointAdjustmentKind;
+    readonly amount: number;
+    readonly entryId: string;
+    readonly encryptedMeta: CipherEnvelope | null;
+    readonly idempotencyKey: string;
+  }): Promise<AdjustPointsResponseDto>;
+  listActivity(limit?: number, beforeSeq?: number): Promise<ActivityPageDto>;
+  listQuests(includeArchived?: boolean): Promise<QuestListDto>;
+  createQuest(request: {
+    readonly id: string;
+    readonly encryptedPayload: CipherEnvelope;
+    readonly points: number;
+    readonly requiresApproval: boolean;
+    readonly recurrence: RecurrenceSchedule;
+  }): Promise<QuestMutationDto>;
+  updateQuest(
+    questId: string,
+    request: {
+      readonly encryptedPayload: CipherEnvelope;
+      readonly points: number;
+      readonly requiresApproval: boolean;
+      readonly recurrence: RecurrenceSchedule;
+    },
+  ): Promise<QuestMutationDto>;
+  archiveQuest(questId: string): Promise<QuestMutationDto>;
+  completeQuest(
+    questId: string,
+    request: {
+      readonly entryId: string;
+      readonly submissionId: string;
+      readonly encryptedNote: CipherEnvelope | null;
+      readonly encryptedActivityMeta: CipherEnvelope | null;
+      readonly idempotencyKey: string;
+    },
+  ): Promise<QuestActionResponseDto>;
+  approveQuest(
+    questId: string,
+    request: {
+      readonly entryId: string;
+      readonly encryptedActivityMeta: CipherEnvelope | null;
+      readonly idempotencyKey: string;
+    },
+  ): Promise<QuestActionResponseDto>;
+  rejectQuest(
+    questId: string,
+    request: { readonly encryptedRejectionNote: CipherEnvelope | null },
+  ): Promise<QuestActionResponseDto>;
+  listShop(includeInactive?: boolean): Promise<ShopDto>;
+  createReward(request: {
+    readonly id: string;
+    readonly encryptedPayload: CipherEnvelope;
+    readonly cost: number;
+    readonly stockRemaining: number | null;
+    readonly cooldownHours: number | null;
+  }): Promise<RewardMutationDto>;
+  updateReward(
+    rewardId: string,
+    request: {
+      readonly encryptedPayload: CipherEnvelope;
+      readonly cost: number;
+      readonly stockRemaining: number | null;
+      readonly cooldownHours: number | null;
+      readonly active: boolean;
+    },
+  ): Promise<RewardMutationDto>;
+  redeemReward(
+    rewardId: string,
+    request: {
+      readonly redemptionId: string;
+      readonly entryId: string;
+      readonly encryptedSnapshot: CipherEnvelope;
+      readonly encryptedActivityMeta: CipherEnvelope | null;
+      readonly idempotencyKey: string;
+    },
+  ): Promise<RedemptionActionResponseDto>;
+  fulfillRedemption(
+    redemptionId: string,
+    request: {
+      readonly encryptedResolvedNote: CipherEnvelope | null;
+      readonly idempotencyKey: string;
+    },
+  ): Promise<RedemptionActionResponseDto>;
+  refundRedemption(
+    redemptionId: string,
+    request: {
+      readonly entryId: string;
+      readonly encryptedResolvedNote: CipherEnvelope | null;
+      readonly encryptedActivityMeta: CipherEnvelope | null;
+      readonly idempotencyKey: string;
+    },
+  ): Promise<RedemptionActionResponseDto>;
+  getPushConfig(): Promise<PushConfigDto>;
+  listPushSubscriptions(): Promise<readonly PushSubscriptionRecord[]>;
+  savePushSubscription(request: {
+    readonly endpoint: string;
+    readonly p256dh: string;
+    readonly auth: string;
+    readonly enabledEvents: readonly NotificationEventType[];
+  }): Promise<PushSubscriptionRecord>;
+  deletePushSubscription(endpoint: string): Promise<void>;
+  notifyPush(request: {
+    readonly eventId: string;
+    readonly eventType: NotificationEventType;
+    readonly encryptedEnvelope: CipherEnvelope;
+  }): Promise<PushDispatchResult>;
+}
+
+export interface CipherPort {
+  generateRawKey(): Uint8Array;
+  computeFingerprint(rawKey: Uint8Array): Promise<string>;
+  encryptJson(rawKey: Uint8Array, aad: AadContext, value: unknown): Promise<CipherEnvelope>;
+  decryptJson(rawKey: Uint8Array, aad: AadContext, envelope: CipherEnvelope): Promise<unknown>;
+}
+
+export interface KeyStorePort {
+  loadKey(scope: string): Promise<Uint8Array | null>;
+  saveKey(scope: string, rawKey: Uint8Array): Promise<void>;
+  clearKey(scope: string): Promise<void>;
+}
+
+export interface LiveSyncCallbacks {
+  onVersionChanged(version: number): void;
+  onStatusChange(connected: boolean): void;
+  onResume(): void;
+}
+
+export interface LiveSyncPort {
+  connect(callbacks: LiveSyncCallbacks): () => void;
+}
+
+export interface DecryptedActivityItem {
+  readonly entry: ActivityEntry;
+  readonly note: string | null;
+}
+
+export interface DecryptedQuestItem {
+  readonly quest: QuestSnapshot;
+  readonly payload: QuestPayload;
+  readonly pendingNote: string | null;
+  readonly lastRejectionNote: string | null;
+}
+
+export interface QuestDraftInput {
+  readonly title: string;
+  readonly description: string;
+  readonly points: number;
+  readonly requiresApproval: boolean;
+  readonly recurrence: RecurrenceSchedule;
+}
+
+export interface DecryptedRewardItem {
+  readonly reward: RewardSnapshot;
+  readonly payload: RewardPayload;
+}
+
+export interface DecryptedRedemptionItem {
+  readonly redemption: RedemptionSnapshot;
+  readonly snapshot: RewardPayload;
+  readonly resolvedNote: string | null;
+}
+
+export interface RewardDraftInput {
+  readonly title: string;
+  readonly description: string;
+  readonly cost: number;
+  readonly stockRemaining: number | null;
+  readonly cooldownHours: number | null;
+  readonly active: boolean;
+}
+
+export interface OfflineWorkspaceSnapshot {
+  readonly partner: AuthenticatedPartner;
+  readonly household: HouseholdSnapshot;
+  readonly profile: HouseholdProfile;
+  readonly quests: readonly DecryptedQuestItem[];
+  readonly rewards: readonly DecryptedRewardItem[];
+  readonly redemptions: readonly DecryptedRedemptionItem[];
+  readonly activity: readonly DecryptedActivityItem[];
+  readonly cachedAt: number;
+}
+
+export interface OfflineCachePort {
+  saveLastPartner(partner: AuthenticatedPartner): void;
+  loadLastPartner(): AuthenticatedPartner | null;
+  save(scope: string, rawKey: Uint8Array, snapshot: OfflineWorkspaceSnapshot): Promise<void>;
+  load(scope: string, rawKey: Uint8Array): Promise<OfflineWorkspaceSnapshot | null>;
+  clear(scope: string): Promise<void>;
+}
+
+export interface OnlineStatusPort {
+  isOnline(): boolean;
+  subscribe(onChange: (online: boolean) => void): () => void;
+}
+
+export interface ThemePreferencesPort {
+  load(): ThemePreference;
+  save(preference: ThemePreference): void;
+  apply(preference: ThemePreference): void;
+}
+
+export interface PrivacyLockPort {
+  load(): Promise<PrivacyLockConfig>;
+  save(config: PrivacyLockConfig): Promise<void>;
+  generateSaltHex(): string;
+  hashPin(pin: string, saltHex: string): Promise<string>;
+}
+
+export interface DiscreetPreferencesPort {
+  load(): Promise<DiscreetModeConfig>;
+  save(config: DiscreetModeConfig): Promise<void>;
+}
+
+export interface BrowserPushSubscriptionKeys {
+  readonly endpoint: string;
+  readonly p256dh: string;
+  readonly auth: string;
+}
+
+export type BrowserNotificationPermission = "default" | "granted" | "denied" | "unsupported";
+
+export interface BrowserPushPort {
+  isSupported(): boolean;
+  getPermission(): BrowserNotificationPermission;
+  registerServiceWorker(): Promise<void>;
+  getCurrentSubscription(): Promise<BrowserPushSubscriptionKeys | null>;
+  subscribe(vapidPublicKey: string): Promise<BrowserPushSubscriptionKeys>;
+  unsubscribe(): Promise<string | null>;
+}
+
+export interface QrCodeGeneratorPort {
+  toDataUrl(payload: string): Promise<string>;
+}
+
+export interface QrDecoderPort {
+  decodeRgbaFrame(data: Uint8ClampedArray, width: number, height: number): string | null;
+}
+
+export interface PlatformInfoPort {
+  isIosNonStandalone(): boolean;
+  detectTimezone(): string;
+}

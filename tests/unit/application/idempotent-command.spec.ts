@@ -4,13 +4,13 @@ import type {
   HouseholdRepository,
   HouseholdUnitOfWork,
   StoredIdempotencyRecord,
-} from "../../../src/application/household/household-repository";
+} from "../../../src/server/use-cases/household-repository";
 import {
   IDEMPOTENCY_TTL_MS,
   runIdempotentCommand,
-} from "../../../src/application/household/idempotent-command";
-import type { ActivityEntry } from "../../../src/domain/activity/activity-entry";
-import { Household } from "../../../src/domain/household/household";
+} from "../../../src/server/use-cases/idempotent-command";
+import type { ActivityEntry } from "../../../src/shared/domain/activity/activity-entry";
+import { Household } from "../../../src/shared/domain/household/household";
 import { activityEntrySchema } from "../../../src/shared/contracts/wire-schemas";
 
 interface TestPayload {

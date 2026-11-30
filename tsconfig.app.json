@@ -5,15 +5,9 @@
     "types": ["vite/client"]
   },
   "include": [
-    "src/domain/**/*.ts",
-    "src/shared/contracts/**/*.ts",
-    "src/application/**/*.ts",
-    "src/infrastructure/crypto/**/*.ts",
-    "src/infrastructure/device/**/*.ts",
-    "src/infrastructure/notifications/**/*.ts",
-    "src/infrastructure/sync/**/*.ts",
-    "src/presentation/**/*.ts",
-    "src/presentation/**/*.vue",
+    "src/shared/**/*.ts",
+    "src/client/**/*.ts",
+    "src/client/**/*.vue",
     "src/vite-env.d.ts"
   ]
 }

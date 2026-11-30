@@ -5,10 +5,10 @@ import {
   dispatchEncryptedPush,
   registerPushSubscription,
   type PushDeliveryPort,
-} from "../../../src/application/notifications/use-cases";
-import type { CipherEnvelope } from "../../../src/domain/privacy/cipher-envelope";
-import { createWorkerApp, type WorkerEnv } from "../../../src/infrastructure/cloudflare/worker";
-import type { SqliteHouseholdUnitOfWork } from "../../../src/infrastructure/cloudflare/sqlite-household-repository";
+} from "../../../src/server/use-cases/notifications";
+import type { CipherEnvelope } from "../../../src/shared/domain/privacy/cipher-envelope";
+import { createWorkerApp, type WorkerEnv } from "../../../src/server/cloudflare/worker";
+import type { SqliteHouseholdUnitOfWork } from "../../../src/server/cloudflare/sqlite-household-repository";
 
 const subscriptionListSchema = v.object({
   subscriptions: v.array(

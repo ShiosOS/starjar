@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { AadContext } from "../../../src/domain/privacy/cipher-envelope";
-import { createWebCryptoCipher } from "../../../src/infrastructure/crypto/web-crypto-cipher";
+import type { AadContext } from "../../../src/shared/domain/privacy/cipher-envelope";
+import { createWebCryptoCipher } from "../../../src/client/adapters/web-crypto-cipher";
 
 describe("WebCrypto AES-256-GCM cipher with AAD binding", () => {
   const cipher = createWebCryptoCipher();

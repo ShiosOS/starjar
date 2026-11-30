@@ -3,8 +3,8 @@ import {
   PartnerEmailDirectory,
   otherPartnerSlot,
   parsePartnerSlot,
-} from "../../../src/domain/household/partner-slot";
-import { DomainError } from "../../../src/domain/shared/errors";
+} from "../../../src/shared/domain/household/partner-slot";
+import { DomainError } from "../../../src/shared/domain/shared/errors";
 
 describe("PartnerSlot & PartnerEmailDirectory", () => {
   it("switches cleanly between partner_a and partner_b", () => {

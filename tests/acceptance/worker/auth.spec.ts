@@ -1,10 +1,7 @@
 import * as v from "valibot";
 import { beforeAll, describe, expect, it } from "vitest";
-import type {
-  JwksFetcher,
-  RsaSigningJwk,
-} from "../../../src/infrastructure/cloudflare/access-auth";
-import { createWorkerApp, type WorkerEnv } from "../../../src/infrastructure/cloudflare/worker";
+import type { JwksFetcher, RsaSigningJwk } from "../../../src/server/cloudflare/access-auth";
+import { createWorkerApp, type WorkerEnv } from "../../../src/server/cloudflare/worker";
 
 const meSchema = v.object({
   slot: v.picklist(["partner_a", "partner_b"]),

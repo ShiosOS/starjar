@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { Household } from "../../../src/domain/household/household";
-import type { CipherEnvelope } from "../../../src/domain/privacy/cipher-envelope";
-import { Redemption } from "../../../src/domain/rewards/redemption";
-import { Reward, validateRewardPayload } from "../../../src/domain/rewards/reward";
-import { DomainError } from "../../../src/domain/shared/errors";
+import { Household } from "../../../src/shared/domain/household/household";
+import type { CipherEnvelope } from "../../../src/shared/domain/privacy/cipher-envelope";
+import { Redemption } from "../../../src/shared/domain/rewards/redemption";
+import { Reward, validateRewardPayload } from "../../../src/shared/domain/rewards/reward";
+import { DomainError } from "../../../src/shared/domain/shared/errors";
 
 const SAMPLE_ENV: CipherEnvelope = { v: 1, iv: "aXZfMTIzNDU2", ct: "Y3RfcmV3YXJk" };
 const SNAPSHOT_ENV: CipherEnvelope = { v: 1, iv: "c25hcF9pdl8x", ct: "c25hcF9jdF8x" };

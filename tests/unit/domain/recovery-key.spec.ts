@@ -4,8 +4,8 @@ import {
   encodeRecoveryKey,
   formatQrPayload,
   parseQrPayload,
-} from "../../../src/domain/privacy/recovery-key";
-import { DomainError } from "../../../src/domain/shared/errors";
+} from "../../../src/shared/domain/privacy/recovery-key";
+import { DomainError } from "../../../src/shared/domain/shared/errors";
 
 function sampleKey(seed = 1): Uint8Array {
   const bytes = new Uint8Array(32);

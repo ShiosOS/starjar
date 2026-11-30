@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assertNever } from "../../../src/domain/shared/exhaustive";
+import { assertNever } from "../../../src/shared/domain/shared/exhaustive";
 
 type Role = "assigner" | "earner";
 

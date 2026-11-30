@@ -5,7 +5,7 @@ import {
   parseThemePreset,
   resolveThemeColorMeta,
   validateFourDigitPin,
-} from "../../../src/domain/device/device-preferences";
+} from "../../../src/shared/domain/device/device-preferences";
 
 describe("Device preferences domain rules", () => {
   it("resolves distinct surface theme-color meta hex values for all 4 theme combinations", () => {

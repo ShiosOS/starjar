@@ -1,25 +1,25 @@
 import * as v from "valibot";
-import { ACTIVITY_TYPES, type ActivityEntry } from "../../domain/activity/activity-entry";
-import type { HouseholdSnapshot } from "../../domain/household/household";
-import { PARTNER_SLOTS, type AuthenticatedPartner } from "../../domain/household/partner-slot";
+import { ACTIVITY_TYPES, type ActivityEntry } from "../domain/activity/activity-entry";
+import type { HouseholdSnapshot } from "../domain/household/household";
+import { PARTNER_SLOTS, type AuthenticatedPartner } from "../domain/household/partner-slot";
 import {
   ALL_NOTIFICATION_EVENTS,
   type NotificationEventType,
   type PushSubscriptionRecord,
-} from "../../domain/notifications/notification-event";
-import type { CipherEnvelope } from "../../domain/privacy/cipher-envelope";
-import { QUEST_STATUSES, type QuestSnapshot } from "../../domain/quests/quest";
-import type { RecurrenceSchedule, WeekdayNumber } from "../../domain/quests/recurrence";
-import { REDEMPTION_STATUSES, type RedemptionSnapshot } from "../../domain/rewards/redemption";
-import type { RewardSnapshot } from "../../domain/rewards/reward";
+} from "../domain/notifications/notification-event";
+import type { CipherEnvelope } from "../domain/privacy/cipher-envelope";
+import { QUEST_STATUSES, type QuestSnapshot } from "../domain/quests/quest";
+import type { RecurrenceSchedule, WeekdayNumber } from "../domain/quests/recurrence";
+import { REDEMPTION_STATUSES, type RedemptionSnapshot } from "../domain/rewards/redemption";
+import type { RewardSnapshot } from "../domain/rewards/reward";
 
-export const partnerSlotSchema = v.picklist(PARTNER_SLOTS);
-export const activityTypeSchema = v.picklist(ACTIVITY_TYPES);
-export const questStatusSchema = v.picklist(QUEST_STATUSES);
-export const redemptionStatusSchema = v.picklist(REDEMPTION_STATUSES);
-export const notificationEventSchema =
+const partnerSlotSchema = v.picklist(PARTNER_SLOTS);
+const activityTypeSchema = v.picklist(ACTIVITY_TYPES);
+const questStatusSchema = v.picklist(QUEST_STATUSES);
+const redemptionStatusSchema = v.picklist(REDEMPTION_STATUSES);
+const notificationEventSchema =
   v.picklist<readonly NotificationEventType[]>(ALL_NOTIFICATION_EVENTS);
-export const weekdayNumberSchema = v.picklist<readonly WeekdayNumber[]>([0, 1, 2, 3, 4, 5, 6]);
+const weekdayNumberSchema = v.picklist<readonly WeekdayNumber[]>([0, 1, 2, 3, 4, 5, 6]);
 
 export const cipherEnvelopeSchema: v.GenericSchema<CipherEnvelope> = v.object({
   v: v.literal(1),
@@ -47,7 +47,7 @@ export const authenticatedPartnerSchema: v.GenericSchema<AuthenticatedPartner> =
   devMode: v.boolean(),
 });
 
-export const householdSnapshotSchema: v.GenericSchema<HouseholdSnapshot> = v.object({
+const householdSnapshotSchema: v.GenericSchema<HouseholdSnapshot> = v.object({
   assignerSlot: partnerSlotSchema,
   balance: v.number(),
   keyFingerprint: v.string(),
@@ -89,7 +89,7 @@ export const adjustPointsResponseSchema = v.object({
   entry: activityEntrySchema,
 });
 
-export const questSnapshotSchema: v.GenericSchema<QuestSnapshot> = v.object({
+const questSnapshotSchema: v.GenericSchema<QuestSnapshot> = v.object({
   id: v.string(),
   encryptedPayload: cipherEnvelopeSchema,
   points: v.number(),
@@ -122,7 +122,7 @@ export const questActionResponseSchema = v.object({
   entry: v.nullable(activityEntrySchema),
 });
 
-export const rewardSnapshotSchema: v.GenericSchema<RewardSnapshot> = v.object({
+const rewardSnapshotSchema: v.GenericSchema<RewardSnapshot> = v.object({
   id: v.string(),
   encryptedPayload: cipherEnvelopeSchema,
   cost: v.number(),
@@ -135,7 +135,7 @@ export const rewardSnapshotSchema: v.GenericSchema<RewardSnapshot> = v.object({
   updatedAt: v.number(),
 });
 
-export const redemptionSnapshotSchema: v.GenericSchema<RedemptionSnapshot> = v.object({
+const redemptionSnapshotSchema: v.GenericSchema<RedemptionSnapshot> = v.object({
   id: v.string(),
   rewardId: v.string(),
   encryptedSnapshot: cipherEnvelopeSchema,

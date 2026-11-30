@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import type { CipherEnvelope } from "../../../src/domain/privacy/cipher-envelope";
-import { createWorkerApp, type WorkerEnv } from "../../../src/infrastructure/cloudflare/worker";
+import type { CipherEnvelope } from "../../../src/shared/domain/privacy/cipher-envelope";
+import { createWorkerApp, type WorkerEnv } from "../../../src/server/cloudflare/worker";
 
 describe("Worker WebSocket Hibernation broadcast guarantees", () => {
   const FINGERPRINT = "11223344556677889900aabbccddeeff";
