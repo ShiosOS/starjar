@@ -19,12 +19,12 @@ const activityEntrySchema = v.object({
   ]),
   delta: v.number(),
   balanceAfter: v.number(),
-  actorSlot: v.picklist(["partner_a", "partner_b"]),
+  actorSlot: v.picklist(["member_a", "member_b"]),
 });
 
 const swapResponseSchema = v.object({
   household: v.object({
-    assignerSlot: v.picklist(["partner_a", "partner_b"]),
+    assignerSlot: v.picklist(["member_a", "member_b"]),
     balance: v.number(),
     version: v.number(),
   }),
@@ -59,9 +59,9 @@ describe("Story 2.2: Strict Assigner-Initiated Role Swapping", () => {
       "http://example.com/api/household/init",
       {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Dev-Partner": "partner_a" },
+        headers: { "Content-Type": "application/json", "X-Dev-Member": "member_a" },
         body: JSON.stringify({
-          assignerSlot: "partner_a",
+          assignerSlot: "member_a",
           keyFingerprint: FINGERPRINT,
           encryptedProfile: PROFILE_ENV,
           timezone: "UTC",
@@ -77,7 +77,7 @@ describe("Story 2.2: Strict Assigner-Initiated Role Swapping", () => {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-Dev-Partner": "partner_a",
+          "X-Dev-Member": "member_a",
           "Idempotency-Key": "idem-award-40",
         },
         body: JSON.stringify({
@@ -97,7 +97,7 @@ describe("Story 2.2: Strict Assigner-Initiated Role Swapping", () => {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-Dev-Partner": "partner_b",
+          "X-Dev-Member": "member_b",
           "Idempotency-Key": "idem-earner-swap",
         },
         body: JSON.stringify({
@@ -114,7 +114,7 @@ describe("Story 2.2: Strict Assigner-Initiated Role Swapping", () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Dev-Partner": "partner_a",
+        "X-Dev-Member": "member_a",
         "Idempotency-Key": "idem-swap-keep-1",
       },
       body: JSON.stringify({
@@ -131,7 +131,7 @@ describe("Story 2.2: Strict Assigner-Initiated Role Swapping", () => {
     );
     expect(firstKeep.status).toBe(200);
     const keepPayload = v.parse(swapResponseSchema, await firstKeep.json());
-    expect(keepPayload.household.assignerSlot).toBe("partner_b");
+    expect(keepPayload.household.assignerSlot).toBe("member_b");
     expect(keepPayload.household.balance).toBe(40);
     expect(keepPayload.entries).toHaveLength(1);
     expect(keepPayload.entries[0]?.entryType).toBe("role_swapped");
@@ -145,14 +145,14 @@ describe("Story 2.2: Strict Assigner-Initiated Role Swapping", () => {
     expect(retryKeep.status).toBe(200);
     expect(v.parse(swapResponseSchema, await retryKeep.json())).toEqual(keepPayload);
 
-    // Partner A is now Earner and cannot swap again
+    // Member A is now Earner and cannot swap again
     const formerAssignerSwap = await app.request(
       "http://example.com/api/household/swap-roles",
       {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-Dev-Partner": "partner_a",
+          "X-Dev-Member": "member_a",
           "Idempotency-Key": "idem-former-assigner",
         },
         body: JSON.stringify({
@@ -165,14 +165,14 @@ describe("Story 2.2: Strict Assigner-Initiated Role Swapping", () => {
     );
     expect(formerAssignerSwap.status).toBe(403);
 
-    // Partner B (new Assigner) swaps back choosing Reset to 0
+    // Member B (new Assigner) swaps back choosing Reset to 0
     const resetSwap = await app.request(
       "http://example.com/api/household/swap-roles",
       {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-Dev-Partner": "partner_b",
+          "X-Dev-Member": "member_b",
           "Idempotency-Key": "idem-swap-reset-1",
         },
         body: JSON.stringify({
@@ -185,7 +185,7 @@ describe("Story 2.2: Strict Assigner-Initiated Role Swapping", () => {
     );
     expect(resetSwap.status).toBe(200);
     const resetPayload = v.parse(swapResponseSchema, await resetSwap.json());
-    expect(resetPayload.household.assignerSlot).toBe("partner_a");
+    expect(resetPayload.household.assignerSlot).toBe("member_a");
     expect(resetPayload.household.balance).toBe(0);
     expect(resetPayload.entries).toHaveLength(2);
     expect(resetPayload.entries[0]?.entryType).toBe("balance_reset");
@@ -194,7 +194,7 @@ describe("Story 2.2: Strict Assigner-Initiated Role Swapping", () => {
 
     const activityRes = await app.request(
       "http://example.com/api/activity?limit=10",
-      { headers: { "X-Dev-Partner": "partner_a" } },
+      { headers: { "X-Dev-Member": "member_a" } },
       testEnv,
     );
     expect(activityRes.status).toBe(200);

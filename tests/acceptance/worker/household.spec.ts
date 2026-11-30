@@ -15,7 +15,7 @@ const householdStateResponseSchema = v.union([
   v.object({
     initialized: v.literal(true),
     household: v.object({
-      assignerSlot: v.picklist(["partner_a", "partner_b"]),
+      assignerSlot: v.picklist(["member_a", "member_b"]),
       balance: v.number(),
       keyFingerprint: v.string(),
       encryptedProfile: cipherEnvelopeSchema,
@@ -42,7 +42,7 @@ describe("Story 1.3: Household Initialization & Encrypted Profile Persistence", 
 
     const beforeRes = await app.request(
       "http://example.com/api/household",
-      { headers: { "X-Dev-Partner": "partner_a" } },
+      { headers: { "X-Dev-Member": "member_a" } },
       testEnv,
     );
     expect(beforeRes.status).toBe(200);
@@ -62,10 +62,10 @@ describe("Story 1.3: Household Initialization & Encrypted Profile Persistence", 
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-Dev-Partner": "partner_a",
+          "X-Dev-Member": "member_a",
         },
         body: JSON.stringify({
-          assignerSlot: "partner_a",
+          assignerSlot: "member_a",
           keyFingerprint: FINGERPRINT,
           encryptedProfile: initialEnvelope,
           timezone: "America/Los_Angeles",
@@ -77,7 +77,7 @@ describe("Story 1.3: Household Initialization & Encrypted Profile Persistence", 
     const initialized = v.parse(householdStateResponseSchema, await initRes.json());
     expect(initialized.initialized).toBe(true);
     if (initialized.initialized) {
-      expect(initialized.household.assignerSlot).toBe("partner_a");
+      expect(initialized.household.assignerSlot).toBe("member_a");
       expect(initialized.household.balance).toBe(0);
       expect(initialized.household.keyFingerprint).toBe(FINGERPRINT);
       expect(initialized.household.encryptedProfile).toEqual(initialEnvelope);
@@ -90,10 +90,10 @@ describe("Story 1.3: Household Initialization & Encrypted Profile Persistence", 
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-Dev-Partner": "partner_b",
+          "X-Dev-Member": "member_b",
         },
         body: JSON.stringify({
-          assignerSlot: "partner_b",
+          assignerSlot: "member_b",
           keyFingerprint: FINGERPRINT,
           encryptedProfile: initialEnvelope,
           timezone: "UTC",
@@ -115,7 +115,7 @@ describe("Story 1.3: Household Initialization & Encrypted Profile Persistence", 
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
-          "X-Dev-Partner": "partner_b",
+          "X-Dev-Member": "member_b",
         },
         body: JSON.stringify({
           encryptedProfile: updatedEnvelope,
@@ -132,7 +132,7 @@ describe("Story 1.3: Household Initialization & Encrypted Profile Persistence", 
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
-          "X-Dev-Partner": "partner_a",
+          "X-Dev-Member": "member_a",
         },
         body: JSON.stringify({
           encryptedProfile: updatedEnvelope,
@@ -150,13 +150,13 @@ describe("Story 1.3: Household Initialization & Encrypted Profile Persistence", 
       expect(updated.household.version).toBe(2);
     }
 
-    const partnerBReadRes = await app.request(
+    const memberBReadRes = await app.request(
       "http://example.com/api/household",
-      { headers: { "X-Dev-Partner": "partner_b" } },
+      { headers: { "X-Dev-Member": "member_b" } },
       testEnv,
     );
-    expect(partnerBReadRes.status).toBe(200);
-    const readByB = v.parse(householdStateResponseSchema, await partnerBReadRes.json());
+    expect(memberBReadRes.status).toBe(200);
+    const readByB = v.parse(householdStateResponseSchema, await memberBReadRes.json());
     expect(readByB).toEqual(updated);
   });
 });

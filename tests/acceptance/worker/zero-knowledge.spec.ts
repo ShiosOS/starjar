@@ -5,8 +5,8 @@ import { createWebCryptoCipher } from "../../../src/client/adapters/web-crypto-c
 import { createWorkerApp, type WorkerEnv } from "../../../src/server/cloudflare/worker";
 
 const CANARIES = {
-  partnerAName: "CANARY_PARTNER_ALPHA_991",
-  partnerBName: "CANARY_PARTNER_BETA_992",
+  memberAName: "CANARY_MEMBER_ALPHA_991",
+  memberBName: "CANARY_MEMBER_BETA_992",
   assignerLabel: "CANARY_ROLE_ASSIGNER_993",
   earnerLabel: "CANARY_ROLE_EARNER_994",
   currencyName: "CANARY_CURRENCY_STARS_995",
@@ -55,12 +55,12 @@ describe("Zero-knowledge E2EE plaintext-leak acceptance guard", () => {
       path: string,
       options: {
         readonly method: "GET" | "POST" | "PATCH";
-        readonly partner: "partner_a" | "partner_b";
+        readonly member: "member_a" | "member_b";
         readonly body?: unknown;
         readonly idempotencyKey?: string;
       },
     ): Promise<Response> {
-      const headers: Record<string, string> = { "X-Dev-Partner": options.partner };
+      const headers: Record<string, string> = { "X-Dev-Member": options.member };
       if (options.idempotencyKey !== undefined) {
         headers["Idempotency-Key"] = options.idempotencyKey;
       }
@@ -87,8 +87,8 @@ describe("Zero-knowledge E2EE plaintext-leak acceptance guard", () => {
       rawKey,
       { entity: "household", id: "primary", field: "profile" },
       {
-        partnerAName: CANARIES.partnerAName,
-        partnerBName: CANARIES.partnerBName,
+        memberAName: CANARIES.memberAName,
+        memberBName: CANARIES.memberBName,
         assignerRoleLabel: CANARIES.assignerLabel,
         earnerRoleLabel: CANARIES.earnerLabel,
         currencyName: CANARIES.currencyName,
@@ -97,9 +97,9 @@ describe("Zero-knowledge E2EE plaintext-leak acceptance guard", () => {
     );
     const initRes = await sendJson("/api/household/init", {
       method: "POST",
-      partner: "partner_a",
+      member: "member_a",
       body: {
-        assignerSlot: "partner_a",
+        assignerSlot: "member_a",
         keyFingerprint: fingerprint,
         encryptedProfile,
         timezone: "UTC",
@@ -109,7 +109,7 @@ describe("Zero-knowledge E2EE plaintext-leak acceptance guard", () => {
 
     // 2. Open live WebSocket connection to capture every WS broadcast frame
     const wsRes = await app.request(
-      "http://example.com/api/ws?devPartner=partner_b",
+      "http://example.com/api/ws?devMember=member_b",
       { headers: { Upgrade: "websocket" } },
       testEnv,
     );
@@ -133,7 +133,7 @@ describe("Zero-knowledge E2EE plaintext-leak acceptance guard", () => {
     );
     const adjustRes = await sendJson("/api/points/adjust", {
       method: "POST",
-      partner: "partner_a",
+      member: "member_a",
       idempotencyKey: "zk-idem-bonus",
       body: {
         kind: "bonus",
@@ -153,7 +153,7 @@ describe("Zero-knowledge E2EE plaintext-leak acceptance guard", () => {
     );
     const createQuestRes = await sendJson("/api/quests", {
       method: "POST",
-      partner: "partner_a",
+      member: "member_a",
       body: {
         id: questId,
         encryptedPayload: encryptedQuestPayload,
@@ -164,7 +164,7 @@ describe("Zero-knowledge E2EE plaintext-leak acceptance guard", () => {
     });
     expect(createQuestRes.status).toBe(201);
 
-    // 5. Partner B submits quest with encrypted completion note -> Partner A rejects with encrypted rejection note
+    // 5. Member B submits quest with encrypted completion note -> Member A rejects with encrypted rejection note
     const submissionId = "zk-sub-1";
     const encryptedCompleteNote = await cipher.encryptJson(
       rawKey,
@@ -173,7 +173,7 @@ describe("Zero-knowledge E2EE plaintext-leak acceptance guard", () => {
     );
     const completeRes = await sendJson(`/api/quests/${questId}/complete`, {
       method: "POST",
-      partner: "partner_b",
+      member: "member_b",
       idempotencyKey: "zk-idem-complete",
       body: {
         entryId: "zk-entry-q1",
@@ -191,12 +191,12 @@ describe("Zero-knowledge E2EE plaintext-leak acceptance guard", () => {
     );
     const rejectRes = await sendJson(`/api/quests/${questId}/reject`, {
       method: "POST",
-      partner: "partner_a",
+      member: "member_a",
       body: { encryptedRejectionNote: encryptedRejectNote },
     });
     expect(rejectRes.status).toBe(200);
 
-    // 6. Create reward, redeem by Partner B, fulfill by Partner A with encrypted notes/snapshots
+    // 6. Create reward, redeem by Member B, fulfill by Member A with encrypted notes/snapshots
     const rewardId = "zk-reward-1";
     const encryptedRewardPayload = await cipher.encryptJson(
       rawKey,
@@ -205,7 +205,7 @@ describe("Zero-knowledge E2EE plaintext-leak acceptance guard", () => {
     );
     const createRewardRes = await sendJson("/api/rewards", {
       method: "POST",
-      partner: "partner_a",
+      member: "member_a",
       body: {
         id: rewardId,
         encryptedPayload: encryptedRewardPayload,
@@ -230,7 +230,7 @@ describe("Zero-knowledge E2EE plaintext-leak acceptance guard", () => {
     );
     const redeemRes = await sendJson(`/api/rewards/${rewardId}/redeem`, {
       method: "POST",
-      partner: "partner_b",
+      member: "member_b",
       idempotencyKey: "zk-idem-redeem",
       body: {
         redemptionId,
@@ -248,7 +248,7 @@ describe("Zero-knowledge E2EE plaintext-leak acceptance guard", () => {
     );
     const fulfillRes = await sendJson(`/api/redemptions/${redemptionId}/fulfill`, {
       method: "POST",
-      partner: "partner_a",
+      member: "member_a",
       idempotencyKey: "zk-idem-fulfill",
       body: { encryptedResolvedNote: encryptedFulfillNote },
     });
@@ -263,7 +263,7 @@ describe("Zero-knowledge E2EE plaintext-leak acceptance guard", () => {
     );
     const pushRes = await sendJson("/api/push/notify", {
       method: "POST",
-      partner: "partner_a",
+      member: "member_a",
       body: {
         eventId: pushEventId,
         eventType: "points_adjusted",
@@ -273,14 +273,12 @@ describe("Zero-knowledge E2EE plaintext-leak acceptance guard", () => {
     expect(pushRes.status).toBe(200);
 
     // Also fetch read endpoints to verify zero leaks on reads
-    expect((await sendJson("/api/household", { method: "GET", partner: "partner_a" })).status).toBe(
+    expect((await sendJson("/api/household", { method: "GET", member: "member_a" })).status).toBe(
       200,
     );
-    expect((await sendJson("/api/quests", { method: "GET", partner: "partner_a" })).status).toBe(
-      200,
-    );
-    expect((await sendJson("/api/shop", { method: "GET", partner: "partner_a" })).status).toBe(200);
-    expect((await sendJson("/api/activity", { method: "GET", partner: "partner_a" })).status).toBe(
+    expect((await sendJson("/api/quests", { method: "GET", member: "member_a" })).status).toBe(200);
+    expect((await sendJson("/api/shop", { method: "GET", member: "member_a" })).status).toBe(200);
+    expect((await sendJson("/api/activity", { method: "GET", member: "member_a" })).status).toBe(
       200,
     );
 

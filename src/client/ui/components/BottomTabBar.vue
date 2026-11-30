@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CheckSquare, History, ShoppingBag, SlidersHorizontal } from "@lucide/vue";
+import { CheckSquare, Gift, History, ScrollText } from "@lucide/vue";
 import type { AppTab } from "./navigation";
 
 defineProps<{
@@ -25,45 +25,45 @@ function tabClass(active: boolean): string {
         type="button"
         :class="[
           'flex flex-col items-center gap-1 py-1 text-xs font-medium transition',
-          tabClass(activeTab === 'quests'),
+          tabClass(activeTab === 'tasks'),
         ]"
-        @click="emit('select', 'quests')"
+        @click="emit('select', 'tasks')"
       >
         <CheckSquare class="h-5 w-5" />
-        <span>Quests</span>
+        <span>Tasks</span>
       </button>
       <button
         type="button"
         :class="[
           'flex flex-col items-center gap-1 py-1 text-xs font-medium transition',
-          tabClass(activeTab === 'shop'),
+          tabClass(activeTab === 'rules'),
         ]"
-        @click="emit('select', 'shop')"
+        @click="emit('select', 'rules')"
       >
-        <ShoppingBag class="h-5 w-5" />
-        <span>Shop</span>
+        <ScrollText class="h-5 w-5" />
+        <span>Rules</span>
       </button>
       <button
         type="button"
         :class="[
           'flex flex-col items-center gap-1 py-1 text-xs font-medium transition',
-          tabClass(activeTab === 'activity'),
+          tabClass(activeTab === 'rewards'),
         ]"
-        @click="emit('select', 'activity')"
+        @click="emit('select', 'rewards')"
+      >
+        <Gift class="h-5 w-5" />
+        <span>Rewards</span>
+      </button>
+      <button
+        type="button"
+        :class="[
+          'flex flex-col items-center gap-1 py-1 text-xs font-medium transition',
+          tabClass(activeTab === 'history'),
+        ]"
+        @click="emit('select', 'history')"
       >
         <History class="h-5 w-5" />
-        <span>Activity</span>
-      </button>
-      <button
-        type="button"
-        :class="[
-          'flex flex-col items-center gap-1 py-1 text-xs font-medium transition',
-          tabClass(activeTab === 'settings'),
-        ]"
-        @click="emit('select', 'settings')"
-      >
-        <SlidersHorizontal class="h-5 w-5" />
-        <span>Settings</span>
+        <span>History</span>
       </button>
     </div>
   </nav>

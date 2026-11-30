@@ -1,7 +1,7 @@
 import * as v from "valibot";
 import { ACTIVITY_TYPES, type ActivityEntry } from "../domain/activity/activity-entry";
 import type { HouseholdSnapshot } from "../domain/household/household";
-import { PARTNER_SLOTS, type AuthenticatedPartner } from "../domain/household/partner-slot";
+import { MEMBER_SLOTS, type AuthenticatedMember } from "../domain/household/member-slot";
 import {
   ALL_NOTIFICATION_EVENTS,
   type NotificationEventType,
@@ -13,7 +13,7 @@ import type { RecurrenceSchedule, WeekdayNumber } from "../domain/quests/recurre
 import { REDEMPTION_STATUSES, type RedemptionSnapshot } from "../domain/rewards/redemption";
 import type { RewardSnapshot } from "../domain/rewards/reward";
 
-const partnerSlotSchema = v.picklist(PARTNER_SLOTS);
+const memberSlotSchema = v.picklist(MEMBER_SLOTS);
 const activityTypeSchema = v.picklist(ACTIVITY_TYPES);
 const questStatusSchema = v.picklist(QUEST_STATUSES);
 const redemptionStatusSchema = v.picklist(REDEMPTION_STATUSES);
@@ -42,13 +42,13 @@ export const recurrenceScheduleSchema: v.GenericSchema<RecurrenceSchedule> = v.v
   }),
 ]);
 
-export const authenticatedPartnerSchema: v.GenericSchema<AuthenticatedPartner> = v.object({
-  slot: partnerSlotSchema,
+export const authenticatedMemberSchema: v.GenericSchema<AuthenticatedMember> = v.object({
+  slot: memberSlotSchema,
   devMode: v.boolean(),
 });
 
 const householdSnapshotSchema: v.GenericSchema<HouseholdSnapshot> = v.object({
-  assignerSlot: partnerSlotSchema,
+  assignerSlot: memberSlotSchema,
   balance: v.number(),
   keyFingerprint: v.string(),
   encryptedProfile: cipherEnvelopeSchema,
@@ -68,7 +68,7 @@ export const activityEntrySchema: v.GenericSchema<ActivityEntry> = v.object({
   entryType: activityTypeSchema,
   delta: v.number(),
   balanceAfter: v.number(),
-  actorSlot: partnerSlotSchema,
+  actorSlot: memberSlotSchema,
   refId: v.nullable(v.string()),
   encryptedMeta: v.nullable(cipherEnvelopeSchema),
   createdAt: v.number(),
@@ -141,7 +141,7 @@ const redemptionSnapshotSchema: v.GenericSchema<RedemptionSnapshot> = v.object({
   encryptedSnapshot: cipherEnvelopeSchema,
   cost: v.number(),
   status: redemptionStatusSchema,
-  redeemedBy: partnerSlotSchema,
+  redeemedBy: memberSlotSchema,
   resolvedNoteEnc: v.nullable(cipherEnvelopeSchema),
   createdAt: v.number(),
   resolvedAt: v.nullable(v.number()),
@@ -171,7 +171,7 @@ export const pushConfigDtoSchema = v.object({
 
 export const pushSubscriptionSchema: v.GenericSchema<PushSubscriptionRecord> = v.object({
   id: v.string(),
-  partnerSlot: partnerSlotSchema,
+  memberSlot: memberSlotSchema,
   endpoint: v.string(),
   p256dh: v.string(),
   auth: v.string(),
@@ -198,7 +198,7 @@ export const apiErrorBodySchema = v.object({
 /* --- HTTP Request Body Schemas --- */
 
 export const initializeHouseholdBodySchema = v.object({
-  assignerSlot: partnerSlotSchema,
+  assignerSlot: memberSlotSchema,
   keyFingerprint: v.pipe(v.string(), v.regex(/^[0-9a-f]{32}$/)),
   encryptedProfile: cipherEnvelopeSchema,
   timezone: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),

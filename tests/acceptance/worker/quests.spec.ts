@@ -70,9 +70,9 @@ describe("Story 3.1: Managing One-Off & Recurring Quests", () => {
       "http://example.com/api/household/init",
       {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Dev-Partner": "partner_a" },
+        headers: { "Content-Type": "application/json", "X-Dev-Member": "member_a" },
         body: JSON.stringify({
-          assignerSlot: "partner_a",
+          assignerSlot: "member_a",
           keyFingerprint: FINGERPRINT,
           encryptedProfile: PROFILE_ENV,
           timezone: "America/Los_Angeles",
@@ -87,7 +87,7 @@ describe("Story 3.1: Managing One-Off & Recurring Quests", () => {
       "http://example.com/api/quests",
       {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Dev-Partner": "partner_b" },
+        headers: { "Content-Type": "application/json", "X-Dev-Member": "member_b" },
         body: JSON.stringify({
           id: "quest-earner",
           encryptedPayload: QUEST_ENV,
@@ -105,7 +105,7 @@ describe("Story 3.1: Managing One-Off & Recurring Quests", () => {
       "http://example.com/api/quests",
       {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Dev-Partner": "partner_a" },
+        headers: { "Content-Type": "application/json", "X-Dev-Member": "member_a" },
         body: JSON.stringify({
           id: "quest-zero",
           encryptedPayload: QUEST_ENV,
@@ -123,7 +123,7 @@ describe("Story 3.1: Managing One-Off & Recurring Quests", () => {
       "http://example.com/api/quests",
       {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Dev-Partner": "partner_a" },
+        headers: { "Content-Type": "application/json", "X-Dev-Member": "member_a" },
         body: JSON.stringify({
           id: "quest-1",
           encryptedPayload: QUEST_ENV,
@@ -144,7 +144,7 @@ describe("Story 3.1: Managing One-Off & Recurring Quests", () => {
     // Earner sees quest in open list
     const listRes = await app.request(
       "http://example.com/api/quests",
-      { headers: { "X-Dev-Partner": "partner_b" } },
+      { headers: { "X-Dev-Member": "member_b" } },
       testEnv,
     );
     expect(listRes.status).toBe(200);
@@ -157,7 +157,7 @@ describe("Story 3.1: Managing One-Off & Recurring Quests", () => {
       "http://example.com/api/quests/quest-1",
       {
         method: "PATCH",
-        headers: { "Content-Type": "application/json", "X-Dev-Partner": "partner_b" },
+        headers: { "Content-Type": "application/json", "X-Dev-Member": "member_b" },
         body: JSON.stringify({
           encryptedPayload: QUEST_ENV_2,
           points: 20,
@@ -173,7 +173,7 @@ describe("Story 3.1: Managing One-Off & Recurring Quests", () => {
       "http://example.com/api/quests/quest-1/archive",
       {
         method: "POST",
-        headers: { "X-Dev-Partner": "partner_b" },
+        headers: { "X-Dev-Member": "member_b" },
       },
       testEnv,
     );
@@ -184,7 +184,7 @@ describe("Story 3.1: Managing One-Off & Recurring Quests", () => {
       "http://example.com/api/quests/quest-1",
       {
         method: "PATCH",
-        headers: { "Content-Type": "application/json", "X-Dev-Partner": "partner_a" },
+        headers: { "Content-Type": "application/json", "X-Dev-Member": "member_a" },
         body: JSON.stringify({
           encryptedPayload: QUEST_ENV_2,
           points: 25,
@@ -208,7 +208,7 @@ describe("Story 3.1: Managing One-Off & Recurring Quests", () => {
       "http://example.com/api/quests/quest-1/archive",
       {
         method: "POST",
-        headers: { "X-Dev-Partner": "partner_a" },
+        headers: { "X-Dev-Member": "member_a" },
       },
       testEnv,
     );
@@ -218,7 +218,7 @@ describe("Story 3.1: Managing One-Off & Recurring Quests", () => {
 
     const afterArchiveList = await app.request(
       "http://example.com/api/quests",
-      { headers: { "X-Dev-Partner": "partner_b" } },
+      { headers: { "X-Dev-Member": "member_b" } },
       testEnv,
     );
     expect(afterArchiveList.status).toBe(200);

@@ -122,35 +122,34 @@ function submitForm(): void {
   <AppSheet
     :open="open"
     :title="editingItem === null ? 'New Reward' : 'Edit Reward'"
-    description="Reward title and description are end-to-end encrypted on your device."
     @update:open="emit('update:open', $event)"
   >
     <form class="space-y-4" @submit.prevent="submitForm">
       <AppInput
         id="reward-title"
         v-model="title"
-        label="Reward Title (E2EE)"
-        placeholder="30-Minute Shoulder Massage"
+        label="Reward Title"
+        placeholder="Pick Movie Night"
         :maxlength="80"
         :disabled="busy"
       />
 
       <label for="reward-description" class="block space-y-1.5">
-        <span class="block text-xs font-medium text-ink-muted">Description (optional, E2EE)</span>
+        <span class="block text-xs font-medium text-ink-muted">Details</span>
         <textarea
           id="reward-description"
           v-model="description"
           rows="2"
           maxlength="500"
           :disabled="busy"
-          placeholder="Redeemable any evening with scented oil"
+          placeholder="Choose the movie and snacks for Friday night"
           class="w-full rounded-2xl border border-border bg-surface px-3.5 py-2.5 text-base text-ink outline-none placeholder:text-ink-subtle focus:border-accent"
         />
       </label>
 
       <div class="space-y-2">
         <span class="block text-xs font-medium text-ink-muted">
-          Cost ({{ profile.currencyEmoji }} {{ profile.currencyName }})
+          Cost · {{ profile.currencyEmoji }} {{ profile.currencyName }}
         </span>
         <div class="grid grid-cols-4 gap-2">
           <button
@@ -182,7 +181,7 @@ function submitForm(): void {
 
       <div class="grid grid-cols-2 gap-3">
         <label for="reward-stock" class="block space-y-1.5">
-          <span class="block text-xs font-medium text-ink-muted">Stock Limit (optional)</span>
+          <span class="block text-xs font-medium text-ink-muted">Stock Limit</span>
           <input
             id="reward-stock"
             type="text"

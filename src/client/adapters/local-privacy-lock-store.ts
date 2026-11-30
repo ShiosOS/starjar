@@ -55,11 +55,11 @@ export function createLocalPrivacyLockStore(): PrivacyLockPort {
     },
 
     async save(config: PrivacyLockConfig): Promise<void> {
-      memoryFallback = config;
       try {
         await set(PRIVACY_LOCK_KEY, config, store);
+        memoryFallback = config;
       } catch (_error) {
-        return;
+        memoryFallback = config;
       }
     },
 

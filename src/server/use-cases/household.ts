@@ -4,7 +4,7 @@ import {
   type HouseholdSnapshot,
   type RoleSwapBalanceMode,
 } from "../../shared/domain/household/household";
-import type { PartnerSlot } from "../../shared/domain/household/partner-slot";
+import type { MemberSlot } from "../../shared/domain/household/member-slot";
 import type { CipherEnvelope } from "../../shared/domain/privacy/cipher-envelope";
 import { DomainError } from "../../shared/domain/shared/errors";
 import { swapRolesResponseSchema } from "../../shared/contracts/wire-schemas";
@@ -16,20 +16,20 @@ export type HouseholdStateDto =
   | { readonly initialized: true; readonly household: HouseholdSnapshot };
 
 export interface InitializeHouseholdCommand {
-  readonly assignerSlot: PartnerSlot;
+  readonly assignerSlot: MemberSlot;
   readonly keyFingerprint: string;
   readonly encryptedProfile: CipherEnvelope;
   readonly timezone: string;
 }
 
 export interface UpdateHouseholdProfileCommand {
-  readonly actor: PartnerSlot;
+  readonly actor: MemberSlot;
   readonly encryptedProfile: CipherEnvelope;
   readonly timezone?: string;
 }
 
 export interface SwapRolesCommand {
-  readonly actor: PartnerSlot;
+  readonly actor: MemberSlot;
   readonly balanceMode: RoleSwapBalanceMode;
   readonly resetEntryId: string;
   readonly swapEntryId: string;

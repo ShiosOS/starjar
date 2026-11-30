@@ -33,9 +33,9 @@ import {
   type HouseholdSnapshot,
 } from "../../../src/shared/domain/household/household";
 import type {
-  AuthenticatedPartner,
-  PartnerSlot,
-} from "../../../src/shared/domain/household/partner-slot";
+  AuthenticatedMember,
+  MemberSlot,
+} from "../../../src/shared/domain/household/member-slot";
 import {
   DEFAULT_DISCREET_CONFIG,
   type DiscreetModeConfig,
@@ -47,7 +47,7 @@ import type { RedemptionSnapshot } from "../../../src/shared/domain/rewards/rede
 import type { RewardSnapshot } from "../../../src/shared/domain/rewards/reward";
 
 interface FakeBackend {
-  partner: AuthenticatedPartner;
+  member: AuthenticatedMember;
   household: HouseholdSnapshot | null;
   activity: ActivityEntry[];
   quests: QuestSnapshot[];
@@ -63,7 +63,7 @@ function createTestHarness() {
   const cipher = createWebCryptoCipher();
   const keys = new Map<string, Uint8Array>();
   const offlineSnapshots = new Map<string, OfflineWorkspaceSnapshot>();
-  let lastPartner: AuthenticatedPartner | null = null;
+  let lastMember: AuthenticatedMember | null = null;
   let online = true;
   let onlineListener: ((nextOnline: boolean) => void) | null = null;
   let liveCallbacks: LiveSyncCallbacks | null = null;
@@ -75,7 +75,7 @@ function createTestHarness() {
   let nowMs = 1_700_000_000_000;
 
   const backend: FakeBackend = {
-    partner: { slot: "partner_a", devMode: true },
+    member: { slot: "member_a", devMode: true },
     household: null,
     activity: [],
     quests: [],
@@ -109,14 +109,14 @@ function createTestHarness() {
   }
 
   const api: ClientApiPort = {
-    getDevPartnerOverride(): PartnerSlot {
-      return backend.partner.slot;
+    getDevMemberOverride(): MemberSlot {
+      return backend.member.slot;
     },
-    setDevPartnerOverride(slot: PartnerSlot): void {
-      backend.partner = { slot, devMode: true };
+    setDevMemberOverride(slot: MemberSlot): void {
+      backend.member = { slot, devMode: true };
     },
-    getCurrentPartner(): Promise<AuthenticatedPartner> {
-      return Promise.resolve(backend.partner);
+    getCurrentMember(): Promise<AuthenticatedMember> {
+      return Promise.resolve(backend.member);
     },
     async getHouseholdState(): Promise<HouseholdStateDto> {
       if (backend.getHouseholdStateDelay !== null) {
@@ -153,8 +153,8 @@ function createTestHarness() {
       if (backend.household === null) {
         throw new Error("Household not initialized");
       }
-      const nextAssigner: PartnerSlot =
-        backend.household.assignerSlot === "partner_a" ? "partner_b" : "partner_a";
+      const nextAssigner: MemberSlot =
+        backend.household.assignerSlot === "member_a" ? "member_b" : "member_a";
       const entries: ActivityEntry[] = [];
       let balance = backend.household.balance;
       if (req.balanceMode === "reset" && balance !== 0) {
@@ -167,7 +167,7 @@ function createTestHarness() {
           entryType: "balance_reset",
           delta,
           balanceAfter: 0,
-          actorSlot: backend.partner.slot,
+          actorSlot: backend.member.slot,
           refId: null,
           encryptedMeta: null,
           createdAt: nowMs + 1000,
@@ -182,7 +182,7 @@ function createTestHarness() {
         entryType: "role_swapped",
         delta: 0,
         balanceAfter: balance,
-        actorSlot: backend.partner.slot,
+        actorSlot: backend.member.slot,
         refId: null,
         encryptedMeta: null,
         createdAt: nowMs + 1000,
@@ -208,7 +208,7 @@ function createTestHarness() {
         entryType: req.kind === "bonus" ? "bonus_awarded" : "points_deducted",
         delta,
         balanceAfter: nextBalance,
-        actorSlot: backend.partner.slot,
+        actorSlot: backend.member.slot,
         refId: null,
         encryptedMeta: req.encryptedMeta,
         createdAt: nowMs + 1000,
@@ -311,7 +311,7 @@ function createTestHarness() {
         entryType: "quest_completed",
         delta: existing.points,
         balanceAfter: nextBalance,
-        actorSlot: backend.partner.slot,
+        actorSlot: backend.member.slot,
         refId: questId,
         encryptedMeta: req.encryptedActivityMeta,
         createdAt: nowMs + 1000,
@@ -342,7 +342,7 @@ function createTestHarness() {
         entryType: "quest_approved",
         delta: existing.points,
         balanceAfter: nextBalance,
-        actorSlot: backend.partner.slot,
+        actorSlot: backend.member.slot,
         refId: questId,
         encryptedMeta: req.encryptedActivityMeta,
         createdAt: nowMs + 1000,
@@ -435,7 +435,7 @@ function createTestHarness() {
         entryType: "reward_redeemed",
         delta: -existing.cost,
         balanceAfter: nextBalance,
-        actorSlot: backend.partner.slot,
+        actorSlot: backend.member.slot,
         refId: req.redemptionId,
         encryptedMeta: req.encryptedActivityMeta,
         createdAt: nowMs + 1000,
@@ -454,7 +454,7 @@ function createTestHarness() {
         encryptedSnapshot: req.encryptedSnapshot,
         cost: existing.cost,
         status: "pending",
-        redeemedBy: backend.partner.slot,
+        redeemedBy: backend.member.slot,
         resolvedNoteEnc: null,
         createdAt: nowMs + 1000,
         resolvedAt: null,
@@ -493,7 +493,7 @@ function createTestHarness() {
         entryType: "reward_refunded",
         delta: existing.cost,
         balanceAfter: nextBalance,
-        actorSlot: backend.partner.slot,
+        actorSlot: backend.member.slot,
         refId: redemptionId,
         encryptedMeta: req.encryptedActivityMeta,
         createdAt: nowMs + 1000,
@@ -518,7 +518,7 @@ function createTestHarness() {
     savePushSubscription(req) {
       const record: PushSubscriptionRecord = {
         id: nextId(),
-        partnerSlot: backend.partner.slot,
+        memberSlot: backend.member.slot,
         endpoint: req.endpoint,
         p256dh: req.p256dh,
         auth: req.auth,
@@ -566,11 +566,11 @@ function createTestHarness() {
   };
 
   const offlineCache: OfflineCachePort = {
-    saveLastPartner(partner) {
-      lastPartner = partner;
+    saveLastMember(member) {
+      lastMember = member;
     },
-    loadLastPartner() {
-      return lastPartner;
+    loadLastMember() {
+      return lastMember;
     },
     save(scope, _rawKey, snapshot) {
       offlineSnapshots.set(scope, snapshot);
@@ -661,16 +661,16 @@ function createTestHarness() {
 }
 
 describe("AppController headless client workflows", () => {
-  it("initializes household, generates recovery key & QR without leaking rawKey in state, and pairs partner B", async () => {
+  it("initializes household, generates recovery key & QR without leaking rawKey in state, and pairs member B", async () => {
     const h = createTestHarness();
     await h.controller.start();
 
     expect(h.controller.getState().session?.kind).toBe("uninitialized");
 
-    const ok = await h.controller.initializeHousehold("partner_a", {
+    const ok = await h.controller.initializeHousehold("member_a", {
       ...DEFAULT_HOUSEHOLD_PROFILE,
-      partnerAName: "Sam",
-      partnerBName: "Alex",
+      memberAName: "Sam",
+      memberBName: "Alex",
       currencyName: "Stars",
     });
     expect(ok).toBe(true);
@@ -678,7 +678,7 @@ describe("AppController headless client workflows", () => {
     const ready = h.controller.getState().session;
     expect(ready?.kind).toBe("ready");
     if (ready?.kind === "ready") {
-      expect(ready.profile.partnerAName).toBe("Sam");
+      expect(ready.profile.memberAName).toBe("Sam");
       expect(ready.profile.currencyName).toBe("Stars");
       expect("rawKey" in ready).toBe(false);
     }
@@ -688,8 +688,8 @@ describe("AppController headless client workflows", () => {
     const qrDataUrl = await h.controller.generatePairingQr();
     expect(qrDataUrl).toContain("our-points:v1:");
 
-    // Switch to Partner B (unpaired device)
-    await h.controller.switchDevPartner("partner_b");
+    // Switch to Member B (unpaired device)
+    await h.controller.switchDevMember("member_b");
     expect(h.controller.getState().session?.kind).toBe("needs_pairing");
 
     // Wrong key fails cleanly
@@ -703,14 +703,14 @@ describe("AppController headless client workflows", () => {
     const bSession = h.controller.getState().session;
     expect(bSession?.kind).toBe("ready");
     if (bSession?.kind === "ready") {
-      expect(bSession.profile.partnerBName).toBe("Alex");
+      expect(bSession.profile.memberBName).toBe("Alex");
     }
   });
 
   it("adjusts points, dispatches push notification, and swaps roles with inline Activity patch (zero redundant listActivity)", async () => {
     const h = createTestHarness();
     await h.controller.start();
-    await h.controller.initializeHousehold("partner_a");
+    await h.controller.initializeHousehold("member_a");
 
     const adjusted = await h.controller.adjustPoints({
       kind: "bonus",
@@ -733,7 +733,7 @@ describe("AppController headless client workflows", () => {
     const session = h.controller.getState().session;
     expect(session?.kind).toBe("ready");
     if (session?.kind === "ready") {
-      expect(session.household.assignerSlot).toBe("partner_b");
+      expect(session.household.assignerSlot).toBe("member_b");
       expect(session.household.balance).toBe(0);
     }
     const entryTypes = h.controller.getState().activityItems.map((i) => i.entry.entryType);
@@ -742,10 +742,10 @@ describe("AppController headless client workflows", () => {
     expect(h.backend.notifiedEvents).toContain("role_swapped");
   });
 
-  it("runs quests and shop redemptions end-to-end across partner switches", async () => {
+  it("runs quests and shop redemptions end-to-end across member switches", async () => {
     const h = createTestHarness();
     await h.controller.start();
-    await h.controller.initializeHousehold("partner_a");
+    await h.controller.initializeHousehold("member_a");
     const key = h.controller.getRecoveryKey() ?? "";
 
     // Assigner creates an approval-gated quest and a reward
@@ -769,8 +769,8 @@ describe("AppController headless client workflows", () => {
       }),
     ).toBe(true);
 
-    // Partner B pairs, completes quest (pending approval)
-    await h.controller.switchDevPartner("partner_b");
+    // Member B pairs, completes quest (pending approval)
+    await h.controller.switchDevMember("member_b");
     await h.controller.pairWithKeyInput(key);
     const quest = h.controller.getState().questItems[0];
     expect(quest?.payload.title).toBe("Morning Walk");
@@ -780,8 +780,8 @@ describe("AppController headless client workflows", () => {
     expect(h.controller.getState().questItems[0]?.quest.status).toBe("pending_approval");
     expect(h.controller.getState().questItems[0]?.pendingNote).toBe("Walked 3km!");
 
-    // Partner A approves quest -> balance becomes +30
-    await h.controller.switchDevPartner("partner_a");
+    // Member A approves quest -> balance becomes +30
+    await h.controller.switchDevMember("member_a");
     const pending = h.controller.getState().questItems[0];
     if (pending !== undefined) {
       expect(await h.controller.approveQuest(pending)).toBe(true);
@@ -791,8 +791,8 @@ describe("AppController headless client workflows", () => {
       30,
     );
 
-    // Partner B redeems reward -> balance becomes 10
-    await h.controller.switchDevPartner("partner_b");
+    // Member B redeems reward -> balance becomes 10
+    await h.controller.switchDevMember("member_b");
     const reward = h.controller.getState().rewardItems[0];
     if (reward !== undefined) {
       expect(await h.controller.redeemReward(reward)).toBe(true);
@@ -800,8 +800,8 @@ describe("AppController headless client workflows", () => {
     expect(h.controller.getState().redemptionItems[0]?.redemption.status).toBe("pending");
     expect(h.controller.getState().redemptionItems[0]?.snapshot.title).toBe("Movie Night Pick");
 
-    // Partner A fulfills redemption
-    await h.controller.switchDevPartner("partner_a");
+    // Member A fulfills redemption
+    await h.controller.switchDevMember("member_a");
     const pendingRedemption = h.controller.getState().redemptionItems[0];
     if (pendingRedemption !== undefined) {
       expect(await h.controller.fulfillRedemption(pendingRedemption, "Popcorn ready!")).toBe(true);
@@ -810,10 +810,10 @@ describe("AppController headless client workflows", () => {
     expect(h.controller.getState().redemptionItems[0]?.resolvedNote).toBe("Popcorn ready!");
   });
 
-  it("ignores stale live-sync versions and discards stale in-flight refreshes across partner switch", async () => {
+  it("ignores stale live-sync versions and discards stale in-flight refreshes across member switch", async () => {
     const h = createTestHarness();
     await h.controller.start();
-    await h.controller.initializeHousehold("partner_a");
+    await h.controller.initializeHousehold("member_a");
 
     // Stale/duplicate version does NOT trigger a refresh
     const activityCallsBefore = h.backend.listActivityCalls;
@@ -821,7 +821,7 @@ describe("AppController headless client workflows", () => {
     await Promise.resolve();
     expect(h.backend.listActivityCalls).toBe(activityCallsBefore);
 
-    // Start a slow live-sync refresh while on partner_a, then switch to partner_b before it resolves
+    // Start a slow live-sync refresh while on member_a, then switch to member_b before it resolves
     let releaseStaleRefresh: () => void = () => undefined;
     h.backend.getHouseholdStateDelay = () =>
       new Promise<void>((resolve) => {
@@ -830,25 +830,25 @@ describe("AppController headless client workflows", () => {
     h.emitLiveVersion(99);
     await Promise.resolve();
 
-    // Switch partner while stale refresh is still in flight
-    await h.controller.switchDevPartner("partner_b");
-    expect(h.controller.getState().partner?.slot).toBe("partner_b");
+    // Switch member while stale refresh is still in flight
+    await h.controller.switchDevMember("member_b");
+    expect(h.controller.getState().member?.slot).toBe("member_b");
     expect(h.controller.getState().session?.kind).toBe("needs_pairing");
 
-    // Resolve the stale partner_a refresh — epoch guard must discard it
+    // Resolve the stale member_a refresh — epoch guard must discard it
     releaseStaleRefresh();
     await new Promise((resolve) => setTimeout(resolve, 10));
 
-    expect(h.controller.getState().partner?.slot).toBe("partner_b");
+    expect(h.controller.getState().member?.slot).toBe("member_b");
     expect(h.controller.getState().session?.kind).toBe("needs_pairing");
   });
 
   it("restores encrypted offline workspace snapshot when starting offline", async () => {
     const h = createTestHarness();
     await h.controller.start();
-    await h.controller.initializeHousehold("partner_a", {
+    await h.controller.initializeHousehold("member_a", {
       ...DEFAULT_HOUSEHOLD_PROFILE,
-      partnerAName: "OfflineTest",
+      memberAName: "OfflineTest",
     });
     await h.controller.adjustPoints({ kind: "bonus", amount: 15, note: "Cached bonus" });
 
@@ -860,7 +860,7 @@ describe("AppController headless client workflows", () => {
     expect(state.isOffline).toBe(true);
     expect(state.session?.kind).toBe("ready");
     if (state.session?.kind === "ready") {
-      expect(state.session.profile.partnerAName).toBe("OfflineTest");
+      expect(state.session.profile.memberAName).toBe("OfflineTest");
       expect(state.session.household.balance).toBe(15);
     }
     expect(state.activityItems[0]?.note).toBe("Cached bonus");
@@ -869,15 +869,15 @@ describe("AppController headless client workflows", () => {
   it("handles profile edits, quest edit/reject/archive, reward edit/refund, and activity pagination", async () => {
     const h = createTestHarness();
     await h.controller.start();
-    await h.controller.initializeHousehold("partner_a");
+    await h.controller.initializeHousehold("member_a");
     const key = h.controller.getRecoveryKey() ?? "";
 
     // Update household labels
     expect(
       await h.controller.updateProfile({
         ...DEFAULT_HOUSEHOLD_PROFILE,
-        partnerAName: "Jordan",
-        partnerBName: "Taylor",
+        memberAName: "Jordan",
+        memberBName: "Taylor",
         currencyName: "Hearts",
         currencyEmoji: "💛",
       }),
@@ -908,14 +908,14 @@ describe("AppController headless client workflows", () => {
       ).toBe(true);
       expect(h.controller.getState().questItems[0]?.payload.title).toBe("Deep Clean Kitchen");
 
-      // Partner B submits -> Partner A rejects with feedback -> Partner A archives
-      await h.controller.switchDevPartner("partner_b");
+      // Member B submits -> Member A rejects with feedback -> Member A archives
+      await h.controller.switchDevMember("member_b");
       await h.controller.pairWithKeyInput(key);
       const updatedQuest = h.controller.getState().questItems[0];
       if (updatedQuest !== undefined) {
         expect(await h.controller.completeQuest(updatedQuest, "Done!")).toBe(true);
       }
-      await h.controller.switchDevPartner("partner_a");
+      await h.controller.switchDevMember("member_a");
       const pendingQuest = h.controller.getState().questItems[0];
       if (pendingQuest !== undefined) {
         expect(await h.controller.rejectQuest(pendingQuest, "Please wipe stove too")).toBe(true);
@@ -951,12 +951,12 @@ describe("AppController headless client workflows", () => {
           active: true,
         }),
       ).toBe(true);
-      await h.controller.switchDevPartner("partner_b");
+      await h.controller.switchDevMember("member_b");
       const editedReward = h.controller.getState().rewardItems[0];
       if (editedReward !== undefined) {
         expect(await h.controller.redeemReward(editedReward)).toBe(true);
       }
-      await h.controller.switchDevPartner("partner_a");
+      await h.controller.switchDevMember("member_a");
       const pendingRedemption = h.controller.getState().redemptionItems[0];
       if (pendingRedemption !== undefined) {
         expect(await h.controller.refundRedemption(pendingRedemption, "Shop closed")).toBe(true);
@@ -974,7 +974,7 @@ describe("AppController headless client workflows", () => {
   it("manages push subscriptions, discreet mode, theme preferences, and on-device PIN privacy lock", async () => {
     const h = createTestHarness();
     await h.controller.start();
-    await h.controller.initializeHousehold("partner_a");
+    await h.controller.initializeHousehold("member_a");
 
     // Push config, subscriptions, discreet mode, and test push
     const cfg = await h.controller.getPushConfig();

@@ -3,7 +3,7 @@ import {
   activityPageDtoSchema,
   adjustPointsResponseSchema,
   apiErrorBodySchema,
-  authenticatedPartnerSchema,
+  authenticatedMemberSchema,
   householdStateDtoSchema,
   pushConfigDtoSchema,
   pushDispatchResultSchema,
@@ -18,10 +18,10 @@ import {
   swapRolesResponseSchema,
 } from "../../shared/contracts/wire-schemas";
 import {
-  parsePartnerSlot,
-  type AuthenticatedPartner,
-  type PartnerSlot,
-} from "../../shared/domain/household/partner-slot";
+  parseMemberSlot,
+  type AuthenticatedMember,
+  type MemberSlot,
+} from "../../shared/domain/household/member-slot";
 import type { PushSubscriptionRecord } from "../../shared/domain/notifications/notification-event";
 import type {
   ActivityPageDto,
@@ -39,22 +39,22 @@ import type {
   SwapRolesResponseDto,
 } from "../application/ports";
 
-const DEV_PARTNER_STORAGE_KEY = "our-points:dev-partner";
+const DEV_MEMBER_STORAGE_KEY = "our-points:dev-member";
 
 export interface HttpApiClientOptions {
   readonly fetchFn?: typeof fetch;
   readonly storage?: Pick<Storage, "getItem" | "setItem"> | null;
 }
 
-function readStoredDevPartner(storage: Pick<Storage, "getItem" | "setItem"> | null): PartnerSlot {
+function readStoredDevMember(storage: Pick<Storage, "getItem" | "setItem"> | null): MemberSlot {
   if (storage === null) {
-    return "partner_a";
+    return "member_a";
   }
   try {
-    const raw = storage.getItem(DEV_PARTNER_STORAGE_KEY);
-    return raw === null ? "partner_a" : (parsePartnerSlot(raw) ?? "partner_a");
+    const raw = storage.getItem(DEV_MEMBER_STORAGE_KEY);
+    return raw === null ? "member_a" : (parseMemberSlot(raw) ?? "member_a");
   } catch (_error) {
-    return "partner_a";
+    return "member_a";
   }
 }
 
@@ -80,7 +80,7 @@ function defaultStorage(): Pick<Storage, "getItem" | "setItem"> | null {
 export function createHttpApiClient(options: HttpApiClientOptions = {}): ClientApiPort {
   const fetchFn = options.fetchFn ?? ((input, init) => fetch(input, init));
   const storage = options.storage !== undefined ? options.storage : defaultStorage();
-  let devPartner: PartnerSlot = readStoredDevPartner(storage);
+  let devMember: MemberSlot = readStoredDevMember(storage);
 
   async function readErrorMessage(response: Response, fallback: string): Promise<string> {
     try {
@@ -100,7 +100,7 @@ export function createHttpApiClient(options: HttpApiClientOptions = {}): ClientA
     readonly idempotencyKey?: string;
   }): Promise<T> {
     const headers = new Headers();
-    headers.set("X-Dev-Partner", devPartner);
+    headers.set("X-Dev-Member", devMember);
     if (input.idempotencyKey !== undefined) {
       headers.set("Idempotency-Key", input.idempotencyKey);
     }
@@ -133,7 +133,7 @@ export function createHttpApiClient(options: HttpApiClientOptions = {}): ClientA
     readonly body?: unknown;
   }): Promise<void> {
     const headers = new Headers();
-    headers.set("X-Dev-Partner", devPartner);
+    headers.set("X-Dev-Member", devMember);
     if (input.body !== undefined) {
       headers.set("Content-Type", "application/json");
     }
@@ -150,27 +150,28 @@ export function createHttpApiClient(options: HttpApiClientOptions = {}): ClientA
   }
 
   return {
-    getDevPartnerOverride(): PartnerSlot {
-      return devPartner;
+    getDevMemberOverride(): MemberSlot {
+      return devMember;
     },
 
-    setDevPartnerOverride(slot: PartnerSlot): void {
-      devPartner = slot;
+    setDevMemberOverride(slot: MemberSlot): void {
       if (storage === null) {
+        devMember = slot;
         return;
       }
       try {
-        storage.setItem(DEV_PARTNER_STORAGE_KEY, slot);
+        storage.setItem(DEV_MEMBER_STORAGE_KEY, slot);
+        devMember = slot;
       } catch (_error) {
-        return;
+        devMember = slot;
       }
     },
 
-    getCurrentPartner(): Promise<AuthenticatedPartner> {
+    getCurrentMember(): Promise<AuthenticatedMember> {
       return requestJson({
         method: "GET",
         path: "/api/me",
-        schema: authenticatedPartnerSchema,
+        schema: authenticatedMemberSchema,
         fallbackError: "Access denied. Please sign in through Cloudflare Access.",
       });
     },

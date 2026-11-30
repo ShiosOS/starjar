@@ -1,10 +1,10 @@
 import { Hono, type Context } from "hono";
 import * as v from "valibot";
 import {
-  otherPartnerSlot,
-  type AuthenticatedPartner,
-  type PartnerSlot,
-} from "../../shared/domain/household/partner-slot";
+  otherMemberSlot,
+  type AuthenticatedMember,
+  type MemberSlot,
+} from "../../shared/domain/household/member-slot";
 import type { DomainErrorCode } from "../../shared/domain/shared/errors";
 import { assertNever } from "../../shared/domain/shared/exhaustive";
 import {
@@ -43,7 +43,7 @@ export interface WorkerEnv extends AuthEnvConfig, VapidEnvConfig {
 }
 
 interface RouteVariables {
-  partner: AuthenticatedPartner;
+  member: AuthenticatedMember;
   householdDo: DurableObjectStub<HouseholdDurableObject>;
 }
 
@@ -59,7 +59,7 @@ function domainErrorStatus(code: DomainErrorCode): 400 | 403 | 409 {
     case "COOLDOWN_ACTIVE":
       return 409;
     case "INVALID_INPUT":
-    case "INVALID_PARTNER_EMAILS":
+    case "INVALID_MEMBER_EMAILS":
       return 400;
     default:
       return assertNever(code, "Unhandled domain error code");
@@ -151,15 +151,15 @@ function buildWorkerApp(authOptions: AccessAuthenticatorOptions = {}) {
       return c.json(status, 200);
     })
     .use("/api/*", async (c, next) => {
-      const partner = await authenticator.authenticate(c.req.raw, c.env);
-      if (partner === null) {
+      const member = await authenticator.authenticate(c.req.raw, c.env);
+      if (member === null) {
         return c.text("Not Found", 404);
       }
-      c.set("partner", partner);
+      c.set("member", member);
       await next();
       return;
     })
-    .get("/api/me", (c) => c.json(c.get("partner"), 200))
+    .get("/api/me", (c) => c.json(c.get("member"), 200))
     .get("/api/push/config", (c) => {
       const publicKey = c.env.VAPID_PUBLIC_KEY?.trim() ?? "";
       return c.json(
@@ -203,7 +203,7 @@ function buildWorkerApp(authOptions: AccessAuthenticatorOptions = {}) {
       if (!body.ok) {
         return body.response;
       }
-      const actor = c.get("partner").slot;
+      const actor = c.get("member").slot;
       const command =
         body.data.timezone !== undefined
           ? { actor, encryptedProfile: body.data.encryptedProfile, timezone: body.data.timezone }
@@ -220,7 +220,7 @@ function buildWorkerApp(authOptions: AccessAuthenticatorOptions = {}) {
         return body.response;
       }
       const result = await c.get("householdDo").swapRoles({
-        actor: c.get("partner").slot,
+        actor: c.get("member").slot,
         ...body.data,
         idempotencyKey: idem.key,
       });
@@ -240,7 +240,7 @@ function buildWorkerApp(authOptions: AccessAuthenticatorOptions = {}) {
         return body.response;
       }
       const result = await c.get("householdDo").adjustPoints({
-        actor: c.get("partner").slot,
+        actor: c.get("member").slot,
         ...body.data,
         idempotencyKey: idem.key,
       });
@@ -262,7 +262,7 @@ function buildWorkerApp(authOptions: AccessAuthenticatorOptions = {}) {
       }
       return respondDoResult(
         c,
-        await c.get("householdDo").createQuest({ actor: c.get("partner").slot, ...body.data }),
+        await c.get("householdDo").createQuest({ actor: c.get("member").slot, ...body.data }),
         201,
       );
     })
@@ -274,7 +274,7 @@ function buildWorkerApp(authOptions: AccessAuthenticatorOptions = {}) {
       return respondDoResult(
         c,
         await c.get("householdDo").updateQuest({
-          actor: c.get("partner").slot,
+          actor: c.get("member").slot,
           id: c.req.param("id"),
           ...body.data,
         }),
@@ -284,7 +284,7 @@ function buildWorkerApp(authOptions: AccessAuthenticatorOptions = {}) {
       respondDoResult(
         c,
         await c.get("householdDo").archiveQuest({
-          actor: c.get("partner").slot,
+          actor: c.get("member").slot,
           id: c.req.param("id"),
         }),
       ),
@@ -303,7 +303,7 @@ function buildWorkerApp(authOptions: AccessAuthenticatorOptions = {}) {
         return body.response;
       }
       const result = await c.get("householdDo").completeQuest({
-        actor: c.get("partner").slot,
+        actor: c.get("member").slot,
         questId: c.req.param("id"),
         ...body.data,
         idempotencyKey: idem.key,
@@ -328,7 +328,7 @@ function buildWorkerApp(authOptions: AccessAuthenticatorOptions = {}) {
         return body.response;
       }
       const result = await c.get("householdDo").approveQuest({
-        actor: c.get("partner").slot,
+        actor: c.get("member").slot,
         questId: c.req.param("id"),
         ...body.data,
         idempotencyKey: idem.key,
@@ -349,7 +349,7 @@ function buildWorkerApp(authOptions: AccessAuthenticatorOptions = {}) {
         return body.response;
       }
       const result = await c.get("householdDo").rejectQuest({
-        actor: c.get("partner").slot,
+        actor: c.get("member").slot,
         questId: c.req.param("id"),
         ...body.data,
       });
@@ -370,7 +370,7 @@ function buildWorkerApp(authOptions: AccessAuthenticatorOptions = {}) {
       }
       return respondDoResult(
         c,
-        await c.get("householdDo").createReward({ actor: c.get("partner").slot, ...body.data }),
+        await c.get("householdDo").createReward({ actor: c.get("member").slot, ...body.data }),
         201,
       );
     })
@@ -382,7 +382,7 @@ function buildWorkerApp(authOptions: AccessAuthenticatorOptions = {}) {
       return respondDoResult(
         c,
         await c.get("householdDo").updateReward({
-          actor: c.get("partner").slot,
+          actor: c.get("member").slot,
           id: c.req.param("id"),
           ...body.data,
         }),
@@ -398,7 +398,7 @@ function buildWorkerApp(authOptions: AccessAuthenticatorOptions = {}) {
         return body.response;
       }
       const result = await c.get("householdDo").redeemReward({
-        actor: c.get("partner").slot,
+        actor: c.get("member").slot,
         rewardId: c.req.param("id"),
         ...body.data,
         idempotencyKey: idem.key,
@@ -420,7 +420,7 @@ function buildWorkerApp(authOptions: AccessAuthenticatorOptions = {}) {
         return body.response;
       }
       const result = await c.get("householdDo").fulfillRedemption({
-        actor: c.get("partner").slot,
+        actor: c.get("member").slot,
         redemptionId: c.req.param("id"),
         ...body.data,
         idempotencyKey: idem.key,
@@ -442,7 +442,7 @@ function buildWorkerApp(authOptions: AccessAuthenticatorOptions = {}) {
         return body.response;
       }
       const result = await c.get("householdDo").refundRedemption({
-        actor: c.get("partner").slot,
+        actor: c.get("member").slot,
         redemptionId: c.req.param("id"),
         ...body.data,
         idempotencyKey: idem.key,
@@ -455,7 +455,7 @@ function buildWorkerApp(authOptions: AccessAuthenticatorOptions = {}) {
       }));
     })
     .get("/api/push/subscriptions", async (c) =>
-      respondDoResult(c, await c.get("householdDo").listPushSubscriptions(c.get("partner").slot)),
+      respondDoResult(c, await c.get("householdDo").listPushSubscriptions(c.get("member").slot)),
     )
     .post("/api/push/subscriptions", async (c) => {
       const body = await parseJsonBody(
@@ -469,7 +469,7 @@ function buildWorkerApp(authOptions: AccessAuthenticatorOptions = {}) {
       return respondDoResult(
         c,
         await c.get("householdDo").registerPushSubscription({
-          actor: c.get("partner").slot,
+          actor: c.get("member").slot,
           id: crypto.randomUUID(),
           ...body.data,
         }),
@@ -488,7 +488,7 @@ function buildWorkerApp(authOptions: AccessAuthenticatorOptions = {}) {
         c,
         await c
           .get("householdDo")
-          .unregisterPushSubscription(c.get("partner").slot, body.data.endpoint),
+          .unregisterPushSubscription(c.get("member").slot, body.data.endpoint),
       );
     })
     .post("/api/push/notify", async (c) => {
@@ -496,9 +496,9 @@ function buildWorkerApp(authOptions: AccessAuthenticatorOptions = {}) {
       if (!body.ok) {
         return body.response;
       }
-      const partnerSlot = c.get("partner").slot;
-      const targetSlot: PartnerSlot =
-        body.data.eventType === "test_push" ? partnerSlot : otherPartnerSlot(partnerSlot);
+      const memberSlot = c.get("member").slot;
+      const targetSlot: MemberSlot =
+        body.data.eventType === "test_push" ? memberSlot : otherMemberSlot(memberSlot);
       return respondDoResult(
         c,
         await c.get("householdDo").dispatchEncryptedPush(

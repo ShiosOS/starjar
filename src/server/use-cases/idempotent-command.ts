@@ -1,6 +1,6 @@
 import * as v from "valibot";
 import type { Household } from "../../shared/domain/household/household";
-import type { PartnerSlot } from "../../shared/domain/household/partner-slot";
+import type { MemberSlot } from "../../shared/domain/household/member-slot";
 import { DomainError } from "../../shared/domain/shared/errors";
 import type { HouseholdRepository, HouseholdUnitOfWork } from "./household-repository";
 
@@ -18,7 +18,7 @@ export function runIdempotentCommand<T extends object>(
   uow: HouseholdUnitOfWork,
   options: {
     readonly idempotencyKey: string;
-    readonly actor: PartnerSlot;
+    readonly actor: MemberSlot;
     readonly nowMs: number;
     readonly schema: v.GenericSchema<T>;
     readonly execute: (repo: HouseholdRepository, household: Household) => T;

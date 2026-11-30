@@ -16,9 +16,9 @@ Early iterations of Our Points organized code into generic `domain / application
    - `src/shared/domain/` — pure, deterministic TypeScript entities and value objects.
    - `src/shared/contracts/` — single-source-of-truth Valibot wire schemas shared by Worker request validation and browser response parsing.
    - `src/server/` — Cloudflare Worker (`worker.ts`), Durable Object + SQLite unit of work (`household-do.ts`, `sqlite-household-repository.ts`), and server use cases (`use-cases/`).
-   - `src/client/application/` — one deep, framework-free TypeScript `AppController` (`app-controller.ts`) and consolidated ports (`ports.ts`). Owns the household key privately (exposing only `getRecoveryKey()` and `generatePairingQr()`), request-epoch cancellation for out-of-order refreshes, inline Activity patching on mutations, offline cache persistence, and partner push dispatch.
+   - `src/client/application/` — one deep, framework-free TypeScript `AppController` (`app-controller.ts`) and consolidated ports (`ports.ts`). Owns the household key privately (exposing only `getRecoveryKey()` and `generatePairingQr()`), request-epoch cancellation for out-of-order refreshes, inline Activity patching on mutations, offline cache persistence, and member push dispatch.
    - `src/client/adapters/` — browser I/O adapters (`http-api-client.ts`, WebCrypto, IndexedDB, WebSocket live sync, Push, QR).
-   - `src/client/ui/` — thin Vue 3 shell and components consuming `AppController` via `provide`/`inject` (`use-app.ts`), with stable `:key="state.partner.slot"` on Settings.
+   - `src/client/ui/` — thin Vue 3 shell and components consuming `AppController` via `provide`/`inject` (`use-app.ts`), with stable `:key="state.member.slot"` on Settings.
 
 2. **Minimal-DI Deep Modules**:
    - Keep `worker.ts` routes directly on Hono with `HOUSEHOLD_DO` middleware rather than an extra gateway relay.

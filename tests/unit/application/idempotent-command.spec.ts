@@ -72,7 +72,7 @@ function createInMemoryUow(initialHousehold: Household | null): {
 
 describe("Unified runIdempotentCommand", () => {
   const sampleHousehold = Household.initialize({
-    assignerSlot: "partner_a",
+    assignerSlot: "member_a",
     keyFingerprint: "11223344556677889900aabbccddeeff",
     encryptedProfile: { v: 1, iv: "aXY", ct: "Y3Q" },
     timezone: "UTC",
@@ -90,7 +90,7 @@ describe("Unified runIdempotentCommand", () => {
 
     const first = runIdempotentCommand<TestPayload>(uow, {
       idempotencyKey: "key-1",
-      actor: "partner_a",
+      actor: "member_a",
       nowMs: 10_000,
       schema: payloadSchema,
       execute(): TestPayload {
@@ -103,7 +103,7 @@ describe("Unified runIdempotentCommand", () => {
             entryType: "bonus_awarded",
             delta: 42,
             balanceAfter: 42,
-            actorSlot: "partner_a",
+            actorSlot: "member_a",
             refId: null,
             encryptedMeta: null,
             createdAt: 10_000,
@@ -116,7 +116,7 @@ describe("Unified runIdempotentCommand", () => {
 
     const replay = runIdempotentCommand<TestPayload>(uow, {
       idempotencyKey: "key-1",
-      actor: "partner_a",
+      actor: "member_a",
       nowMs: 10_500,
       schema: payloadSchema,
       execute(): TestPayload {
@@ -128,7 +128,7 @@ describe("Unified runIdempotentCommand", () => {
     expect(replay.value).toBe(42);
     expect(executions).toBe(1);
 
-    records.set("partner_a:key-corrupt", {
+    records.set("member_a:key-corrupt", {
       createdAt: 10_000,
       responseJson: JSON.stringify({
         value: 99,
@@ -138,7 +138,7 @@ describe("Unified runIdempotentCommand", () => {
           entryType: "not_a_real_activity_type",
           delta: 1,
           balanceAfter: 1,
-          actorSlot: "partner_a",
+          actorSlot: "member_a",
           refId: null,
           encryptedMeta: null,
           createdAt: 10_000,
@@ -148,7 +148,7 @@ describe("Unified runIdempotentCommand", () => {
 
     const recovered = runIdempotentCommand<TestPayload>(uow, {
       idempotencyKey: "key-corrupt",
-      actor: "partner_a",
+      actor: "member_a",
       nowMs: 10_600,
       schema: payloadSchema,
       execute(): TestPayload {
@@ -161,7 +161,7 @@ describe("Unified runIdempotentCommand", () => {
             entryType: "points_deducted",
             delta: -7,
             balanceAfter: 35,
-            actorSlot: "partner_a",
+            actorSlot: "member_a",
             refId: null,
             encryptedMeta: null,
             createdAt: 10_600,
@@ -174,7 +174,7 @@ describe("Unified runIdempotentCommand", () => {
 
     const afterTtl = runIdempotentCommand<TestPayload>(uow, {
       idempotencyKey: "key-1",
-      actor: "partner_a",
+      actor: "member_a",
       nowMs: 10_000 + IDEMPOTENCY_TTL_MS + 1,
       schema: payloadSchema,
       execute(): TestPayload {
@@ -187,7 +187,7 @@ describe("Unified runIdempotentCommand", () => {
             entryType: "bonus_awarded",
             delta: 100,
             balanceAfter: 135,
-            actorSlot: "partner_a",
+            actorSlot: "member_a",
             refId: null,
             encryptedMeta: null,
             createdAt: 10_000 + IDEMPOTENCY_TTL_MS + 1,

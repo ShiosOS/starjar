@@ -1,21 +1,21 @@
 import { createStore, del, get, set } from "idb-keyval";
 import * as v from "valibot";
 import type { CipherPort, OfflineCachePort, OfflineWorkspaceSnapshot } from "../application/ports";
-import type { AuthenticatedPartner } from "../../shared/domain/household/partner-slot";
+import type { AuthenticatedMember } from "../../shared/domain/household/member-slot";
 import type { CipherEnvelope } from "../../shared/domain/privacy/cipher-envelope";
 import {
-  authenticatedPartnerSchema,
+  authenticatedMemberSchema,
   cipherEnvelopeSchema,
 } from "../../shared/contracts/wire-schemas";
 
-const LAST_PARTNER_STORAGE_KEY = "our-points:last-partner";
+const LAST_MEMBER_STORAGE_KEY = "our-points:last-member";
 
 function isOfflineSnapshot(value: unknown): value is OfflineWorkspaceSnapshot {
   if (typeof value !== "object" || value === null) {
     return false;
   }
   return (
-    "partner" in value &&
+    "member" in value &&
     "household" in value &&
     "profile" in value &&
     "quests" in value &&
@@ -29,32 +29,35 @@ function isOfflineSnapshot(value: unknown): value is OfflineWorkspaceSnapshot {
 export function createLocalOfflineCache(cipher: CipherPort): OfflineCachePort {
   const store = createStore("our-points-offline-cache", "snapshots");
   const memoryFallback = new Map<string, CipherEnvelope>();
+  let lastMemberFallback: AuthenticatedMember | null = null;
 
   return {
-    saveLastPartner(partner: AuthenticatedPartner): void {
+    saveLastMember(member: AuthenticatedMember): void {
       if (typeof window === "undefined") {
+        lastMemberFallback = member;
         return;
       }
       try {
-        window.localStorage.setItem(LAST_PARTNER_STORAGE_KEY, JSON.stringify(partner));
+        window.localStorage.setItem(LAST_MEMBER_STORAGE_KEY, JSON.stringify(member));
+        lastMemberFallback = member;
       } catch (_error) {
-        return;
+        lastMemberFallback = member;
       }
     },
 
-    loadLastPartner(): AuthenticatedPartner | null {
+    loadLastMember(): AuthenticatedMember | null {
       if (typeof window === "undefined") {
-        return null;
+        return lastMemberFallback;
       }
       try {
-        const raw = window.localStorage.getItem(LAST_PARTNER_STORAGE_KEY);
+        const raw = window.localStorage.getItem(LAST_MEMBER_STORAGE_KEY);
         if (raw === null) {
-          return null;
+          return lastMemberFallback;
         }
-        const parsed = v.safeParse(authenticatedPartnerSchema, JSON.parse(raw));
-        return parsed.success ? parsed.output : null;
+        const parsed = v.safeParse(authenticatedMemberSchema, JSON.parse(raw));
+        return parsed.success ? parsed.output : lastMemberFallback;
       } catch (_error) {
-        return null;
+        return lastMemberFallback;
       }
     },
 
@@ -68,11 +71,11 @@ export function createLocalOfflineCache(cipher: CipherPort): OfflineCachePort {
         { entity: "household", id: scope, field: "offline_cache" },
         snapshot,
       );
-      memoryFallback.set(scope, envelope);
       try {
         await set(scope, envelope, store);
+        memoryFallback.set(scope, envelope);
       } catch (_error) {
-        return;
+        memoryFallback.set(scope, envelope);
       }
     },
 
@@ -105,11 +108,11 @@ export function createLocalOfflineCache(cipher: CipherPort): OfflineCachePort {
     },
 
     async clear(scope: string): Promise<void> {
-      memoryFallback.delete(scope);
       try {
         await del(scope, store);
+        memoryFallback.delete(scope);
       } catch (_error) {
-        return;
+        memoryFallback.delete(scope);
       }
     },
   };

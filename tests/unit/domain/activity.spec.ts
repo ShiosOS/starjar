@@ -36,7 +36,7 @@ describe("Story 2.1: Points Balance, Bonus/Deduction & Activity Invariants", () 
 
   it("awards bonus points and deducts into negative debt as Assigner", () => {
     const household = Household.initialize({
-      assignerSlot: "partner_a",
+      assignerSlot: "member_a",
       keyFingerprint: FINGERPRINT,
       encryptedProfile: SAMPLE_ENVELOPE,
       timezone: "UTC",
@@ -44,7 +44,7 @@ describe("Story 2.1: Points Balance, Bonus/Deduction & Activity Invariants", () 
     });
 
     const bonus1 = household.adjustPoints({
-      actor: "partner_a",
+      actor: "member_a",
       kind: "bonus",
       amount: 20,
       entryId: "entry-1",
@@ -56,7 +56,7 @@ describe("Story 2.1: Points Balance, Bonus/Deduction & Activity Invariants", () 
     expect(bonus1.balanceAfter).toBe(20);
 
     const bonus2 = household.adjustPoints({
-      actor: "partner_a",
+      actor: "member_a",
       kind: "bonus",
       amount: 15,
       entryId: "entry-2",
@@ -67,7 +67,7 @@ describe("Story 2.1: Points Balance, Bonus/Deduction & Activity Invariants", () 
     expect(bonus2.encryptedMeta).toEqual(NOTE_ENVELOPE);
 
     const deduction = household.adjustPoints({
-      actor: "partner_a",
+      actor: "member_a",
       kind: "deduction",
       amount: 50,
       entryId: "entry-3",
@@ -83,7 +83,7 @@ describe("Story 2.1: Points Balance, Bonus/Deduction & Activity Invariants", () 
 
   it("rejects point adjustments from the Earner with UNAUTHORIZED_ROLE", () => {
     const household = Household.initialize({
-      assignerSlot: "partner_a",
+      assignerSlot: "member_a",
       keyFingerprint: FINGERPRINT,
       encryptedProfile: SAMPLE_ENVELOPE,
       timezone: "UTC",
@@ -92,7 +92,7 @@ describe("Story 2.1: Points Balance, Bonus/Deduction & Activity Invariants", () 
 
     expect(() => {
       household.adjustPoints({
-        actor: "partner_b",
+        actor: "member_b",
         kind: "bonus",
         amount: 10,
         entryId: "entry-bad",

@@ -1,6 +1,6 @@
 import type { ActivityEntry, NewActivityEntry } from "../../shared/domain/activity/activity-entry";
 import type { Household } from "../../shared/domain/household/household";
-import type { PartnerSlot } from "../../shared/domain/household/partner-slot";
+import type { MemberSlot } from "../../shared/domain/household/member-slot";
 import type { PushSubscriptionRecord } from "../../shared/domain/notifications/notification-event";
 import type { Quest } from "../../shared/domain/quests/quest";
 import type { Redemption } from "../../shared/domain/rewards/redemption";
@@ -26,11 +26,11 @@ export interface HouseholdRepository {
   listRedemptions(limit?: number): readonly Redemption[];
   getRedemption(id: string): Redemption | null;
   saveRedemption(redemption: Redemption): void;
-  listPushSubscriptions(partnerSlot?: PartnerSlot): readonly PushSubscriptionRecord[];
+  listPushSubscriptions(memberSlot?: MemberSlot): readonly PushSubscriptionRecord[];
   upsertPushSubscription(subscription: PushSubscriptionRecord): void;
-  deletePushSubscription(endpoint: string, partnerSlot?: PartnerSlot): void;
-  getIdempotentResult(key: string, actor: PartnerSlot): StoredIdempotencyRecord | null;
-  saveIdempotentResult(key: string, actor: PartnerSlot, responseJson: string, nowMs: number): void;
+  deletePushSubscription(endpoint: string, memberSlot?: MemberSlot): void;
+  getIdempotentResult(key: string, actor: MemberSlot): StoredIdempotencyRecord | null;
+  saveIdempotentResult(key: string, actor: MemberSlot, responseJson: string, nowMs: number): void;
   pruneIdempotencyKeys(olderThanMs: number): void;
 }
 

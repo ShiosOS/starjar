@@ -5,8 +5,8 @@ import {
   earnerDisplayName,
   Household,
   HOUSEHOLD_PROFILE_LIMITS,
-  partnerDisplayName,
-  roleLabelForPartner,
+  memberDisplayName,
+  roleLabelForMember,
   validateHouseholdProfile,
 } from "../../../src/shared/domain/household/household";
 import { formatAad, type CipherEnvelope } from "../../../src/shared/domain/privacy/cipher-envelope";
@@ -38,17 +38,17 @@ describe("Household aggregate & AAD formatting", () => {
 
   it("initializes a household with Assigner/Earner roles and balance 0", () => {
     const household = Household.initialize({
-      assignerSlot: "partner_a",
+      assignerSlot: "member_a",
       keyFingerprint: SAMPLE_FINGERPRINT,
       encryptedProfile: SAMPLE_ENVELOPE,
       timezone: "America/Los_Angeles",
       nowMs: 1_700_000_000_000,
     });
 
-    expect(household.roleFor("partner_a")).toBe("assigner");
-    expect(household.roleFor("partner_b")).toBe("earner");
+    expect(household.roleFor("member_a")).toBe("assigner");
+    expect(household.roleFor("member_b")).toBe("earner");
     expect(household.toSnapshot()).toEqual({
-      assignerSlot: "partner_a",
+      assignerSlot: "member_a",
       balance: 0,
       keyFingerprint: SAMPLE_FINGERPRINT,
       encryptedProfile: SAMPLE_ENVELOPE,
@@ -60,7 +60,7 @@ describe("Household aggregate & AAD formatting", () => {
 
   it("allows only the Assigner to update encrypted profile metadata", () => {
     const household = Household.initialize({
-      assignerSlot: "partner_a",
+      assignerSlot: "member_a",
       keyFingerprint: SAMPLE_FINGERPRINT,
       encryptedProfile: SAMPLE_ENVELOPE,
       timezone: "UTC",
@@ -68,10 +68,10 @@ describe("Household aggregate & AAD formatting", () => {
     });
 
     expect(() => {
-      household.updateProfile("partner_b", UPDATED_ENVELOPE, "America/New_York", 2000);
+      household.updateProfile("member_b", UPDATED_ENVELOPE, "America/New_York", 2000);
     }).toThrow(DomainError);
 
-    household.updateProfile("partner_a", UPDATED_ENVELOPE, "America/New_York", 2000);
+    household.updateProfile("member_a", UPDATED_ENVELOPE, "America/New_York", 2000);
     const snapshot = household.toSnapshot();
     expect(snapshot.encryptedProfile).toEqual(UPDATED_ENVELOPE);
     expect(snapshot.timezone).toBe("America/New_York");
@@ -82,10 +82,10 @@ describe("Household aggregate & AAD formatting", () => {
   it("validates and trims household profile display labels", () => {
     const valid = validateHouseholdProfile({
       ...DEFAULT_HOUSEHOLD_PROFILE,
-      partnerAName: "  Alex  ",
+      memberAName: "  Alex  ",
       currencyName: " Stars ",
     });
-    expect(valid.partnerAName).toBe("Alex");
+    expect(valid.memberAName).toBe("Alex");
     expect(valid.currencyName).toBe("Stars");
 
     expect(() =>
@@ -98,14 +98,14 @@ describe("Household aggregate & AAD formatting", () => {
 
   it("flips roles and preserves balance when the Assigner swaps with keep mode", () => {
     const household = Household.initialize({
-      assignerSlot: "partner_a",
+      assignerSlot: "member_a",
       keyFingerprint: SAMPLE_FINGERPRINT,
       encryptedProfile: SAMPLE_ENVELOPE,
       timezone: "UTC",
       nowMs: 1000,
     });
     household.adjustPoints({
-      actor: "partner_a",
+      actor: "member_a",
       kind: "bonus",
       amount: 40,
       entryId: "entry-1",
@@ -114,15 +114,15 @@ describe("Household aggregate & AAD formatting", () => {
     });
 
     const entries = household.swapRoles({
-      actor: "partner_a",
+      actor: "member_a",
       balanceMode: "keep",
       resetEntryId: "unused-reset",
       swapEntryId: "swap-1",
       nowMs: 2000,
     });
 
-    expect(household.roleFor("partner_b")).toBe("assigner");
-    expect(household.roleFor("partner_a")).toBe("earner");
+    expect(household.roleFor("member_b")).toBe("assigner");
+    expect(household.roleFor("member_a")).toBe("earner");
     expect(household.toSnapshot().balance).toBe(40);
     expect(household.toSnapshot().version).toBe(3);
     expect(entries).toEqual([
@@ -131,7 +131,7 @@ describe("Household aggregate & AAD formatting", () => {
         entryType: "role_swapped",
         delta: 0,
         balanceAfter: 40,
-        actorSlot: "partner_a",
+        actorSlot: "member_a",
         refId: null,
         encryptedMeta: null,
         createdAt: 2000,
@@ -141,14 +141,14 @@ describe("Household aggregate & AAD formatting", () => {
 
   it("resets positive or negative balance to 0 and logs both balance_reset and role_swapped", () => {
     const household = Household.initialize({
-      assignerSlot: "partner_a",
+      assignerSlot: "member_a",
       keyFingerprint: SAMPLE_FINGERPRINT,
       encryptedProfile: SAMPLE_ENVELOPE,
       timezone: "UTC",
       nowMs: 1000,
     });
     household.adjustPoints({
-      actor: "partner_a",
+      actor: "member_a",
       kind: "bonus",
       amount: 40,
       entryId: "entry-1",
@@ -157,14 +157,14 @@ describe("Household aggregate & AAD formatting", () => {
     });
 
     const resetFromPositive = household.swapRoles({
-      actor: "partner_a",
+      actor: "member_a",
       balanceMode: "reset",
       resetEntryId: "reset-1",
       swapEntryId: "swap-1",
       nowMs: 2000,
     });
 
-    expect(household.roleFor("partner_b")).toBe("assigner");
+    expect(household.roleFor("member_b")).toBe("assigner");
     expect(household.toSnapshot().balance).toBe(0);
     expect(resetFromPositive).toEqual([
       {
@@ -172,7 +172,7 @@ describe("Household aggregate & AAD formatting", () => {
         entryType: "balance_reset",
         delta: -40,
         balanceAfter: 0,
-        actorSlot: "partner_a",
+        actorSlot: "member_a",
         refId: null,
         encryptedMeta: null,
         createdAt: 2000,
@@ -182,7 +182,7 @@ describe("Household aggregate & AAD formatting", () => {
         entryType: "role_swapped",
         delta: 0,
         balanceAfter: 0,
-        actorSlot: "partner_a",
+        actorSlot: "member_a",
         refId: null,
         encryptedMeta: null,
         createdAt: 2000,
@@ -190,7 +190,7 @@ describe("Household aggregate & AAD formatting", () => {
     ]);
 
     household.adjustPoints({
-      actor: "partner_b",
+      actor: "member_b",
       kind: "deduction",
       amount: 15,
       entryId: "entry-2",
@@ -199,20 +199,20 @@ describe("Household aggregate & AAD formatting", () => {
     });
 
     const resetFromDebt = household.swapRoles({
-      actor: "partner_b",
+      actor: "member_b",
       balanceMode: "reset",
       resetEntryId: "reset-2",
       swapEntryId: "swap-2",
       nowMs: 3000,
     });
-    expect(household.roleFor("partner_a")).toBe("assigner");
+    expect(household.roleFor("member_a")).toBe("assigner");
     expect(household.toSnapshot().balance).toBe(0);
     expect(resetFromDebt[0]?.entryType).toBe("balance_reset");
     expect(resetFromDebt[0]?.delta).toBe(15);
     expect(resetFromDebt[1]?.entryType).toBe("role_swapped");
 
     const resetFromZero = household.swapRoles({
-      actor: "partner_a",
+      actor: "member_a",
       balanceMode: "reset",
       resetEntryId: "reset-3",
       swapEntryId: "swap-3",
@@ -224,7 +224,7 @@ describe("Household aggregate & AAD formatting", () => {
 
   it("rejects role swap attempts initiated by the Earner with UNAUTHORIZED_ROLE", () => {
     const household = Household.initialize({
-      assignerSlot: "partner_a",
+      assignerSlot: "member_a",
       keyFingerprint: SAMPLE_FINGERPRINT,
       encryptedProfile: SAMPLE_ENVELOPE,
       timezone: "UTC",
@@ -233,37 +233,37 @@ describe("Household aggregate & AAD formatting", () => {
 
     expect(() =>
       household.swapRoles({
-        actor: "partner_b",
+        actor: "member_b",
         balanceMode: "keep",
         resetEntryId: "reset-denied",
         swapEntryId: "swap-denied",
         nowMs: 2000,
       }),
     ).toThrow(DomainError);
-    expect(household.roleFor("partner_a")).toBe("assigner");
+    expect(household.roleFor("member_a")).toBe("assigner");
   });
 
-  it("resolves partner display names, role labels, and enforces exported profile length limits", () => {
+  it("resolves member display names, role labels, and enforces exported profile length limits", () => {
     const profile = {
-      partnerAName: "Alex",
-      partnerBName: "Sam",
+      memberAName: "Alex",
+      memberBName: "Sam",
       assignerRoleLabel: "Guide",
       earnerRoleLabel: "Star",
       currencyName: "Stars",
       currencyEmoji: "⭐",
     };
 
-    expect(partnerDisplayName(profile, "partner_a")).toBe("Alex");
-    expect(partnerDisplayName(profile, "partner_b")).toBe("Sam");
-    expect(assignerDisplayName(profile, "partner_b")).toBe("Sam");
-    expect(earnerDisplayName(profile, "partner_b")).toBe("Alex");
-    expect(roleLabelForPartner(profile, "partner_b", "partner_b")).toBe("Guide");
-    expect(roleLabelForPartner(profile, "partner_b", "partner_a")).toBe("Star");
+    expect(memberDisplayName(profile, "member_a")).toBe("Alex");
+    expect(memberDisplayName(profile, "member_b")).toBe("Sam");
+    expect(assignerDisplayName(profile, "member_b")).toBe("Sam");
+    expect(earnerDisplayName(profile, "member_b")).toBe("Alex");
+    expect(roleLabelForMember(profile, "member_b", "member_b")).toBe("Guide");
+    expect(roleLabelForMember(profile, "member_b", "member_a")).toBe("Star");
 
     expect(() =>
       validateHouseholdProfile({
         ...profile,
-        partnerAName: "a".repeat(HOUSEHOLD_PROFILE_LIMITS.partnerAName + 1),
+        memberAName: "a".repeat(HOUSEHOLD_PROFILE_LIMITS.memberAName + 1),
       }),
     ).toThrow(DomainError);
   });

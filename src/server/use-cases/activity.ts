@@ -3,7 +3,7 @@ import type {
   PointAdjustmentKind,
 } from "../../shared/domain/activity/activity-entry";
 import type { HouseholdSnapshot } from "../../shared/domain/household/household";
-import type { PartnerSlot } from "../../shared/domain/household/partner-slot";
+import type { MemberSlot } from "../../shared/domain/household/member-slot";
 import type { CipherEnvelope } from "../../shared/domain/privacy/cipher-envelope";
 import { adjustPointsResponseSchema } from "../../shared/contracts/wire-schemas";
 import type { HouseholdUnitOfWork } from "./household-repository";
@@ -13,7 +13,7 @@ const DEFAULT_ACTIVITY_LIMIT = 30;
 const MAX_ACTIVITY_LIMIT = 100;
 
 export interface AdjustPointsCommand {
-  readonly actor: PartnerSlot;
+  readonly actor: MemberSlot;
   readonly kind: PointAdjustmentKind;
   readonly amount: number;
   readonly entryId: string;

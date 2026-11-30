@@ -103,7 +103,7 @@ onUnmounted(() => {
     <div class="flex items-center justify-between gap-2">
       <div class="flex items-center gap-2">
         <Camera class="h-4 w-4 text-accent" />
-        <h3 class="text-sm font-semibold text-ink">Scan Partner's QR Code</h3>
+        <h3 class="text-sm font-semibold text-ink">Scan Member's QR Code</h3>
       </div>
       <AppButton variant="ghost" size="sm" aria-label="Close camera scanner" @click="emit('close')">
         <X class="h-4 w-4" />

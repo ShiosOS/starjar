@@ -1,7 +1,7 @@
 {
   "name": "Our Points",
   "short_name": "Our Points",
-  "description": "Private points, quests, and rewards",
+  "description": "Shared household tasks, rules, and rewards",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

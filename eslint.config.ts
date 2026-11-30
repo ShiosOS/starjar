@@ -11,6 +11,19 @@ import vueParser from "vue-eslint-parser";
 const HARDCODED_TAILWIND_COLOR_PATTERN =
   /\b(?:bg|text|border|ring|from|to|via|fill|stroke|outline|decoration|accent|caret|divide|placeholder)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b|\[#[0-9a-fA-F]{3,8}\]/;
 
+const CATCH_SYNTAX_RULES = [
+  {
+    selector: "CatchClause[param=null]",
+    message:
+      "Bare `catch {}` hides failures. Bind the error parameter and handle or surface it explicitly.",
+  },
+  {
+    selector: "CatchClause > BlockStatement[body.length=1] > ReturnStatement[argument=null]",
+    message:
+      "No-op `catch (...) { return; }` silently swallows errors. Update fallback state, clean up, or return an explicit result.",
+  },
+];
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
@@ -221,14 +234,7 @@ export default defineConfig(
           location: "anywhere",
         },
       ],
-      "no-restricted-syntax": [
-        "error",
-        {
-          selector: "CatchClause[param=null]",
-          message:
-            "Bare `catch {}` hides failures. Bind the error parameter and handle or surface it explicitly.",
-        },
-      ],
+      "no-restricted-syntax": ["error", ...CATCH_SYNTAX_RULES],
       eqeqeq: ["error", "always"],
       "vue/no-v-html": "error",
       "vue/multi-word-component-names": "off",
@@ -328,11 +334,7 @@ export default defineConfig(
     rules: {
       "no-restricted-syntax": [
         "error",
-        {
-          selector: "CatchClause[param=null]",
-          message:
-            "Bare `catch {}` hides failures. Bind the error parameter and handle or surface it explicitly.",
-        },
+        ...CATCH_SYNTAX_RULES,
         {
           selector:
             "CallExpression[callee.name=/^(setTimeout|setInterval|queueMicrotask)$/], CallExpression[callee.property.name=/^(setTimeout|setInterval|queueMicrotask)$/]",
@@ -348,11 +350,7 @@ export default defineConfig(
     rules: {
       "no-restricted-syntax": [
         "error",
-        {
-          selector: "CatchClause[param=null]",
-          message:
-            "Bare `catch {}` hides failures. Bind the error parameter and handle or surface it explicitly.",
-        },
+        ...CATCH_SYNTAX_RULES,
         {
           selector:
             "CallExpression[callee.name=/^(setTimeout|setInterval|queueMicrotask|requestAnimationFrame)$/], CallExpression[callee.property.name=/^(setTimeout|setInterval|queueMicrotask|requestAnimationFrame)$/]",
@@ -379,11 +377,7 @@ export default defineConfig(
       ],
       "no-restricted-syntax": [
         "error",
-        {
-          selector: "CatchClause[param=null]",
-          message:
-            "Bare `catch {}` hides failures. Bind the error parameter and handle or surface it explicitly.",
-        },
+        ...CATCH_SYNTAX_RULES,
         {
           selector:
             "CallExpression[callee.name=/^(setTimeout|setInterval|queueMicrotask|requestAnimationFrame)$/], CallExpression[callee.property.name=/^(setTimeout|setInterval|queueMicrotask|requestAnimationFrame)$/]",

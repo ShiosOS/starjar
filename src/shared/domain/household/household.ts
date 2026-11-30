@@ -5,13 +5,13 @@ import {
 } from "../activity/activity-entry";
 import { assertValidKeyFingerprint, type CipherEnvelope } from "../privacy/cipher-envelope";
 import { DomainError } from "../shared/errors";
-import { otherPartnerSlot, type PartnerSlot } from "./partner-slot";
+import { otherMemberSlot, type MemberSlot } from "./member-slot";
 
 export type HouseholdRole = "assigner" | "earner";
 
 export interface HouseholdProfile {
-  readonly partnerAName: string;
-  readonly partnerBName: string;
+  readonly memberAName: string;
+  readonly memberBName: string;
   readonly assignerRoleLabel: string;
   readonly earnerRoleLabel: string;
   readonly currencyName: string;
@@ -19,8 +19,8 @@ export interface HouseholdProfile {
 }
 
 export const HOUSEHOLD_PROFILE_LIMITS = {
-  partnerAName: 40,
-  partnerBName: 40,
+  memberAName: 40,
+  memberBName: 40,
   assignerRoleLabel: 32,
   earnerRoleLabel: 32,
   currencyName: 24,
@@ -28,36 +28,88 @@ export const HOUSEHOLD_PROFILE_LIMITS = {
 } as const;
 
 export const DEFAULT_HOUSEHOLD_PROFILE: HouseholdProfile = {
-  partnerAName: "Partner A",
-  partnerBName: "Partner B",
-  assignerRoleLabel: "Assigner",
+  memberAName: "Alex",
+  memberBName: "Sam",
+  assignerRoleLabel: "Organizer",
   earnerRoleLabel: "Earner",
   currencyName: "Points",
   currencyEmoji: "✨",
 };
 
-export function partnerDisplayName(profile: HouseholdProfile, slot: PartnerSlot): string {
-  return slot === "partner_a" ? profile.partnerAName : profile.partnerBName;
+export type HouseholdPresetId = "parent_kid" | "partners" | "roommates" | "custom";
+
+export interface HouseholdPreset {
+  readonly id: HouseholdPresetId;
+  readonly label: string;
+  readonly profile: HouseholdProfile | null;
 }
 
-export function assignerDisplayName(profile: HouseholdProfile, assignerSlot: PartnerSlot): string {
-  return partnerDisplayName(profile, assignerSlot);
+export const HOUSEHOLD_PRESETS: readonly HouseholdPreset[] = [
+  {
+    id: "parent_kid",
+    label: "Parent & Kid",
+    profile: {
+      memberAName: "Parent",
+      memberBName: "Kid",
+      assignerRoleLabel: "Parent",
+      earnerRoleLabel: "Kid",
+      currencyName: "Stars",
+      currencyEmoji: "⭐",
+    },
+  },
+  {
+    id: "partners",
+    label: "Partners",
+    profile: {
+      memberAName: "Alex",
+      memberBName: "Sam",
+      assignerRoleLabel: "Organizer",
+      earnerRoleLabel: "Earner",
+      currencyName: "Points",
+      currencyEmoji: "✨",
+    },
+  },
+  {
+    id: "roommates",
+    label: "Roommates",
+    profile: {
+      memberAName: "Alex",
+      memberBName: "Sam",
+      assignerRoleLabel: "Organizer",
+      earnerRoleLabel: "Earner",
+      currencyName: "Points",
+      currencyEmoji: "🏡",
+    },
+  },
+  {
+    id: "custom",
+    label: "Custom",
+    profile: null,
+  },
+];
+
+export function memberDisplayName(profile: HouseholdProfile, slot: MemberSlot): string {
+  return slot === "member_a" ? profile.memberAName : profile.memberBName;
 }
 
-export function earnerDisplayName(profile: HouseholdProfile, assignerSlot: PartnerSlot): string {
-  return partnerDisplayName(profile, otherPartnerSlot(assignerSlot));
+export function assignerDisplayName(profile: HouseholdProfile, assignerSlot: MemberSlot): string {
+  return memberDisplayName(profile, assignerSlot);
 }
 
-export function roleLabelForPartner(
+export function earnerDisplayName(profile: HouseholdProfile, assignerSlot: MemberSlot): string {
+  return memberDisplayName(profile, otherMemberSlot(assignerSlot));
+}
+
+export function roleLabelForMember(
   profile: HouseholdProfile,
-  assignerSlot: PartnerSlot,
-  slot: PartnerSlot,
+  assignerSlot: MemberSlot,
+  slot: MemberSlot,
 ): string {
   return slot === assignerSlot ? profile.assignerRoleLabel : profile.earnerRoleLabel;
 }
 
 export interface HouseholdSnapshot {
-  readonly assignerSlot: PartnerSlot;
+  readonly assignerSlot: MemberSlot;
   readonly balance: number;
   readonly keyFingerprint: string;
   readonly encryptedProfile: CipherEnvelope;
@@ -67,7 +119,7 @@ export interface HouseholdSnapshot {
 }
 
 export interface InitializeHouseholdInput {
-  readonly assignerSlot: PartnerSlot;
+  readonly assignerSlot: MemberSlot;
   readonly keyFingerprint: string;
   readonly encryptedProfile: CipherEnvelope;
   readonly timezone: string;
@@ -75,7 +127,7 @@ export interface InitializeHouseholdInput {
 }
 
 export interface AdjustPointsInput {
-  readonly actor: PartnerSlot;
+  readonly actor: MemberSlot;
   readonly kind: PointAdjustmentKind;
   readonly amount: number;
   readonly entryId: string;
@@ -86,7 +138,7 @@ export interface AdjustPointsInput {
 export type RoleSwapBalanceMode = "keep" | "reset";
 
 export interface SwapRolesInput {
-  readonly actor: PartnerSlot;
+  readonly actor: MemberSlot;
   readonly balanceMode: RoleSwapBalanceMode;
   readonly resetEntryId: string;
   readonly swapEntryId: string;
@@ -122,15 +174,15 @@ function validateEntryId(raw: string, label: string): string {
 
 export function validateHouseholdProfile(profile: HouseholdProfile): HouseholdProfile {
   return {
-    partnerAName: validateLabel(
-      profile.partnerAName,
-      "Partner A name",
-      HOUSEHOLD_PROFILE_LIMITS.partnerAName,
+    memberAName: validateLabel(
+      profile.memberAName,
+      "Member A name",
+      HOUSEHOLD_PROFILE_LIMITS.memberAName,
     ),
-    partnerBName: validateLabel(
-      profile.partnerBName,
-      "Partner B name",
-      HOUSEHOLD_PROFILE_LIMITS.partnerBName,
+    memberBName: validateLabel(
+      profile.memberBName,
+      "Member B name",
+      HOUSEHOLD_PROFILE_LIMITS.memberBName,
     ),
     assignerRoleLabel: validateLabel(
       profile.assignerRoleLabel,
@@ -156,7 +208,7 @@ export function validateHouseholdProfile(profile: HouseholdProfile): HouseholdPr
 }
 
 export class Household {
-  #assignerSlot: PartnerSlot;
+  #assignerSlot: MemberSlot;
   #balance: number;
   readonly #keyFingerprint: string;
   #encryptedProfile: CipherEnvelope;
@@ -192,11 +244,11 @@ export class Household {
     return new Household(snapshot);
   }
 
-  public roleFor(slot: PartnerSlot): HouseholdRole {
+  public roleFor(slot: MemberSlot): HouseholdRole {
     return slot === this.#assignerSlot ? "assigner" : "earner";
   }
 
-  public assertAssigner(actor: PartnerSlot): void {
+  public assertAssigner(actor: MemberSlot): void {
     if (actor !== this.#assignerSlot) {
       throw new DomainError(
         "UNAUTHORIZED_ROLE",
@@ -206,7 +258,7 @@ export class Household {
   }
 
   public updateProfile(
-    actor: PartnerSlot,
+    actor: MemberSlot,
     encryptedProfile: CipherEnvelope,
     timezone: string | undefined,
     nowMs: number,
@@ -263,7 +315,7 @@ export class Household {
       });
     }
 
-    this.#assignerSlot = otherPartnerSlot(this.#assignerSlot);
+    this.#assignerSlot = otherMemberSlot(this.#assignerSlot);
     this.#version += 1;
     this.#updatedAt = input.nowMs;
 
@@ -281,7 +333,7 @@ export class Household {
     return entries;
   }
 
-  public assertEarner(actor: PartnerSlot): void {
+  public assertEarner(actor: MemberSlot): void {
     if (actor === this.#assignerSlot) {
       throw new DomainError(
         "UNAUTHORIZED_ROLE",
@@ -291,7 +343,7 @@ export class Household {
   }
 
   public creditQuestPoints(input: {
-    readonly actor: PartnerSlot;
+    readonly actor: MemberSlot;
     readonly entryType: "quest_completed" | "quest_approved";
     readonly points: number;
     readonly questId: string;
@@ -318,7 +370,7 @@ export class Household {
   }
 
   public redeemRewardPoints(input: {
-    readonly actor: PartnerSlot;
+    readonly actor: MemberSlot;
     readonly cost: number;
     readonly redemptionId: string;
     readonly entryId: string;
@@ -348,7 +400,7 @@ export class Household {
   }
 
   public refundRewardPoints(input: {
-    readonly actor: PartnerSlot;
+    readonly actor: MemberSlot;
     readonly cost: number;
     readonly redemptionId: string;
     readonly entryId: string;

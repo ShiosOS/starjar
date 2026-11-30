@@ -19,13 +19,13 @@ import type {
   HouseholdProfile,
   HouseholdSnapshot,
 } from "../../../shared/domain/household/household";
-import type { PartnerSlot } from "../../../shared/domain/household/partner-slot";
+import type { MemberSlot } from "../../../shared/domain/household/member-slot";
 import { formatRecurrenceSummary } from "../../../shared/domain/quests/recurrence";
 import AppButton from "../components/ui/AppButton.vue";
 import AppCard from "../components/ui/AppCard.vue";
 
 const props = defineProps<{
-  currentSlot: PartnerSlot;
+  currentSlot: MemberSlot;
   household: HouseholdSnapshot;
   profile: HouseholdProfile;
   items: readonly DecryptedQuestItem[];
@@ -59,7 +59,7 @@ const completedItems = computed(() =>
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2">
           <Clock class="h-4 w-4 text-warning" />
-          <h2 class="text-sm font-semibold text-ink">Waiting for Approval</h2>
+          <h2 class="text-sm font-semibold text-ink">Waiting</h2>
           <span
             class="rounded-full bg-warning/15 px-2 py-0.5 text-xs font-semibold text-warning tabular-nums"
           >
@@ -108,9 +108,7 @@ const completedItems = computed(() =>
               Send Back
             </AppButton>
           </div>
-          <p v-else class="text-xs text-warning">
-            Submitted — waiting for {{ profile.assignerRoleLabel }} to approve.
-          </p>
+          <p v-else class="text-xs text-warning">Waiting for {{ profile.assignerRoleLabel }}</p>
         </li>
       </ul>
     </AppCard>
@@ -119,7 +117,7 @@ const completedItems = computed(() =>
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2">
           <CheckSquare class="h-4 w-4 text-accent" />
-          <h2 class="text-sm font-semibold text-ink">Quests</h2>
+          <h2 class="text-sm font-semibold text-ink">Tasks</h2>
           <span
             class="rounded-full bg-surface px-2 py-0.5 text-xs font-semibold text-ink-subtle tabular-nums"
           >
@@ -134,22 +132,18 @@ const completedItems = computed(() =>
           @click="emit('openCreate')"
         >
           <Plus class="mr-1 h-3.5 w-3.5" />
-          New Quest
+          New Task
         </AppButton>
       </div>
 
       <p v-if="openItems.length === 0 && !loading" class="py-5 text-center text-xs text-ink-subtle">
         <template v-if="items.length === 0">
           <template v-if="isAssigner">
-            No active quests yet. Tap <strong>New Quest</strong> to create one-off or recurring
-            habits.
+            No tasks yet. Tap <strong>New Task</strong> to add chores or daily habits.
           </template>
-          <template v-else>
-            No open quests right now. Quests created by {{ profile.assignerRoleLabel }} will sync
-            here live.
-          </template>
+          <template v-else> No open tasks right now. </template>
         </template>
-        <template v-else>All quests for this cycle are submitted or completed!</template>
+        <template v-else>All caught up for now!</template>
       </p>
 
       <ul v-else class="space-y-3">

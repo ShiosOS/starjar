@@ -1,16 +1,25 @@
 import * as v from "valibot";
 import type { LiveSyncCallbacks, LiveSyncPort } from "../application/ports";
-import type { PartnerSlot } from "../../shared/domain/household/partner-slot";
+import type { MemberSlot } from "../../shared/domain/household/member-slot";
 
 const wsEventSchema = v.object({
   type: v.literal("state_updated"),
   version: v.number(),
 });
 
+function parseStateUpdateVersion(raw: string): number | null {
+  try {
+    const parsed = v.safeParse(wsEventSchema, JSON.parse(raw));
+    return parsed.success ? parsed.output.version : null;
+  } catch (_error) {
+    return null;
+  }
+}
+
 const INITIAL_BACKOFF_MS = 1000;
 const MAX_BACKOFF_MS = 15_000;
 
-export function createWebSocketLiveSync(getDevPartner: () => PartnerSlot): LiveSyncPort {
+export function createWebSocketLiveSync(getDevMember: () => MemberSlot): LiveSyncPort {
   return {
     connect(callbacks: LiveSyncCallbacks): () => void {
       let disposed = false;
@@ -27,8 +36,8 @@ export function createWebSocketLiveSync(getDevPartner: () => PartnerSlot): LiveS
 
       function buildWsUrl(): string {
         const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-        const devSlot = getDevPartner();
-        return `${protocol}//${window.location.host}/api/ws?devPartner=${encodeURIComponent(devSlot)}`;
+        const devSlot = getDevMember();
+        return `${protocol}//${window.location.host}/api/ws?devMember=${encodeURIComponent(devSlot)}`;
       }
 
       function scheduleReconnect(): void {
@@ -67,13 +76,9 @@ export function createWebSocketLiveSync(getDevPartner: () => PartnerSlot): LiveS
             if (typeof event.data !== "string" || event.data === "pong") {
               return;
             }
-            try {
-              const parsed = v.safeParse(wsEventSchema, JSON.parse(event.data));
-              if (parsed.success) {
-                callbacks.onVersionChanged(parsed.output.version);
-              }
-            } catch (_error) {
-              return;
+            const version = parseStateUpdateVersion(event.data);
+            if (version !== null) {
+              callbacks.onVersionChanged(version);
             }
           });
           ws.addEventListener("close", () => {

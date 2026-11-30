@@ -68,12 +68,7 @@ function modeButtonClass(target: PointAdjustmentKind): string {
 </script>
 
 <template>
-  <AppSheet
-    :open="open"
-    :title="kind === 'bonus' ? `Award ${profile.currencyName}` : `Deduct ${profile.currencyName}`"
-    description="Encrypted note is stored as ciphertext and synced live."
-    @update:open="emit('update:open', $event)"
-  >
+  <AppSheet :open="open" title="Bonus / Deduct" @update:open="emit('update:open', $event)">
     <form class="space-y-4" @submit.prevent="submitForm">
       <div class="grid grid-cols-2 rounded-2xl bg-surface p-1">
         <button
@@ -85,7 +80,7 @@ function modeButtonClass(target: PointAdjustmentKind): string {
           @click="kind = 'bonus'"
         >
           <Plus class="mr-1 h-3.5 w-3.5" />
-          Bonus Award
+          Bonus
         </button>
         <button
           type="button"
@@ -96,7 +91,7 @@ function modeButtonClass(target: PointAdjustmentKind): string {
           @click="kind = 'deduction'"
         >
           <Minus class="mr-1 h-3.5 w-3.5" />
-          Deduction
+          Deduct
         </button>
       </div>
 
@@ -133,8 +128,8 @@ function modeButtonClass(target: PointAdjustmentKind): string {
       <AppInput
         id="adjust-note"
         v-model="note"
-        label="Private Note (optional, E2EE)"
-        :placeholder="kind === 'bonus' ? 'Made dinner without asking!' : 'Skipped bedtime routine'"
+        label="Note"
+        :placeholder="kind === 'bonus' ? 'Helped with dinner!' : 'Forgot chore'"
         :maxlength="280"
         :disabled="busy"
       />

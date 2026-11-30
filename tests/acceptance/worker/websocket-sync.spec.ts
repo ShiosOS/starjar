@@ -23,9 +23,9 @@ describe("Worker WebSocket Hibernation broadcast guarantees", () => {
       "http://example.com/api/household/init",
       {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Dev-Partner": "partner_a" },
+        headers: { "Content-Type": "application/json", "X-Dev-Member": "member_a" },
         body: JSON.stringify({
-          assignerSlot: "partner_a",
+          assignerSlot: "member_a",
           keyFingerprint: FINGERPRINT,
           encryptedProfile: PROFILE_ENV,
           timezone: "UTC",
@@ -37,7 +37,7 @@ describe("Worker WebSocket Hibernation broadcast guarantees", () => {
 
     // Connect live WebSocket client to /api/ws
     const wsRes = await app.request(
-      "http://example.com/api/ws?devPartner=partner_b",
+      "http://example.com/api/ws?devMember=member_b",
       { headers: { Upgrade: "websocket" } },
       testEnv,
     );
@@ -69,7 +69,7 @@ describe("Worker WebSocket Hibernation broadcast guarantees", () => {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-Dev-Partner": "partner_a",
+          "X-Dev-Member": "member_a",
           "Idempotency-Key": "ws-idem-1",
         },
         body: adjustBody,
@@ -89,7 +89,7 @@ describe("Worker WebSocket Hibernation broadcast guarantees", () => {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-Dev-Partner": "partner_a",
+          "X-Dev-Member": "member_a",
           "Idempotency-Key": "ws-idem-1",
         },
         body: adjustBody,
@@ -108,7 +108,7 @@ describe("Worker WebSocket Hibernation broadcast guarantees", () => {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-Dev-Partner": "partner_a",
+          "X-Dev-Member": "member_a",
           "Idempotency-Key": "ws-swap-1",
         },
         body: JSON.stringify({
@@ -128,7 +128,7 @@ describe("Worker WebSocket Hibernation broadcast guarantees", () => {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-Dev-Partner": "partner_a",
+          "X-Dev-Member": "member_a",
           "Idempotency-Key": "ws-unauth-1",
         },
         body: JSON.stringify({

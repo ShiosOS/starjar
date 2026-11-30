@@ -21,20 +21,20 @@ export function createIndexedDbKeyStore(): KeyStorePort {
 
     async saveKey(scope: string, rawKey: Uint8Array): Promise<void> {
       const copy = new Uint8Array(rawKey);
-      memoryFallback.set(scope, copy);
       try {
         await set(scope, copy, store);
+        memoryFallback.set(scope, copy);
       } catch (_error) {
-        return;
+        memoryFallback.set(scope, copy);
       }
     },
 
     async clearKey(scope: string): Promise<void> {
-      memoryFallback.delete(scope);
       try {
         await del(scope, store);
+        memoryFallback.delete(scope);
       } catch (_error) {
-        return;
+        memoryFallback.delete(scope);
       }
     },
   };

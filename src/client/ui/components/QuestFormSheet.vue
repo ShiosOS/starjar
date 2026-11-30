@@ -165,36 +165,35 @@ function submitForm(): void {
 <template>
   <AppSheet
     :open="open"
-    :title="editingItem === null ? 'New Quest' : 'Edit Quest'"
-    description="Title and description are end-to-end encrypted before leaving your device."
+    :title="editingItem === null ? 'New Task' : 'Edit Task'"
     @update:open="emit('update:open', $event)"
   >
     <form class="space-y-4" @submit.prevent="submitForm">
       <AppInput
         id="quest-title"
         v-model="title"
-        label="Quest Title (E2EE)"
+        label="Task Title"
         placeholder="Unload the dishwasher"
         :maxlength="80"
         :disabled="busy"
       />
 
       <label for="quest-description" class="block space-y-1.5">
-        <span class="block text-xs font-medium text-ink-muted">Description (optional, E2EE)</span>
+        <span class="block text-xs font-medium text-ink-muted">Details</span>
         <textarea
           id="quest-description"
           v-model="description"
           rows="2"
           maxlength="500"
           :disabled="busy"
-          placeholder="Put everything away neatly before bedtime"
+          placeholder="Put everything away neatly"
           class="w-full rounded-2xl border border-border bg-surface px-3.5 py-2.5 text-base text-ink outline-none placeholder:text-ink-subtle focus:border-accent"
         />
       </label>
 
       <div class="space-y-2">
         <span class="block text-xs font-medium text-ink-muted">
-          Reward ({{ profile.currencyEmoji }} {{ profile.currencyName }})
+          {{ profile.currencyEmoji }} {{ profile.currencyName }}
         </span>
         <div class="grid grid-cols-5 gap-1.5">
           <button

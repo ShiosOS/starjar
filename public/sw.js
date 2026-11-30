@@ -72,7 +72,7 @@ async function loadDiscreetConfig() {
 }
 
 async function loadHouseholdKey() {
-  const scopes = ["household-key", "dev:partner_a", "dev:partner_b"];
+  const scopes = ["household-key", "dev:member_a", "dev:member_b"];
   for (const scope of scopes) {
     const candidate = await readIdbValue(KEYSTORE_DB, KEYSTORE_STORE, scope);
     if (candidate instanceof Uint8Array && candidate.length === 32) {

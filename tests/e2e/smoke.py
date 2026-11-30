@@ -1,8 +1,8 @@
 """Thin end-to-end browser smoke test for Our Points.
 
-Boots the production Cloudflare Worker + built Vue PWA bundle once in real headless
+Boots the production Cloudflare Worker + built Vue app bundle once in real headless
 Chromium to verify real WebCrypto AES-256-GCM encryption, IndexedDB keystore & offline
-cache, WebSocket live sync, and Vue UI wiring across two isolated partner devices.
+cache, WebSocket live sync, and Vue UI wiring across two isolated member devices.
 """
 
 from __future__ import annotations
@@ -71,45 +71,68 @@ def main() -> None:
             browser = p.chromium.launch()
             errors: list[str] = []
 
-            # Journey 1: Partner A initializes encrypted household + pairs Partner B + live WS sync
+            # Journey 1: Member A picks Parent & Kid preset, starts household, pairs Member B, live WS sync
             ctx_a = browser.new_context(
                 viewport={"width": 390, "height": 844}, device_scale_factor=2
             )
             page_a = ctx_a.new_page()
-            page_a.on("pageerror", lambda err: errors.append(f"Partner A pageerror: {err}"))
+            page_a.on("pageerror", lambda err: errors.append(f"Member A pageerror: {err}"))
 
             page_a.goto(BASE_URL, wait_until="networkidle")
-            page_a.get_by_role("button", name="Create Household & Encryption Key").click()
+            page_a.get_by_test_id("preset-parent_kid").click()
+            assert page_a.locator("#init-currency-name").input_value() == "Stars"
+            if SCREENSHOT_DIR:
+                page_a.screenshot(
+                    path=str(Path(SCREENSHOT_DIR) / "smoke_01_onboarding_preset.png")
+                )
+
+            page_a.get_by_role("button", name="Start Household").click()
             page_a.get_by_test_id("recovery-key-value").wait_for(timeout=10_000)
             recovery_key = page_a.get_by_test_id("recovery-key-value").inner_text().strip()
-            assert len(recovery_key) > 30, f"Invalid recovery key: {recovery_key!r}"
+            assert len(recovery_key) > 30, f"Invalid backup code: {recovery_key!r}"
+
+            # Verify no technical jargon chrome ("E2EE", "PWA", "Live") while online
+            body_text_a = page_a.locator("body").inner_text()
+            for banned in ("E2EE", "PWA", "Base32", "CRC-16"):
+                assert banned not in body_text_a, f"Found banned jargon {banned!r} on Member A"
 
             ctx_b = browser.new_context(
                 viewport={"width": 390, "height": 844}, device_scale_factor=2
             )
             page_b = ctx_b.new_page()
-            page_b.on("pageerror", lambda err: errors.append(f"Partner B pageerror: {err}"))
+            page_b.on("pageerror", lambda err: errors.append(f"Member B pageerror: {err}"))
 
             page_b.goto(BASE_URL, wait_until="networkidle")
-            page_b.get_by_role("button", name="Partner B").first.click()
+            page_b.get_by_role("button", name="Member B").first.click()
             page_b.locator("#pair-recovery-key").wait_for(timeout=10_000)
             page_b.locator("#pair-recovery-key").fill(recovery_key)
             page_b.locator('form button[type="submit"]').click()
-            page_b.get_by_text("Live", exact=True).wait_for(timeout=10_000)
+            page_b.get_by_test_id("balance-value").wait_for(timeout=10_000)
 
-            # Partner A awards +50 bonus -> Partner B receives live WebSocket update
-            page_a.get_by_role("button", name="Award Bonus").click()
-            page_a.locator("#adjust-amount").fill("50")
-            page_a.locator("#adjust-note").fill("Smoke test E2EE bonus")
-            page_a.locator('form button[type="submit"]').last.click()
-            page_a.get_by_text("Smoke test E2EE bonus").wait_for(timeout=10_000)
-
-            page_b.get_by_text("50", exact=True).first.wait_for(timeout=10_000)
-            page_b.get_by_role("button", name="Activity").click()
-            page_b.get_by_text("Smoke test E2EE bonus").wait_for(timeout=10_000)
+            # Verify Earner Settings hides Organizer-only Household Labels card
+            page_b.get_by_test_id("settings-gear-button").click()
+            page_b.get_by_text("Add Another Device").wait_for(timeout=10_000)
+            assert page_b.get_by_test_id("household-labels-card").count() == 0, (
+                "Earner should not see Organizer Household Labels card"
+            )
             if SCREENSHOT_DIR:
                 page_b.screenshot(
-                    path=str(Path(SCREENSHOT_DIR) / "pr_27_01_smoke_live_e2ee_sync.png")
+                    path=str(Path(SCREENSHOT_DIR) / "smoke_02_earner_simple_settings.png")
+                )
+
+            # Member A awards +50 bonus -> Member B receives live WebSocket update
+            page_a.get_by_role("button", name="Bonus", exact=True).click()
+            page_a.locator("#adjust-amount").fill("50")
+            page_a.locator("#adjust-note").fill("Helped with dinner!")
+            page_a.locator('form button[type="submit"]').last.click()
+            page_a.get_by_text("Helped with dinner!").wait_for(timeout=10_000)
+
+            page_b.get_by_role("button", name="History").click()
+            page_b.get_by_text("50", exact=True).first.wait_for(timeout=10_000)
+            page_b.get_by_text("Helped with dinner!").wait_for(timeout=10_000)
+            if SCREENSHOT_DIR:
+                page_b.screenshot(
+                    path=str(Path(SCREENSHOT_DIR) / "smoke_03_live_sync_history.png")
                 )
 
             # Journey 2: Persistence across reload + offline encrypted IndexedDB cache restore
@@ -118,10 +141,6 @@ def main() -> None:
 
             ctx_b.set_offline(True)
             page_b.get_by_text("Offline", exact=False).first.wait_for(timeout=10_000)
-            if SCREENSHOT_DIR:
-                page_b.screenshot(
-                    path=str(Path(SCREENSHOT_DIR) / "pr_27_02_smoke_offline_cache.png")
-                )
 
             assert not errors, f"Browser runtime errors detected: {errors}"
             browser.close()

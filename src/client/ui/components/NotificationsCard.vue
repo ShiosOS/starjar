@@ -19,14 +19,14 @@ import AppCard from "./ui/AppCard.vue";
 import AppInput from "./ui/AppInput.vue";
 
 const EVENT_LABELS: Readonly<Record<NotificationEventType, string>> = {
-  quest_submitted: "Quest submitted",
-  quest_approved: "Quest approved",
-  quest_rejected: "Quest sent back",
-  points_adjusted: "Bonus / deduction",
+  quest_submitted: "Task submitted",
+  quest_approved: "Task approved",
+  quest_rejected: "Task sent back",
+  points_adjusted: "Bonus / deduct",
   reward_redeemed: "Reward redeemed",
-  reward_fulfilled: "Reward fulfilled",
+  reward_fulfilled: "Reward delivered",
   role_swapped: "Role swap",
-  test_push: "Test push",
+  test_push: "Test alert",
 };
 
 const props = defineProps<{
@@ -62,7 +62,7 @@ const previewDisplay = computed(() =>
     },
     decrypted: {
       title: `${props.profile.currencyEmoji} +25 ${props.profile.currencyName}`,
-      body: "Morning Coffee quest approved!",
+      body: "Morning Tidying approved!",
     },
   }),
 );
@@ -92,7 +92,7 @@ async function loadState(): Promise<void> {
 
 async function handleEnablePush(): Promise<void> {
   if (pushConfig.value.vapidPublicKey === null) {
-    errorMessage.value = "VAPID keys are not configured on the server yet.";
+    errorMessage.value = "Push alerts are not configured on this server yet.";
     return;
   }
   pushBusy.value = true;
@@ -108,7 +108,7 @@ async function handleEnablePush(): Promise<void> {
     });
     activeSubscription.value = sub;
     permission.value = browserPush.getPermission();
-    statusMessage.value = "Encrypted Web Push enabled on this device.";
+    statusMessage.value = "Notifications enabled on this device.";
   } catch (error) {
     permission.value = browserPush.getPermission();
     errorMessage.value = error instanceof Error ? error.message : "Failed to enable notifications.";
@@ -127,10 +127,10 @@ async function handleDisablePush(): Promise<void> {
       await controller.removePushSubscription(endpoint);
     }
     activeSubscription.value = null;
-    statusMessage.value = "Push notifications disabled for this device.";
+    statusMessage.value = "Notifications turned off on this device.";
   } catch (error) {
     errorMessage.value =
-      error instanceof Error ? error.message : "Failed to disable notifications.";
+      error instanceof Error ? error.message : "Failed to turn off notifications.";
   } finally {
     pushBusy.value = false;
   }
@@ -155,9 +155,9 @@ async function toggleEvent(eventType: NotificationEventType): Promise<void> {
       auth: activeSubscription.value.auth,
       enabledEvents: next,
     });
-    statusMessage.value = "Notification filter saved.";
+    statusMessage.value = "Notification preferences saved.";
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : "Failed to update filter.";
+    errorMessage.value = error instanceof Error ? error.message : "Failed to update preferences.";
   } finally {
     pushBusy.value = false;
   }
@@ -171,10 +171,10 @@ async function handleSendTestPush(): Promise<void> {
     const result = await controller.sendTestPush();
     statusMessage.value =
       result.sent > 0
-        ? "Encrypted test push dispatched to this device."
-        : "No active push endpoint responded (check VAPID configuration).";
+        ? "Test notification sent to this device."
+        : "No active notification device responded.";
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : "Test push failed.";
+    errorMessage.value = error instanceof Error ? error.message : "Test notification failed.";
   } finally {
     pushBusy.value = false;
   }
@@ -194,10 +194,11 @@ async function handleSaveDiscreet(): Promise<void> {
     coverTitle.value = saved.coverTitle;
     coverBody.value = saved.coverBody;
     discreetSavedMessage.value = saved.enabled
-      ? "Discreet Mode saved on this device."
-      : "Full decrypted lock-screen preview restored on this device.";
+      ? "Discreet lock screen saved for this device."
+      : "Full notification preview restored for this device.";
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : "Failed to save Discreet Mode.";
+    errorMessage.value =
+      error instanceof Error ? error.message : "Failed to save discreet settings.";
   } finally {
     discreetBusy.value = false;
   }
@@ -213,7 +214,7 @@ onMounted(() => {
     <div class="flex items-center justify-between gap-2">
       <div class="flex items-center gap-2">
         <Bell class="h-4 w-4 text-accent" />
-        <h2 class="text-sm font-semibold text-ink">Encrypted Notifications</h2>
+        <h2 class="text-sm font-semibold text-ink">Notifications</h2>
       </div>
       <span
         v-if="activeSubscription !== null"
@@ -225,7 +226,7 @@ onMounted(() => {
         v-else-if="!pushConfig.configured"
         class="rounded-full bg-surface px-2.5 py-0.5 text-xs font-medium text-ink-subtle"
       >
-        VAPID Unset
+        Not Set Up
       </span>
       <span
         v-else-if="permission === 'denied'"
@@ -242,11 +243,10 @@ onMounted(() => {
     </div>
 
     <p class="text-xs leading-relaxed text-ink-subtle">
-      Push payloads are AES-256-GCM encrypted before leaving your phone and decrypted locally by
-      this device's Service Worker. Neither Cloudflare nor Apple/Google sees notification text.
+      Notification text stays private and is unlocked only on your device.
     </p>
 
-    <div v-if="loading" class="text-xs text-ink-subtle">Checking push subscription...</div>
+    <div v-if="loading" class="text-xs text-ink-subtle">Checking notifications...</div>
 
     <template v-else>
       <div class="flex flex-wrap gap-2">
@@ -257,29 +257,27 @@ onMounted(() => {
           @click="handleEnablePush"
         >
           <Bell class="mr-1.5 h-3.5 w-3.5" />
-          {{ pushBusy ? "Subscribing..." : "Enable Notifications" }}
+          {{ pushBusy ? "Enabling..." : "Enable Notifications" }}
         </AppButton>
         <template v-else>
           <AppButton size="sm" variant="secondary" :disabled="pushBusy" @click="handleSendTestPush">
             <Send class="mr-1.5 h-3.5 w-3.5" />
-            Send Test Push
+            Send Test Alert
           </AppButton>
           <AppButton size="sm" variant="ghost" :disabled="pushBusy" @click="handleDisablePush">
             <BellOff class="mr-1.5 h-3.5 w-3.5" />
-            Disable
+            Turn Off
           </AppButton>
         </template>
       </div>
 
       <p v-if="!pushConfig.configured" class="text-xs text-ink-subtle">
-        Add <code class="font-mono">VAPID_PUBLIC_KEY</code>,
-        <code class="font-mono">VAPID_PRIVATE_KEY</code>, and
-        <code class="font-mono">VAPID_SUBJECT</code> secrets in Wrangler to enable live push
-        delivery. Discreet Mode preferences below still save locally now.
+        Push alerts are not enabled on this server yet. Discreet lock screen settings below still
+        save on this device.
       </p>
 
       <div class="space-y-2 border-t border-border pt-3">
-        <p class="text-xs font-medium text-ink">Notify Me On (Filtered Server-Side)</p>
+        <p class="text-xs font-medium text-ink">Notify Me On</p>
         <div class="flex flex-wrap gap-1.5">
           <button
             v-for="eventType in SUBSCRIBABLE_NOTIFICATION_EVENTS"
@@ -305,14 +303,14 @@ onMounted(() => {
           <div class="flex items-center gap-2">
             <EyeOff class="h-4 w-4 text-warning" />
             <div>
-              <p class="text-sm font-semibold text-ink">Discreet Lock-Screen Mode</p>
-              <p class="text-xs text-ink-subtle">Per-device only — does not change your partner</p>
+              <p class="text-sm font-semibold text-ink">Discreet Lock Screen</p>
+              <p class="text-xs text-ink-subtle">Applies only to this device</p>
             </div>
           </div>
           <button
             type="button"
             role="switch"
-            aria-label="Toggle Discreet Lock-Screen Mode"
+            aria-label="Toggle Discreet Lock Screen"
             :aria-checked="discreetEnabled"
             :class="[
               'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors',
@@ -332,7 +330,7 @@ onMounted(() => {
         <div class="rounded-2xl border border-border bg-surface p-3">
           <div class="flex items-center gap-1.5 text-[11px] font-medium text-ink-subtle">
             <ShieldCheck class="h-3.5 w-3.5 text-positive" />
-            <span>Lock-Screen Preview ({{ discreetEnabled ? "Discreet" : "Decrypted" }})</span>
+            <span>Lock-Screen Preview</span>
           </div>
           <p class="mt-1.5 text-sm font-semibold text-ink">{{ previewDisplay.title }}</p>
           <p class="mt-0.5 text-xs text-ink-muted">{{ previewDisplay.body }}</p>
@@ -342,7 +340,7 @@ onMounted(() => {
           <AppInput
             id="discreet-cover-title"
             v-model="coverTitle"
-            label="Cover Notification Title"
+            label="Cover Title"
             placeholder="Our Points"
             :maxlength="60"
             :disabled="discreetBusy"
@@ -350,13 +348,13 @@ onMounted(() => {
           <AppInput
             id="discreet-cover-body"
             v-model="coverBody"
-            label="Cover Notification Message"
+            label="Cover Message"
             placeholder="New update available"
             :maxlength="140"
             :disabled="discreetBusy"
           />
           <AppButton type="submit" variant="secondary" size="sm" block :disabled="discreetBusy">
-            {{ discreetBusy ? "Saving..." : "Save Discreet Preferences (This Device)" }}
+            {{ discreetBusy ? "Saving..." : "Save Discreet Settings" }}
           </AppButton>
         </form>
       </div>

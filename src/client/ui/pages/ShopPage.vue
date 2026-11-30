@@ -6,13 +6,13 @@ import type {
   HouseholdProfile,
   HouseholdSnapshot,
 } from "../../../shared/domain/household/household";
-import type { PartnerSlot } from "../../../shared/domain/household/partner-slot";
+import type { MemberSlot } from "../../../shared/domain/household/member-slot";
 import { cooldownRemainingMs } from "../../../shared/domain/rewards/reward";
 import AppButton from "../components/ui/AppButton.vue";
 import AppCard from "../components/ui/AppCard.vue";
 
 const props = defineProps<{
-  currentSlot: PartnerSlot;
+  currentSlot: MemberSlot;
   household: HouseholdSnapshot;
   profile: HouseholdProfile;
   rewards: readonly DecryptedRewardItem[];
@@ -60,7 +60,7 @@ function redeemBlockReason(item: DecryptedRewardItem): string | null {
     <AppCard v-if="pendingRedemptions.length > 0" class="space-y-3 border-accent/40">
       <div class="flex items-center gap-2">
         <Gift class="h-4 w-4 text-accent" />
-        <h2 class="text-sm font-semibold text-ink">Fulfillment Queue</h2>
+        <h2 class="text-sm font-semibold text-ink">Waiting</h2>
         <span
           class="rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent tabular-nums"
         >
@@ -97,7 +97,7 @@ function redeemBlockReason(item: DecryptedRewardItem): string | null {
               @click="emit('openResolveRedemption', { mode: 'fulfill', item })"
             >
               <Check class="mr-1 h-3.5 w-3.5" />
-              Fulfill
+              Done
             </AppButton>
             <AppButton
               variant="secondary"
@@ -109,9 +109,7 @@ function redeemBlockReason(item: DecryptedRewardItem): string | null {
               Refund
             </AppButton>
           </div>
-          <p v-else class="text-xs text-accent">
-            Pending fulfillment by {{ profile.assignerRoleLabel }}.
-          </p>
+          <p v-else class="text-xs text-accent">Waiting for {{ profile.assignerRoleLabel }}</p>
         </li>
       </ul>
     </AppCard>

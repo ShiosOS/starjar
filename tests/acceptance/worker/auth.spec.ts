@@ -4,7 +4,7 @@ import type { JwksFetcher, RsaSigningJwk } from "../../../src/server/cloudflare/
 import { createWorkerApp, type WorkerEnv } from "../../../src/server/cloudflare/worker";
 
 const meSchema = v.object({
-  slot: v.picklist(["partner_a", "partner_b"]),
+  slot: v.picklist(["member_a", "member_b"]),
   devMode: v.boolean(),
 });
 
@@ -70,7 +70,7 @@ async function signAccessJwt(
   return `${signingInput}.${toBase64Url(new Uint8Array(signature))}`;
 }
 
-describe("Story 1.2: Stealth Edge Auth & Local Two-Partner Dev Mode", () => {
+describe("Story 1.2: Stealth Edge Auth & Local Two-Member Dev Mode", () => {
   const TEAM_DOMAIN = "couple.cloudflareaccess.com";
   const AUD = "test-aud-tag-123";
   const NOW_SECONDS = 1_800_000_000;
@@ -87,8 +87,8 @@ describe("Story 1.2: Stealth Edge Auth & Local Two-Partner Dev Mode", () => {
 
   function createProdEnv(overrides: Partial<WorkerEnv> = {}): WorkerEnv {
     return {
-      PARTNER_A_EMAIL: "alice@example.com",
-      PARTNER_B_EMAIL: "bob@example.com",
+      MEMBER_A_EMAIL: "alice@example.com",
+      MEMBER_B_EMAIL: "bob@example.com",
       CF_ACCESS_TEAM_DOMAIN: TEAM_DOMAIN,
       CF_ACCESS_AUD: AUD,
       ...overrides,
@@ -124,13 +124,13 @@ describe("Story 1.2: Stealth Edge Auth & Local Two-Partner Dev Mode", () => {
 
     const spoofedRes = await app.request(
       "http://example.com/api/me",
-      { headers: { "X-Dev-Partner": "partner_a" } },
+      { headers: { "X-Dev-Member": "member_a" } },
       env,
     );
     expect(spoofedRes.status).toBe(404);
   });
 
-  it("verifies RS256 Cf-Access-Jwt-Assertion and identifies partner_a and partner_b", async () => {
+  it("verifies RS256 Cf-Access-Jwt-Assertion and identifies member_a and member_b", async () => {
     const jwks = createJwksFetcher([primaryKey.publicJwk]);
     const app = createWorkerApp({
       jwksFetcher: jwks.fetcher,
@@ -151,7 +151,7 @@ describe("Story 1.2: Stealth Edge Auth & Local Two-Partner Dev Mode", () => {
     );
     expect(resA.status).toBe(200);
     expect(v.parse(meSchema, await resA.json())).toEqual({
-      slot: "partner_a",
+      slot: "member_a",
       devMode: false,
     });
 
@@ -168,7 +168,7 @@ describe("Story 1.2: Stealth Edge Auth & Local Two-Partner Dev Mode", () => {
     );
     expect(resB.status).toBe(200);
     expect(v.parse(meSchema, await resB.json())).toEqual({
-      slot: "partner_b",
+      slot: "member_b",
       devMode: false,
     });
     expect(jwks.getCallCount()).toBe(1);
@@ -270,37 +270,37 @@ describe("Story 1.2: Stealth Edge Auth & Local Two-Partner Dev Mode", () => {
     );
     expect(res2.status).toBe(200);
     expect(v.parse(meSchema, await res2.json())).toEqual({
-      slot: "partner_b",
+      slot: "member_b",
       devMode: false,
     });
     expect(fetchStep).toBe(2);
   });
 
-  it("supports Partner A / Partner B switching when DEV_AUTH_BYPASS=true", async () => {
+  it("supports Member A / Member B switching when DEV_AUTH_BYPASS=true", async () => {
     const app = createWorkerApp();
     const devEnv: WorkerEnv = { DEV_AUTH_BYPASS: "true" };
 
     const defaultRes = await app.request("http://example.com/api/me", {}, devEnv);
     expect(defaultRes.status).toBe(200);
     expect(v.parse(meSchema, await defaultRes.json())).toEqual({
-      slot: "partner_a",
+      slot: "member_a",
       devMode: true,
     });
 
-    const partnerBRes = await app.request(
+    const memberBRes = await app.request(
       "http://example.com/api/me",
-      { headers: { "X-Dev-Partner": "partner_b" } },
+      { headers: { "X-Dev-Member": "member_b" } },
       devEnv,
     );
-    expect(partnerBRes.status).toBe(200);
-    expect(v.parse(meSchema, await partnerBRes.json())).toEqual({
-      slot: "partner_b",
+    expect(memberBRes.status).toBe(200);
+    expect(v.parse(meSchema, await memberBRes.json())).toEqual({
+      slot: "member_b",
       devMode: true,
     });
 
     const invalidDevRes = await app.request(
       "http://example.com/api/me",
-      { headers: { "X-Dev-Partner": "hacker" } },
+      { headers: { "X-Dev-Member": "hacker" } },
       devEnv,
     );
     expect(invalidDevRes.status).toBe(404);

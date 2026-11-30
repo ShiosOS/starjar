@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createHttpApiClient } from "../../../src/client/adapters/http-api-client";
 
 describe("Unified HttpApiClient", () => {
-  it("injects X-Dev-Partner and Idempotency-Key headers and validates responses via shared Valibot schemas", async () => {
+  it("injects X-Dev-Member and Idempotency-Key headers and validates responses via shared Valibot schemas", async () => {
     const captured: { url: string; method: string; headers: Headers; body: string | null }[] = [];
     const memoryStorage = new Map<string, string>();
     const storage: Pick<Storage, "getItem" | "setItem"> = {
@@ -25,14 +25,14 @@ describe("Unified HttpApiClient", () => {
         });
         if (url === "/api/me") {
           return Promise.resolve(
-            new Response(JSON.stringify({ slot: "partner_b", devMode: true }), { status: 200 }),
+            new Response(JSON.stringify({ slot: "member_b", devMode: true }), { status: 200 }),
           );
         }
         return Promise.resolve(
           new Response(
             JSON.stringify({
               household: {
-                assignerSlot: "partner_b",
+                assignerSlot: "member_b",
                 balance: 25,
                 keyFingerprint: "11223344556677889900aabbccddeeff",
                 encryptedProfile: { v: 1, iv: "aXY", ct: "Y3Q" },
@@ -46,7 +46,7 @@ describe("Unified HttpApiClient", () => {
                 entryType: "bonus_awarded",
                 delta: 25,
                 balanceAfter: 25,
-                actorSlot: "partner_b",
+                actorSlot: "member_b",
                 refId: null,
                 encryptedMeta: null,
                 createdAt: 2000,
@@ -58,12 +58,12 @@ describe("Unified HttpApiClient", () => {
       },
     });
 
-    client.setDevPartnerOverride("partner_b");
-    expect(client.getDevPartnerOverride()).toBe("partner_b");
+    client.setDevMemberOverride("member_b");
+    expect(client.getDevMemberOverride()).toBe("member_b");
 
-    const me = await client.getCurrentPartner();
-    expect(me).toEqual({ slot: "partner_b", devMode: true });
-    expect(captured[0]?.headers.get("X-Dev-Partner")).toBe("partner_b");
+    const me = await client.getCurrentMember();
+    expect(me).toEqual({ slot: "member_b", devMode: true });
+    expect(captured[0]?.headers.get("X-Dev-Member")).toBe("member_b");
 
     const adjusted = await client.adjustPoints({
       kind: "bonus",
@@ -73,7 +73,7 @@ describe("Unified HttpApiClient", () => {
       idempotencyKey: "idem-123",
     });
     expect(adjusted.household.balance).toBe(25);
-    expect(captured[1]?.headers.get("X-Dev-Partner")).toBe("partner_b");
+    expect(captured[1]?.headers.get("X-Dev-Member")).toBe("member_b");
     expect(captured[1]?.headers.get("Idempotency-Key")).toBe("idem-123");
   });
 
@@ -93,9 +93,9 @@ describe("Unified HttpApiClient", () => {
     const corruptClient = createHttpApiClient({
       storage: null,
       fetchFn: () =>
-        Promise.resolve(new Response(JSON.stringify({ slot: "partner_c" }), { status: 200 })),
+        Promise.resolve(new Response(JSON.stringify({ slot: "member_c" }), { status: 200 })),
     });
 
-    await expect(corruptClient.getCurrentPartner()).rejects.toThrow(/Unexpected response format/);
+    await expect(corruptClient.getCurrentMember()).rejects.toThrow(/Unexpected response format/);
   });
 });

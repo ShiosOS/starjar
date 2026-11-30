@@ -6,10 +6,10 @@ import {
   type RoleSwapBalanceMode,
 } from "../../../src/shared/domain/household/household";
 import {
-  otherPartnerSlot,
-  PARTNER_SLOTS,
-  type PartnerSlot,
-} from "../../../src/shared/domain/household/partner-slot";
+  otherMemberSlot,
+  MEMBER_SLOTS,
+  type MemberSlot,
+} from "../../../src/shared/domain/household/member-slot";
 import type { CipherEnvelope } from "../../../src/shared/domain/privacy/cipher-envelope";
 import { Quest } from "../../../src/shared/domain/quests/quest";
 import { Redemption } from "../../../src/shared/domain/rewards/redemption";
@@ -22,78 +22,78 @@ const FINGERPRINT = "0123456789abcdef0123456789abcdef";
 type DomainCommand =
   | {
       readonly type: "adjust";
-      readonly actor: PartnerSlot;
+      readonly actor: MemberSlot;
       readonly kind: "bonus" | "deduction";
       readonly amount: number;
     }
   | {
       readonly type: "swap";
-      readonly actor: PartnerSlot;
+      readonly actor: MemberSlot;
       readonly balanceMode: RoleSwapBalanceMode;
     }
   | {
       readonly type: "quest_complete";
-      readonly actor: PartnerSlot;
+      readonly actor: MemberSlot;
       readonly points: number;
       readonly requiresApproval: boolean;
     }
-  | { readonly type: "quest_approve"; readonly actor: PartnerSlot }
-  | { readonly type: "quest_reject"; readonly actor: PartnerSlot }
-  | { readonly type: "reward_redeem"; readonly actor: PartnerSlot; readonly cost: number }
-  | { readonly type: "redemption_fulfill"; readonly actor: PartnerSlot }
-  | { readonly type: "redemption_refund"; readonly actor: PartnerSlot };
+  | { readonly type: "quest_approve"; readonly actor: MemberSlot }
+  | { readonly type: "quest_reject"; readonly actor: MemberSlot }
+  | { readonly type: "reward_redeem"; readonly actor: MemberSlot; readonly cost: number }
+  | { readonly type: "redemption_fulfill"; readonly actor: MemberSlot }
+  | { readonly type: "redemption_refund"; readonly actor: MemberSlot };
 
-const partnerSlotArb = fc.constantFrom<PartnerSlot>("partner_a", "partner_b");
+const memberSlotArb = fc.constantFrom<MemberSlot>("member_a", "member_b");
 
 const commandArb: fc.Arbitrary<DomainCommand> = fc.oneof(
   fc.record({
     type: fc.constant("adjust" as const),
-    actor: partnerSlotArb,
+    actor: memberSlotArb,
     kind: fc.constantFrom<"bonus" | "deduction">("bonus", "deduction"),
     amount: fc.integer({ min: 1, max: 500 }),
   }),
   fc.record({
     type: fc.constant("swap" as const),
-    actor: partnerSlotArb,
+    actor: memberSlotArb,
     balanceMode: fc.constantFrom<RoleSwapBalanceMode>("keep", "reset"),
   }),
   fc.record({
     type: fc.constant("quest_complete" as const),
-    actor: partnerSlotArb,
+    actor: memberSlotArb,
     points: fc.integer({ min: 1, max: 250 }),
     requiresApproval: fc.boolean(),
   }),
   fc.record({
     type: fc.constant("quest_approve" as const),
-    actor: partnerSlotArb,
+    actor: memberSlotArb,
   }),
   fc.record({
     type: fc.constant("quest_reject" as const),
-    actor: partnerSlotArb,
+    actor: memberSlotArb,
   }),
   fc.record({
     type: fc.constant("reward_redeem" as const),
-    actor: partnerSlotArb,
+    actor: memberSlotArb,
     cost: fc.integer({ min: 1, max: 300 }),
   }),
   fc.record({
     type: fc.constant("redemption_fulfill" as const),
-    actor: partnerSlotArb,
+    actor: memberSlotArb,
   }),
   fc.record({
     type: fc.constant("redemption_refund" as const),
-    actor: partnerSlotArb,
+    actor: memberSlotArb,
   }),
 );
 
 function assertInvariants(household: Household, ledger: readonly NewActivityEntry[]): void {
   const snap = household.toSnapshot();
 
-  // 1. Exactly one partner holds assigner and the other holds earner.
+  // 1. Exactly one member holds assigner and the other holds earner.
   const assigner = snap.assignerSlot;
-  const earner = otherPartnerSlot(assigner);
-  expect(PARTNER_SLOTS).toContain(assigner);
-  expect(PARTNER_SLOTS).toContain(earner);
+  const earner = otherMemberSlot(assigner);
+  expect(MEMBER_SLOTS).toContain(assigner);
+  expect(MEMBER_SLOTS).toContain(earner);
   expect(assigner).not.toBe(earner);
   expect(household.roleFor(assigner)).toBe("assigner");
   expect(household.roleFor(earner)).toBe("earner");
@@ -127,7 +127,7 @@ describe("Domain property-based invariants (fast-check)", () => {
   it("preserves balance ledger sum, exclusive roles, earner authorization boundaries, and strict version monotonicity across random command sequences", () => {
     fc.assert(
       fc.property(
-        partnerSlotArb,
+        memberSlotArb,
         fc.array(commandArb, { minLength: 1, maxLength: 60 }),
         (initialAssigner, commands) => {
           let nowMs = 1_700_000_000_000;
@@ -223,7 +223,7 @@ describe("Domain property-based invariants (fast-check)", () => {
                   ledger.push(...entries);
                   expect(household.toSnapshot().version).toBe(before.version + 1);
                   expect(household.toSnapshot().assignerSlot).toBe(
-                    otherPartnerSlot(before.assignerSlot),
+                    otherMemberSlot(before.assignerSlot),
                   );
                 }
                 break;
