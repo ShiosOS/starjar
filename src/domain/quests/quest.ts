@@ -2,7 +2,8 @@ import { validatePositivePointAmount } from "../activity/activity-entry";
 import type { CipherEnvelope } from "../privacy/cipher-envelope";
 import { DomainError } from "../shared/errors";
 import {
-  computeLocalDateKey,
+  computeActiveCycleKey,
+  computePreviousCycleKey,
   validateRecurrenceSchedule,
   type RecurrenceSchedule,
 } from "./recurrence";
@@ -79,6 +80,17 @@ export interface UpdateQuestInput {
   readonly nowMs: number;
 }
 
+export interface SubmitQuestForApprovalInput {
+  readonly submissionId: string;
+  readonly pendingNoteEnc: CipherEnvelope | null;
+  readonly nowMs: number;
+}
+
+export interface RejectQuestSubmissionInput {
+  readonly rejectionNoteEnc: CipherEnvelope | null;
+  readonly nowMs: number;
+}
+
 function validateQuestId(raw: string): string {
   const trimmed = raw.trim();
   if (trimmed.length === 0 || trimmed.length > 64) {
@@ -94,9 +106,9 @@ export class Quest {
   #requiresApproval: boolean;
   #recurrence: RecurrenceSchedule;
   #status: QuestStatus;
-  readonly #currentCycleKey: string;
-  readonly #streakCount: number;
-  readonly #lastCompletedCycle: string | null;
+  #currentCycleKey: string;
+  #streakCount: number;
+  #lastCompletedCycle: string | null;
   #pendingSubmissionId: string | null;
   #pendingNoteEnc: CipherEnvelope | null;
   #lastRejectionNoteEnc: CipherEnvelope | null;
@@ -126,7 +138,7 @@ export class Quest {
     const id = validateQuestId(input.id);
     const points = validatePositivePointAmount(input.points);
     const recurrence = validateRecurrenceSchedule(input.recurrence);
-    const currentCycleKey = computeLocalDateKey(input.nowMs, input.timezone);
+    const currentCycleKey = computeActiveCycleKey(recurrence, input.nowMs, input.timezone);
 
     return new Quest({
       id,
@@ -151,6 +163,29 @@ export class Quest {
     return new Quest(snapshot);
   }
 
+  public syncCycle(nowMs: number, timezone: string): boolean {
+    if (this.#status === "archived" || this.#recurrence.type === "none") {
+      return false;
+    }
+    const nextCycleKey = computeActiveCycleKey(this.#recurrence, nowMs, timezone);
+    if (nextCycleKey === this.#currentCycleKey) {
+      return false;
+    }
+    const prevCycleKey = computePreviousCycleKey(this.#recurrence, nextCycleKey);
+    if (this.#lastCompletedCycle !== prevCycleKey) {
+      this.#streakCount = 0;
+    }
+    this.#currentCycleKey = nextCycleKey;
+    if (this.#status !== "pending_approval") {
+      this.#status = "open";
+      this.#pendingSubmissionId = null;
+      this.#pendingNoteEnc = null;
+      this.#lastRejectionNoteEnc = null;
+    }
+    this.#updatedAt = nowMs;
+    return true;
+  }
+
   public update(input: UpdateQuestInput): void {
     if (this.#status === "archived") {
       throw new DomainError("INVALID_STATE_TRANSITION", "Archived quests cannot be edited.");
@@ -162,11 +197,77 @@ export class Quest {
     this.#updatedAt = input.nowMs;
   }
 
+  public completeDirect(nowMs: number): void {
+    if (this.#status !== "open") {
+      throw new DomainError("INVALID_STATE_TRANSITION", "Only open quests can be completed.");
+    }
+    if (this.#requiresApproval) {
+      throw new DomainError(
+        "INVALID_STATE_TRANSITION",
+        "This quest requires Assigner approval before points are credited.",
+      );
+    }
+    this.#applyCompletion(nowMs);
+  }
+
+  public submitForApproval(input: SubmitQuestForApprovalInput): void {
+    if (this.#status !== "open") {
+      throw new DomainError("INVALID_STATE_TRANSITION", "Only open quests can be submitted.");
+    }
+    if (!this.#requiresApproval) {
+      throw new DomainError(
+        "INVALID_STATE_TRANSITION",
+        "This quest completes immediately and does not require approval.",
+      );
+    }
+    const submissionId = validateQuestId(input.submissionId);
+    this.#status = "pending_approval";
+    this.#pendingSubmissionId = submissionId;
+    this.#pendingNoteEnc = input.pendingNoteEnc;
+    this.#lastRejectionNoteEnc = null;
+    this.#updatedAt = input.nowMs;
+  }
+
+  public approve(nowMs: number): void {
+    if (this.#status !== "pending_approval") {
+      throw new DomainError("INVALID_STATE_TRANSITION", "Only pending quests can be approved.");
+    }
+    this.#applyCompletion(nowMs);
+  }
+
+  public reject(input: RejectQuestSubmissionInput): void {
+    if (this.#status !== "pending_approval") {
+      throw new DomainError("INVALID_STATE_TRANSITION", "Only pending quests can be sent back.");
+    }
+    this.#status = "open";
+    this.#pendingSubmissionId = null;
+    this.#pendingNoteEnc = null;
+    this.#lastRejectionNoteEnc = input.rejectionNoteEnc;
+    this.#updatedAt = input.nowMs;
+  }
+
   public archive(nowMs: number): void {
     if (this.#status === "archived") {
       throw new DomainError("INVALID_STATE_TRANSITION", "Quest is already archived.");
     }
     this.#status = "archived";
+    this.#pendingSubmissionId = null;
+    this.#pendingNoteEnc = null;
+    this.#lastRejectionNoteEnc = null;
+    this.#updatedAt = nowMs;
+  }
+
+  #applyCompletion(nowMs: number): void {
+    const prevCycle = computePreviousCycleKey(this.#recurrence, this.#currentCycleKey);
+    if (this.#recurrence.type === "none") {
+      this.#streakCount = 1;
+    } else if (prevCycle !== null && this.#lastCompletedCycle === prevCycle) {
+      this.#streakCount += 1;
+    } else {
+      this.#streakCount = 1;
+    }
+    this.#status = "completed";
+    this.#lastCompletedCycle = this.#currentCycleKey;
     this.#pendingSubmissionId = null;
     this.#pendingNoteEnc = null;
     this.#lastRejectionNoteEnc = null;

@@ -124,6 +124,97 @@ export function validateRecurrenceSchedule(schedule: RecurrenceSchedule): Recurr
   }
 }
 
+const MS_PER_DAY = 86_400_000;
+
+function dateKeyToDayNumber(dateKey: string): number {
+  const parts = dateKey.split("-");
+  const year = Number(parts[0]);
+  const month = Number(parts[1]);
+  const day = Number(parts[2]);
+  return Math.floor(Date.UTC(year, month - 1, day) / MS_PER_DAY);
+}
+
+function dayNumberToDateKey(dayNum: number): string {
+  return new Date(dayNum * MS_PER_DAY).toISOString().slice(0, 10);
+}
+
+function dayNumberToWeekday(dayNum: number): WeekdayNumber {
+  const raw = new Date(dayNum * MS_PER_DAY).getUTCDay();
+  return parseWeekdayNumber(raw) ?? 0;
+}
+
+export function computeActiveCycleKey(
+  schedule: RecurrenceSchedule,
+  nowMs: number,
+  timezone: string,
+): string {
+  const todayKey = computeLocalDateKey(nowMs, timezone);
+  const todayNum = dateKeyToDayNumber(todayKey);
+
+  switch (schedule.type) {
+    case "none":
+    case "daily":
+      return todayKey;
+    case "weekdays": {
+      for (let offset = 0; offset < 7; offset += 1) {
+        const candidate = todayNum - offset;
+        if (schedule.days.includes(dayNumberToWeekday(candidate))) {
+          return dayNumberToDateKey(candidate);
+        }
+      }
+      return todayKey;
+    }
+    case "weekly": {
+      for (let offset = 0; offset < 7; offset += 1) {
+        const candidate = todayNum - offset;
+        if (dayNumberToWeekday(candidate) === schedule.dayOfWeek) {
+          return dayNumberToDateKey(candidate);
+        }
+      }
+      return todayKey;
+    }
+    case "interval": {
+      const anchorNum = dateKeyToDayNumber(schedule.anchorDate);
+      const cycleIndex = Math.max(0, Math.floor((todayNum - anchorNum) / schedule.everyDays));
+      return dayNumberToDateKey(anchorNum + cycleIndex * schedule.everyDays);
+    }
+    default:
+      return assertNever(schedule, "Unhandled recurrence schedule type");
+  }
+}
+
+export function computePreviousCycleKey(
+  schedule: RecurrenceSchedule,
+  currentCycleKey: string,
+): string | null {
+  const currentNum = dateKeyToDayNumber(currentCycleKey);
+
+  switch (schedule.type) {
+    case "none":
+      return null;
+    case "daily":
+      return dayNumberToDateKey(currentNum - 1);
+    case "weekdays": {
+      for (let offset = 1; offset <= 7; offset += 1) {
+        const candidate = currentNum - offset;
+        if (schedule.days.includes(dayNumberToWeekday(candidate))) {
+          return dayNumberToDateKey(candidate);
+        }
+      }
+      return null;
+    }
+    case "weekly":
+      return dayNumberToDateKey(currentNum - 7);
+    case "interval": {
+      const anchorNum = dateKeyToDayNumber(schedule.anchorDate);
+      const prevNum = currentNum - schedule.everyDays;
+      return prevNum >= anchorNum ? dayNumberToDateKey(prevNum) : null;
+    }
+    default:
+      return assertNever(schedule, "Unhandled recurrence schedule type");
+  }
+}
+
 export function formatRecurrenceSummary(schedule: RecurrenceSchedule): string {
   switch (schedule.type) {
     case "none":

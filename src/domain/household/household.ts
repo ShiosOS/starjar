@@ -228,6 +228,42 @@ export class Household {
     return entries;
   }
 
+  public assertEarner(actor: PartnerSlot): void {
+    if (actor === this.#assignerSlot) {
+      throw new DomainError(
+        "UNAUTHORIZED_ROLE",
+        "Only the current Earner can perform this action.",
+      );
+    }
+  }
+
+  public creditQuestPoints(input: {
+    readonly actor: PartnerSlot;
+    readonly entryType: "quest_completed" | "quest_approved";
+    readonly points: number;
+    readonly questId: string;
+    readonly entryId: string;
+    readonly encryptedMeta: CipherEnvelope | null;
+    readonly nowMs: number;
+  }): NewActivityEntry {
+    const amount = validatePositivePointAmount(input.points);
+    const entryId = validateEntryId(input.entryId, "Activity entry ID");
+    this.#balance += amount;
+    this.#version += 1;
+    this.#updatedAt = input.nowMs;
+
+    return {
+      id: entryId,
+      entryType: input.entryType,
+      delta: amount,
+      balanceAfter: this.#balance,
+      actorSlot: input.actor,
+      refId: input.questId,
+      encryptedMeta: input.encryptedMeta,
+      createdAt: input.nowMs,
+    };
+  }
+
   public touchVersion(nowMs: number): void {
     this.#version += 1;
     this.#updatedAt = nowMs;

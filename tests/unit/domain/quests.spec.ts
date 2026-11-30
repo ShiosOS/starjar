@@ -140,4 +140,84 @@ describe("Quest domain aggregate & RecurrenceSchedule", () => {
 
     expect(() => validateQuestPayload({ title: "   ", description: "" })).toThrow(DomainError);
   });
+
+  it("increments streaks across consecutive daily cycles and quietly resets streak when a cycle is missed", () => {
+    const day1 = Date.UTC(2026, 10, 28, 18, 0, 0);
+    const day2 = Date.UTC(2026, 10, 29, 18, 0, 0);
+    const day4 = Date.UTC(2026, 11, 1, 18, 0, 0);
+
+    const quest = Quest.create({
+      id: "quest-daily",
+      encryptedPayload: SAMPLE_PAYLOAD,
+      points: 10,
+      requiresApproval: false,
+      recurrence: { type: "daily" },
+      sortOrder: 1,
+      timezone: "UTC",
+      nowMs: day1,
+    });
+
+    quest.completeDirect(day1);
+    expect(quest.toSnapshot().status).toBe("completed");
+    expect(quest.toSnapshot().streakCount).toBe(1);
+    expect(quest.toSnapshot().lastCompletedCycle).toBe("2026-11-28");
+
+    expect(quest.syncCycle(day2, "UTC")).toBe(true);
+    expect(quest.toSnapshot().status).toBe("open");
+    expect(quest.toSnapshot().streakCount).toBe(1);
+    expect(quest.toSnapshot().currentCycleKey).toBe("2026-11-29");
+
+    quest.completeDirect(day2);
+    expect(quest.toSnapshot().streakCount).toBe(2);
+
+    expect(quest.syncCycle(day4, "UTC")).toBe(true);
+    expect(quest.toSnapshot().status).toBe("open");
+    expect(quest.toSnapshot().streakCount).toBe(0);
+    expect(quest.toSnapshot().currentCycleKey).toBe("2026-12-01");
+  });
+
+  it("handles approval submission, rejection with feedback note, and approval streak increment", () => {
+    const now = Date.UTC(2026, 10, 30, 18, 0, 0);
+    const quest = Quest.create({
+      id: "quest-approval",
+      encryptedPayload: SAMPLE_PAYLOAD,
+      points: 20,
+      requiresApproval: true,
+      recurrence: { type: "weekdays", days: [1, 3, 5] },
+      sortOrder: 1,
+      timezone: "UTC",
+      nowMs: now,
+    });
+
+    expect(() => {
+      quest.completeDirect(now);
+    }).toThrow(DomainError);
+
+    quest.submitForApproval({
+      submissionId: "sub-1",
+      pendingNoteEnc: SAMPLE_PAYLOAD,
+      nowMs: now + 1000,
+    });
+    expect(quest.toSnapshot().status).toBe("pending_approval");
+    expect(quest.toSnapshot().pendingNoteEnc).toEqual(SAMPLE_PAYLOAD);
+
+    quest.reject({
+      rejectionNoteEnc: UPDATED_PAYLOAD,
+      nowMs: now + 2000,
+    });
+    expect(quest.toSnapshot().status).toBe("open");
+    expect(quest.toSnapshot().pendingNoteEnc).toBeNull();
+    expect(quest.toSnapshot().lastRejectionNoteEnc).toEqual(UPDATED_PAYLOAD);
+    expect(quest.toSnapshot().streakCount).toBe(0);
+
+    quest.submitForApproval({
+      submissionId: "sub-2",
+      pendingNoteEnc: null,
+      nowMs: now + 3000,
+    });
+    quest.approve(now + 4000);
+    expect(quest.toSnapshot().status).toBe("completed");
+    expect(quest.toSnapshot().streakCount).toBe(1);
+    expect(quest.toSnapshot().lastRejectionNoteEnc).toBeNull();
+  });
 });
