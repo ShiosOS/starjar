@@ -18,6 +18,16 @@ import {
   type UpdateHouseholdProfileCommand,
 } from "../../application/household/use-cases";
 import {
+  dispatchEncryptedPush,
+  listMyPushSubscriptions,
+  registerPushSubscription,
+  unregisterPushSubscription,
+  type DispatchEncryptedPushCommand,
+  type PushDispatchResult,
+  type PushSubscriptionListDto,
+  type RegisterPushSubscriptionCommand,
+} from "../../application/notifications/use-cases";
+import {
   approveQuest,
   archiveQuest,
   completeQuest,
@@ -51,9 +61,12 @@ import {
   type ShopDto,
   type UpdateRewardCommand,
 } from "../../application/rewards/use-cases";
+import type { PartnerSlot } from "../../domain/household/partner-slot";
+import type { PushSubscriptionRecord } from "../../domain/notifications/notification-event";
 import { DomainError } from "../../domain/shared/errors";
 import { createHealthStatus, type HealthStatus } from "../../domain/shared/health";
 import { SqliteHouseholdUnitOfWork } from "./sqlite-household-repository";
+import { createVapidPushDelivery, type VapidEnvConfig } from "./vapid-push-adapter";
 import type { DoResult } from "./worker-routes";
 
 export type { DoResult };
@@ -249,6 +262,42 @@ export class HouseholdDurableObject extends DurableObject<Env> {
       this.#broadcastStateUpdated(result.data.household.version);
     }
     return result;
+  }
+
+  public listPushSubscriptions(actor: PartnerSlot): DoResult<PushSubscriptionListDto> {
+    return executeDomainAction(() => listMyPushSubscriptions(this.#uow, actor));
+  }
+
+  public registerPushSubscription(
+    command: RegisterPushSubscriptionCommand,
+  ): DoResult<PushSubscriptionRecord> {
+    return executeDomainAction(() => registerPushSubscription(this.#uow, command, Date.now()));
+  }
+
+  public unregisterPushSubscription(
+    actor: PartnerSlot,
+    endpoint: string,
+  ): DoResult<{ readonly deleted: boolean }> {
+    return executeDomainAction(() => {
+      unregisterPushSubscription(this.#uow, actor, endpoint);
+      return { deleted: true };
+    });
+  }
+
+  public async dispatchEncryptedPush(
+    command: DispatchEncryptedPushCommand,
+    vapid: VapidEnvConfig,
+  ): Promise<DoResult<PushDispatchResult>> {
+    try {
+      const delivery = createVapidPushDelivery(vapid);
+      const result = await dispatchEncryptedPush(this.#uow, delivery, command);
+      return { ok: true, data: result };
+    } catch (error) {
+      if (error instanceof DomainError) {
+        return { ok: false, code: error.code, message: error.message };
+      }
+      throw error;
+    }
   }
 
   #broadcastStateUpdated(version: number): void {
