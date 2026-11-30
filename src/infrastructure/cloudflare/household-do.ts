@@ -17,6 +17,24 @@ import {
   type SwapRolesResult,
   type UpdateHouseholdProfileCommand,
 } from "../../application/household/use-cases";
+import {
+  approveQuest,
+  archiveQuest,
+  completeQuest,
+  createQuest,
+  listQuests,
+  rejectQuest,
+  updateQuest,
+  type ApproveQuestCommand,
+  type ArchiveQuestCommand,
+  type CompleteQuestCommand,
+  type CreateQuestCommand,
+  type QuestActionResult,
+  type QuestListDto,
+  type QuestMutationDto,
+  type RejectQuestCommand,
+  type UpdateQuestCommand,
+} from "../../application/quests/use-cases";
 import { DomainError } from "../../domain/shared/errors";
 import { createHealthStatus, type HealthStatus } from "../../domain/shared/health";
 import { SqliteHouseholdUnitOfWork } from "./sqlite-household-repository";
@@ -119,6 +137,58 @@ export class HouseholdDurableObject extends DurableObject<Env> {
 
   public listActivity(limit?: number, beforeSeq?: number): DoResult<ActivityPageDto> {
     return executeDomainAction(() => listActivity(this.#uow, limit, beforeSeq));
+  }
+
+  public listQuests(includeArchived?: boolean): DoResult<QuestListDto> {
+    return executeDomainAction(() => listQuests(this.#uow, Date.now(), includeArchived));
+  }
+
+  public createQuest(command: CreateQuestCommand): DoResult<QuestMutationDto> {
+    const result = executeDomainAction(() => createQuest(this.#uow, command, Date.now()));
+    if (result.ok) {
+      this.#broadcastStateUpdated(result.data.version);
+    }
+    return result;
+  }
+
+  public updateQuest(command: UpdateQuestCommand): DoResult<QuestMutationDto> {
+    const result = executeDomainAction(() => updateQuest(this.#uow, command, Date.now()));
+    if (result.ok) {
+      this.#broadcastStateUpdated(result.data.version);
+    }
+    return result;
+  }
+
+  public archiveQuest(command: ArchiveQuestCommand): DoResult<QuestMutationDto> {
+    const result = executeDomainAction(() => archiveQuest(this.#uow, command, Date.now()));
+    if (result.ok) {
+      this.#broadcastStateUpdated(result.data.version);
+    }
+    return result;
+  }
+
+  public completeQuest(command: CompleteQuestCommand): DoResult<QuestActionResult> {
+    const result = executeDomainAction(() => completeQuest(this.#uow, command, Date.now()));
+    if (result.ok && !result.data.replayed) {
+      this.#broadcastStateUpdated(result.data.household.version);
+    }
+    return result;
+  }
+
+  public approveQuest(command: ApproveQuestCommand): DoResult<QuestActionResult> {
+    const result = executeDomainAction(() => approveQuest(this.#uow, command, Date.now()));
+    if (result.ok && !result.data.replayed) {
+      this.#broadcastStateUpdated(result.data.household.version);
+    }
+    return result;
+  }
+
+  public rejectQuest(command: RejectQuestCommand): DoResult<QuestActionResult> {
+    const result = executeDomainAction(() => rejectQuest(this.#uow, command, Date.now()));
+    if (result.ok) {
+      this.#broadcastStateUpdated(result.data.household.version);
+    }
+    return result;
   }
 
   #broadcastStateUpdated(version: number): void {

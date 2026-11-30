@@ -11,12 +11,27 @@ import {
 } from "../../domain/activity/activity-entry";
 import { Household } from "../../domain/household/household";
 import { parsePartnerSlot, type PartnerSlot } from "../../domain/household/partner-slot";
+import { parseQuestStatus, Quest } from "../../domain/quests/quest";
+import {
+  parseWeekdayNumber,
+  validateRecurrenceSchedule,
+  type RecurrenceSchedule,
+  type WeekdayNumber,
+} from "../../domain/quests/recurrence";
 
 const storedEnvelopeSchema = v.object({
   v: v.literal(1),
   iv: v.pipe(v.string(), v.minLength(1)),
   ct: v.pipe(v.string(), v.minLength(1)),
 });
+
+const storedRecurrenceSchema = v.variant("type", [
+  v.object({ type: v.literal("none") }),
+  v.object({ type: v.literal("daily") }),
+  v.object({ type: v.literal("weekdays"), days: v.array(v.number()) }),
+  v.object({ type: v.literal("weekly"), dayOfWeek: v.number() }),
+  v.object({ type: v.literal("interval"), everyDays: v.number(), anchorDate: v.string() }),
+]);
 
 interface HouseholdStateRow extends Record<string, SqlStorageValue> {
   assigner_slot: string;
@@ -40,9 +55,66 @@ interface ActivityEntryRow extends Record<string, SqlStorageValue> {
   created_at: number;
 }
 
+interface QuestRow extends Record<string, SqlStorageValue> {
+  id: string;
+  encrypted_payload: string;
+  points: number;
+  requires_approval: number;
+  recurrence_type: string;
+  recurrence_config: string;
+  status: string;
+  current_cycle_key: string;
+  streak_count: number;
+  last_completed_cycle: string | null;
+  pending_submission_id: string | null;
+  pending_note_enc: string | null;
+  last_rejection_note_enc: string | null;
+  sort_order: number;
+  created_at: number;
+  updated_at: number;
+}
+
+interface MaxSortRow extends Record<string, SqlStorageValue> {
+  max_sort: number | null;
+}
+
 interface IdempotencyRow extends Record<string, SqlStorageValue> {
   status_code: number;
   response_json: string;
+}
+
+function parseStoredRecurrence(json: string): RecurrenceSchedule {
+  const parsed = v.parse(storedRecurrenceSchema, JSON.parse(json));
+  switch (parsed.type) {
+    case "none":
+      return { type: "none" };
+    case "daily":
+      return { type: "daily" };
+    case "weekdays": {
+      const days: WeekdayNumber[] = [];
+      for (const raw of parsed.days) {
+        const day = parseWeekdayNumber(raw);
+        if (day === null) {
+          throw new Error("Corrupted weekday in quests.recurrence_config.");
+        }
+        days.push(day);
+      }
+      return validateRecurrenceSchedule({ type: "weekdays", days });
+    }
+    case "weekly": {
+      const dayOfWeek = parseWeekdayNumber(parsed.dayOfWeek);
+      if (dayOfWeek === null) {
+        throw new Error("Corrupted dayOfWeek in quests.recurrence_config.");
+      }
+      return validateRecurrenceSchedule({ type: "weekly", dayOfWeek });
+    }
+    case "interval":
+      return validateRecurrenceSchedule({
+        type: "interval",
+        everyDays: parsed.everyDays,
+        anchorDate: parsed.anchorDate,
+      });
+  }
 }
 
 function mapActivityRow(row: ActivityEntryRow): ActivityEntry {
@@ -72,6 +144,36 @@ function mapActivityRow(row: ActivityEntryRow): ActivityEntry {
   };
 }
 
+function mapQuestRow(row: QuestRow): Quest {
+  const status = parseQuestStatus(row.status);
+  if (status === null) {
+    throw new Error(`Corrupted status in quests: ${row.status}`);
+  }
+  return Quest.rehydrate({
+    id: row.id,
+    encryptedPayload: v.parse(storedEnvelopeSchema, JSON.parse(row.encrypted_payload)),
+    points: row.points,
+    requiresApproval: row.requires_approval === 1,
+    recurrence: parseStoredRecurrence(row.recurrence_config),
+    status,
+    currentCycleKey: row.current_cycle_key,
+    streakCount: row.streak_count,
+    lastCompletedCycle: row.last_completed_cycle,
+    pendingSubmissionId: row.pending_submission_id,
+    pendingNoteEnc:
+      row.pending_note_enc === null
+        ? null
+        : v.parse(storedEnvelopeSchema, JSON.parse(row.pending_note_enc)),
+    lastRejectionNoteEnc:
+      row.last_rejection_note_enc === null
+        ? null
+        : v.parse(storedEnvelopeSchema, JSON.parse(row.last_rejection_note_enc)),
+    sortOrder: row.sort_order,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  });
+}
+
 export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
   readonly #storage: DurableObjectStorage;
   #schemaReady = false;
@@ -93,6 +195,25 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
         encrypted_profile TEXT NOT NULL,
         timezone TEXT NOT NULL,
         version INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS quests (
+        id TEXT PRIMARY KEY,
+        encrypted_payload TEXT NOT NULL,
+        points INTEGER NOT NULL CHECK (points > 0),
+        requires_approval INTEGER NOT NULL DEFAULT 0,
+        recurrence_type TEXT NOT NULL,
+        recurrence_config TEXT NOT NULL,
+        status TEXT NOT NULL,
+        current_cycle_key TEXT NOT NULL,
+        streak_count INTEGER NOT NULL DEFAULT 0,
+        last_completed_cycle TEXT,
+        pending_submission_id TEXT,
+        pending_note_enc TEXT,
+        last_rejection_note_enc TEXT,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL
       );
 
@@ -223,6 +344,92 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
                 )
                 .toArray();
         return rows.map(mapActivityRow);
+      },
+
+      listQuests(includeArchived = false): readonly Quest[] {
+        const rows = includeArchived
+          ? sql
+              .exec<QuestRow>(
+                `SELECT id, encrypted_payload, points, requires_approval, recurrence_type, recurrence_config,
+                        status, current_cycle_key, streak_count, last_completed_cycle, pending_submission_id,
+                        pending_note_enc, last_rejection_note_enc, sort_order, created_at, updated_at
+                 FROM quests
+                 ORDER BY sort_order ASC, created_at ASC`,
+              )
+              .toArray()
+          : sql
+              .exec<QuestRow>(
+                `SELECT id, encrypted_payload, points, requires_approval, recurrence_type, recurrence_config,
+                        status, current_cycle_key, streak_count, last_completed_cycle, pending_submission_id,
+                        pending_note_enc, last_rejection_note_enc, sort_order, created_at, updated_at
+                 FROM quests
+                 WHERE status != 'archived'
+                 ORDER BY sort_order ASC, created_at ASC`,
+              )
+              .toArray();
+        return rows.map(mapQuestRow);
+      },
+
+      getQuest(id: string): Quest | null {
+        const rows = sql
+          .exec<QuestRow>(
+            `SELECT id, encrypted_payload, points, requires_approval, recurrence_type, recurrence_config,
+                    status, current_cycle_key, streak_count, last_completed_cycle, pending_submission_id,
+                    pending_note_enc, last_rejection_note_enc, sort_order, created_at, updated_at
+             FROM quests
+             WHERE id = ?`,
+            id,
+          )
+          .toArray();
+        const row = rows[0];
+        return row === undefined ? null : mapQuestRow(row);
+      },
+
+      saveQuest(quest: Quest): void {
+        const s = quest.toSnapshot();
+        sql.exec(
+          `INSERT INTO quests (
+             id, encrypted_payload, points, requires_approval, recurrence_type, recurrence_config,
+             status, current_cycle_key, streak_count, last_completed_cycle, pending_submission_id,
+             pending_note_enc, last_rejection_note_enc, sort_order, created_at, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET
+             encrypted_payload = excluded.encrypted_payload,
+             points = excluded.points,
+             requires_approval = excluded.requires_approval,
+             recurrence_type = excluded.recurrence_type,
+             recurrence_config = excluded.recurrence_config,
+             status = excluded.status,
+             current_cycle_key = excluded.current_cycle_key,
+             streak_count = excluded.streak_count,
+             last_completed_cycle = excluded.last_completed_cycle,
+             pending_submission_id = excluded.pending_submission_id,
+             pending_note_enc = excluded.pending_note_enc,
+             last_rejection_note_enc = excluded.last_rejection_note_enc,
+             sort_order = excluded.sort_order,
+             updated_at = excluded.updated_at`,
+          s.id,
+          JSON.stringify(s.encryptedPayload),
+          s.points,
+          s.requiresApproval ? 1 : 0,
+          s.recurrence.type,
+          JSON.stringify(s.recurrence),
+          s.status,
+          s.currentCycleKey,
+          s.streakCount,
+          s.lastCompletedCycle,
+          s.pendingSubmissionId,
+          s.pendingNoteEnc === null ? null : JSON.stringify(s.pendingNoteEnc),
+          s.lastRejectionNoteEnc === null ? null : JSON.stringify(s.lastRejectionNoteEnc),
+          s.sortOrder,
+          s.createdAt,
+          s.updatedAt,
+        );
+      },
+
+      nextQuestSortOrder(): number {
+        const row = sql.exec<MaxSortRow>("SELECT MAX(sort_order) AS max_sort FROM quests").one();
+        return row.max_sort === null ? 1 : row.max_sort + 1;
       },
 
       getIdempotentResult(key: string, actor: PartnerSlot): StoredIdempotencyRecord | null {

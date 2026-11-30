@@ -42,6 +42,13 @@ function resolveHouseholdGateway(env: WorkerRouteBindings): HouseholdDoGateway |
     swapRoles: (command) => stub.swapRoles(command),
     adjustPoints: (command) => stub.adjustPoints(command),
     listActivity: (limit, beforeSeq) => stub.listActivity(limit, beforeSeq),
+    listQuests: (includeArchived) => stub.listQuests(includeArchived),
+    createQuest: (command) => stub.createQuest(command),
+    updateQuest: (command) => stub.updateQuest(command),
+    archiveQuest: (command) => stub.archiveQuest(command),
+    completeQuest: (command) => stub.completeQuest(command),
+    approveQuest: (command) => stub.approveQuest(command),
+    rejectQuest: (command) => stub.rejectQuest(command),
     connectWebSocket: (request) => stub.fetch(request),
   };
 }

@@ -1,1 +1,1 @@
-export type AppTab = "activity" | "settings";
+export type AppTab = "quests" | "activity" | "settings";
