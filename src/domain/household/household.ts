@@ -1,3 +1,8 @@
+import {
+  validatePositivePointAmount,
+  type NewActivityEntry,
+  type PointAdjustmentKind,
+} from "../activity/activity-entry";
 import { assertValidKeyFingerprint, type CipherEnvelope } from "../privacy/cipher-envelope";
 import { DomainError } from "../shared/errors";
 import type { PartnerSlot } from "./partner-slot";
@@ -40,6 +45,15 @@ export interface InitializeHouseholdInput {
   readonly nowMs: number;
 }
 
+export interface AdjustPointsInput {
+  readonly actor: PartnerSlot;
+  readonly kind: PointAdjustmentKind;
+  readonly amount: number;
+  readonly entryId: string;
+  readonly encryptedMeta: CipherEnvelope | null;
+  readonly nowMs: number;
+}
+
 function validateLabel(raw: string, fieldName: string, maxLength: number): string {
   const trimmed = raw.trim();
   if (trimmed.length === 0 || trimmed.length > maxLength) {
@@ -72,7 +86,7 @@ export function validateHouseholdProfile(profile: HouseholdProfile): HouseholdPr
 
 export class Household {
   readonly #assignerSlot: PartnerSlot;
-  readonly #balance: number;
+  #balance: number;
   readonly #keyFingerprint: string;
   #encryptedProfile: CipherEnvelope;
   #timezone: string;
@@ -133,6 +147,31 @@ export class Household {
     }
     this.#version += 1;
     this.#updatedAt = nowMs;
+  }
+
+  public adjustPoints(input: AdjustPointsInput): NewActivityEntry {
+    this.assertAssigner(input.actor);
+    const amount = validatePositivePointAmount(input.amount);
+    const entryId = input.entryId.trim();
+    if (entryId.length === 0 || entryId.length > 64) {
+      throw new DomainError("INVALID_INPUT", "Activity entry ID must be non-empty.");
+    }
+
+    const delta = input.kind === "bonus" ? amount : -amount;
+    this.#balance += delta;
+    this.#version += 1;
+    this.#updatedAt = input.nowMs;
+
+    return {
+      id: entryId,
+      entryType: input.kind === "bonus" ? "bonus_awarded" : "points_deducted",
+      delta,
+      balanceAfter: this.#balance,
+      actorSlot: input.actor,
+      refId: null,
+      encryptedMeta: input.encryptedMeta,
+      createdAt: input.nowMs,
+    };
   }
 
   public toSnapshot(): HouseholdSnapshot {
