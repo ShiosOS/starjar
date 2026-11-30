@@ -1,0 +1,188 @@
+import eslintComments from "@eslint-community/eslint-plugin-eslint-comments";
+import js from "@eslint/js";
+import boundaries from "eslint-plugin-boundaries";
+import pluginVue from "eslint-plugin-vue";
+import globals from "globals";
+import tseslint from "typescript-eslint";
+import vueParser from "vue-eslint-parser";
+
+export default tseslint.config(
+  {
+    ignores: [
+      "dist/**",
+      ".wrangler/**",
+      "node_modules/**",
+      "coverage/**",
+      "worker-configuration.d.ts",
+      "scripts/**",
+    ],
+  },
+  js.configs.recommended,
+  ...tseslint.configs.strict,
+  ...pluginVue.configs["flat/recommended"],
+  {
+    files: ["**/*.vue"],
+    languageOptions: {
+      parser: vueParser,
+      parserOptions: {
+        parser: tseslint.parser,
+        extraFileExtensions: [".vue"],
+        sourceType: "module",
+      },
+      globals: {
+        ...globals.browser,
+      },
+    },
+  },
+  {
+    files: ["**/*.ts", "**/*.vue"],
+    plugins: {
+      "@eslint-community/eslint-comments": eslintComments,
+      boundaries,
+    },
+    settings: {
+      "import/resolver": {
+        typescript: {
+          alwaysTryTypes: true,
+          noWarnOnMultipleProjects: true,
+          project: ["./tsconfig.app.json", "./tsconfig.worker.json", "./tsconfig.node.json"],
+        },
+      },
+      "boundaries/include": ["src/**/*"],
+      "boundaries/elements": [
+        { type: "domain", pattern: "src/domain" },
+        { type: "application", pattern: "src/application" },
+        { type: "infrastructure", pattern: "src/infrastructure" },
+        { type: "presentation-bootstrap", pattern: "src/presentation/bootstrap" },
+        {
+          type: "presentation-ui",
+          pattern: [
+            "src/presentation/shell",
+            "src/presentation/components",
+            "src/presentation/pages",
+            "src/presentation/stores",
+          ],
+        },
+      ],
+    },
+    rules: {
+      "@eslint-community/eslint-comments/no-use": ["error", { allow: [] }],
+      "@typescript-eslint/no-explicit-any": "error",
+      "@typescript-eslint/no-non-null-assertion": "error",
+      "@typescript-eslint/ban-ts-comment": [
+        "error",
+        {
+          "ts-ignore": true,
+          "ts-expect-error": true,
+          "ts-nocheck": true,
+          "ts-check": true,
+        },
+      ],
+      "@typescript-eslint/consistent-type-imports": [
+        "error",
+        { prefer: "type-imports", fixStyle: "inline-type-imports" },
+      ],
+      "no-console": "error",
+      "no-warning-comments": [
+        "error",
+        { terms: ["todo", "fixme", "hack", "xxx"], location: "anywhere" },
+      ],
+      eqeqeq: ["error", "always"],
+      "vue/no-v-html": "error",
+      "vue/multi-word-component-names": "off",
+      "vue/max-attributes-per-line": "off",
+      "vue/singleline-html-element-content-newline": "off",
+      "vue/html-self-closing": "off",
+      "boundaries/dependencies": [
+        "error",
+        {
+          default: "disallow",
+          policies: [
+            {
+              from: { element: { type: "domain" } },
+              allow: { to: { element: { type: "domain" } } },
+              message: "DDD boundary violation: src/domain may only import from src/domain.",
+            },
+            {
+              from: { element: { type: "application" } },
+              allow: { to: { element: { types: ["domain", "application"] } } },
+              message:
+                "DDD boundary violation: src/application may only import from src/domain or src/application.",
+            },
+            {
+              from: { element: { type: "infrastructure" } },
+              allow: {
+                to: { element: { types: ["domain", "application", "infrastructure"] } },
+              },
+              message:
+                "DDD boundary violation: src/infrastructure may not import from src/presentation.",
+            },
+            {
+              from: { element: { type: "presentation-bootstrap" } },
+              allow: {
+                to: {
+                  element: {
+                    types: [
+                      "domain",
+                      "application",
+                      "infrastructure",
+                      "presentation-bootstrap",
+                      "presentation-ui",
+                    ],
+                  },
+                },
+              },
+            },
+            {
+              from: { element: { type: "presentation-ui" } },
+              allow: {
+                to: { element: { types: ["domain", "application", "presentation-ui"] } },
+              },
+              message:
+                "DDD boundary violation: presentation UI may not import infrastructure directly. Wire adapters in src/presentation/bootstrap/.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["src/domain/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["*", "!.*", "!..*"],
+              message:
+                "Domain layer must stay 100% pure TypeScript with zero external runtime imports.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: [
+      "src/presentation/shell/**/*.{ts,vue}",
+      "src/presentation/components/**/*.{ts,vue}",
+      "src/presentation/pages/**/*.{ts,vue}",
+    ],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "vue",
+              importNames: ["watch", "watchEffect", "watchPostEffect", "watchSyncEffect"],
+              message:
+                "Do not use watch/watchEffect in presentation components or pages. Use computed() for derived state, explicit event handlers for actions, or place external subscriptions in src/infrastructure/sync/.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+);
