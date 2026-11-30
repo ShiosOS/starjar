@@ -7,13 +7,12 @@ import {
   type InitializeHouseholdCommand,
   type UpdateHouseholdProfileCommand,
 } from "../../application/household/use-cases";
-import { DomainError, type DomainErrorCode } from "../../domain/shared/errors";
+import { DomainError } from "../../domain/shared/errors";
 import { createHealthStatus, type HealthStatus } from "../../domain/shared/health";
 import { SqliteHouseholdUnitOfWork } from "./sqlite-household-repository";
+import type { DoResult } from "./worker-routes";
 
-export type DoResult<T> =
-  | { readonly ok: true; readonly data: T }
-  | { readonly ok: false; readonly code: DomainErrorCode; readonly message: string };
+export type { DoResult };
 
 function executeDomainAction<T>(action: () => T): DoResult<T> {
   try {
