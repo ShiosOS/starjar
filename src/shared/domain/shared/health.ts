@@ -1,6 +1,6 @@
 export interface HealthStatus {
   readonly ok: true;
-  readonly service: "our-points";
+  readonly service: "starjar";
   readonly sqlite: number;
 }
 
@@ -10,7 +10,7 @@ export function createHealthStatus(sqlite: number): HealthStatus {
   }
   return {
     ok: true,
-    service: "our-points",
+    service: "starjar",
     sqlite,
   };
 }

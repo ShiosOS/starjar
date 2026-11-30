@@ -1,6 +1,6 @@
-# Deploying Our Points ($0/month on Cloudflare)
+# Deploying Starjar ($0/month on Cloudflare)
 
-**Our Points** runs as a single Cloudflare Workers deployment with SQLite-backed Durable Objects, WebSocket Hibernation, Cloudflare Access Zero Trust authentication, and locally decrypted Web Push notifications — completely free on Cloudflare's Free plan for a two-person household.
+**Starjar** runs as a single Cloudflare Workers deployment with SQLite-backed Durable Objects, WebSocket Hibernation, Cloudflare Access Zero Trust authentication, and locally decrypted Web Push notifications — completely free on Cloudflare's Free plan for a two-person household.
 
 ---
 
@@ -37,7 +37,7 @@
 
 1. Open **Cloudflare Dashboard → Zero Trust → Access → Applications → Add an application → Self-hosted**.
 2. Set:
-   - **Application name**: `Our Points`
+   - **Application name**: `Starjar`
    - **Subdomain / Domain**: `points.yourdomain.com`
    - **Session duration**: `1 month` (recommended for smooth iOS/Android Home Screen PWA usage)
 3. Add a single **Allow** policy restricting access to **Emails** containing ONLY your two email addresses:
@@ -101,7 +101,7 @@ Wrangler builds the Vue 3 PWA assets + Worker bundle and deploys the `HouseholdD
 1. **Member A**:
    - Open `https://points.yourdomain.com` in Safari (iOS) or Chrome (Android).
    - Sign in with your Cloudflare Access email OTP.
-   - **iOS**: Tap **Share → Add to Home Screen**, then open **Our Points** from your Home Screen (required by iOS for Web Push and persistent IndexedDB).
+   - **iOS**: Tap **Share → Add to Home Screen**, then open **Starjar** from your Home Screen (required by iOS for Web Push and persistent IndexedDB).
    - **Android**: Tap **Install App** when prompted (or Chrome menu → **Add to Home screen**).
    - Complete onboarding to generate your 256-bit household encryption key, save your **Recovery Key** in a password manager, and keep the **Pairing QR Code** open.
 2. **Member B**:

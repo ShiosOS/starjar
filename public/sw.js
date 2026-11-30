@@ -1,13 +1,13 @@
-/* Our Points Service Worker: local AES-256-GCM push decryption + per-device Discreet Mode fallback */
+/* Starjar Service Worker: local AES-256-GCM push decryption + per-device Discreet Mode fallback */
 
-const KEYSTORE_DB = "our-points-keystore";
+const KEYSTORE_DB = "starjar-keystore";
 const KEYSTORE_STORE = "keys";
-const PREFS_DB = "our-points-device-prefs";
+const PREFS_DB = "starjar-device-prefs";
 const PREFS_STORE = "prefs";
 const DISCREET_KEY = "discreet-mode";
 const DEFAULT_DISCREET = {
   enabled: false,
-  coverTitle: "Our Points",
+  coverTitle: "Starjar",
   coverBody: "New update available",
 };
 
@@ -92,7 +92,7 @@ async function tryDecryptPushPayload(rawKey, eventId, envelope) {
     ]);
     const iv = fromBase64Url(envelope.iv);
     const ciphertext = fromBase64Url(envelope.ct);
-    const aad = new TextEncoder().encode(`our-points:v1:push:${eventId}:payload`);
+    const aad = new TextEncoder().encode(`starjar:v1:push:${eventId}:payload`);
     const plaintext = await crypto.subtle.decrypt(
       { name: "AES-GCM", iv, additionalData: aad },
       cryptoKey,
@@ -112,7 +112,7 @@ async function tryDecryptPushPayload(rawKey, eventId, envelope) {
   }
 }
 
-const APP_SHELL_CACHE = "our-points-shell-v1";
+const APP_SHELL_CACHE = "starjar-shell-v1";
 
 self.addEventListener("install", () => {
   self.skipWaiting();

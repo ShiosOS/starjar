@@ -8,7 +8,7 @@ import {
   cipherEnvelopeSchema,
 } from "../../shared/contracts/wire-schemas";
 
-const LAST_MEMBER_STORAGE_KEY = "our-points:last-member";
+const LAST_MEMBER_STORAGE_KEY = "starjar:last-member";
 
 function isOfflineSnapshot(value: unknown): value is OfflineWorkspaceSnapshot {
   if (typeof value !== "object" || value === null) {
@@ -27,7 +27,7 @@ function isOfflineSnapshot(value: unknown): value is OfflineWorkspaceSnapshot {
 }
 
 export function createLocalOfflineCache(cipher: CipherPort): OfflineCachePort {
-  const store = createStore("our-points-offline-cache", "snapshots");
+  const store = createStore("starjar-offline-cache", "snapshots");
   const memoryFallback = new Map<string, CipherEnvelope>();
   let lastMemberFallback: AuthenticatedMember | null = null;
 

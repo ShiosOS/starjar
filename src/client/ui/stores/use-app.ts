@@ -9,7 +9,7 @@ export interface AppRuntimeContext {
   readonly qrDecoder: QrDecoderPort;
 }
 
-const APP_CONTEXT_KEY: InjectionKey<AppRuntimeContext> = Symbol("our-points-app-context");
+const APP_CONTEXT_KEY: InjectionKey<AppRuntimeContext> = Symbol("starjar-app-context");
 
 export function provideAppController(input: {
   readonly controller: AppController;

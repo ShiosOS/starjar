@@ -39,7 +39,7 @@ import type {
   SwapRolesResponseDto,
 } from "../application/ports";
 
-const DEV_MEMBER_STORAGE_KEY = "our-points:dev-member";
+const DEV_MEMBER_STORAGE_KEY = "starjar:dev-member";
 
 export interface HttpApiClientOptions {
   readonly fetchFn?: typeof fetch;

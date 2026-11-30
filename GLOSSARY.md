@@ -1,4 +1,4 @@
-# Our Points — Domain Glossary
+# Starjar — Domain Glossary
 
 Canonical ubiquitous language used across `src/shared/domain/`, `src/server/`, `src/client/`, and tests.
 
@@ -7,7 +7,7 @@ Canonical ubiquitous language used across `src/shared/domain/`, `src/server/`, `
 - **Assigner**: The member slot currently matching `household.assignerSlot`. Authorized to adjust points, swap roles, manage quests/rewards, approve/reject quest submissions, fulfill/refund redemptions, and edit encrypted household labels.
 - **Earner**: The member slot complementary to `assignerSlot` (`otherMemberSlot(assignerSlot)`). Authorized to complete quests and redeem rewards.
 - **Household Profile**: E2EE-encrypted display customization (`memberAName`, `memberBName`, `assignerRoleLabel`, `earnerRoleLabel`, `currencyName`, `currencyEmoji`). Stored strictly as an opaque `CipherEnvelope` on the server.
-- **Recovery Key / Pairing QR**: 256-bit household AES-GCM symmetric key encoded as Base32 with CRC-16 checksum (`our-points:v1:...`). Verified against `household.keyFingerprint` (truncated SHA-256 hex) on pairing; never sent to the server.
+- **Recovery Key / Pairing QR**: 256-bit household AES-GCM symmetric key encoded as Base32 with CRC-16 checksum (`starjar:v1:...`). Verified against `household.keyFingerprint` (truncated SHA-256 hex) on pairing; never sent to the server.
 - **Cipher Envelope**: Authenticated AES-256-GCM ciphertext payload (`{ v: 1, iv, ct }`) bound to entity/id/field Additional Authenticated Data (`AadContext`).
 - **Activity Entry**: Append-only, monotonically sequenced (`seq`) ledger record capturing every balance delta or role swap (`bonus_awarded`, `points_deducted`, `quest_completed`, `quest_approved`, `reward_redeemed`, `reward_refunded`, `balance_reset`, `role_swap`).
 - **Role Swap**: Atomic command transferring `assignerSlot` to the other member, optionally resetting `balance` to `0` (`balanceMode: "reset" | "keep"`) and emitting up to two ledger entries (`balance_reset`, `role_swap`).

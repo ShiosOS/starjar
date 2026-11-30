@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 const healthSchema = v.object({
   ok: v.literal(true),
-  service: v.literal("our-points"),
+  service: v.literal("starjar"),
   sqlite: v.number(),
 });
 
@@ -16,7 +16,7 @@ describe("Story 1.1: Worker & SQLite Durable Object Health Endpoint", () => {
     const payload = v.parse(healthSchema, await response.json());
     expect(payload).toEqual({
       ok: true,
-      service: "our-points",
+      service: "starjar",
       sqlite: 1,
     });
   });

@@ -50,7 +50,7 @@ function pressBackspace(): void {
         >
           <Lock class="h-5 w-5" />
         </div>
-        <h2 class="text-base font-semibold text-ink">Our Points Locked</h2>
+        <h2 class="text-base font-semibold text-ink">Starjar Locked</h2>
         <p class="text-xs text-ink-subtle">
           {{
             pinRequired

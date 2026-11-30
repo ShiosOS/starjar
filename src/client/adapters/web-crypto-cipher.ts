@@ -8,7 +8,7 @@ import { DomainError } from "../../shared/domain/shared/errors";
 
 const KEY_BYTE_LENGTH = 32;
 const IV_BYTE_LENGTH = 12;
-const FINGERPRINT_DOMAIN_TAG = "our-points-keycheck-v1";
+const FINGERPRINT_DOMAIN_TAG = "starjar-keycheck-v1";
 
 function toBase64Url(bytes: Uint8Array): string {
   let binary = "";

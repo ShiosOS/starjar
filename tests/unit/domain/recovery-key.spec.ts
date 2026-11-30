@@ -47,7 +47,7 @@ describe("RecoveryKey Base32 + CRC-16 codec", () => {
   it("round-trips QR payloads and accepts raw recovery keys as fallback", () => {
     const raw = sampleKey(19);
     const qrPayload = formatQrPayload(raw);
-    expect(qrPayload.startsWith("our-points:v1:")).toBe(true);
+    expect(qrPayload.startsWith("starjar:v1:")).toBe(true);
     expect(parseQrPayload(qrPayload)).toEqual(raw);
     expect(parseQrPayload(encodeRecoveryKey(raw))).toEqual(raw);
   });

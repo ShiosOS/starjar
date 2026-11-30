@@ -5,7 +5,7 @@
 
 ## Context
 
-Early iterations of Our Points organized code into generic `domain / application / infrastructure / presentation` directories. While that kept pure domain rules isolated, two structural issues emerged as features grew across v0.1–v1.0:
+Early iterations of Starjar organized code into generic `domain / application / infrastructure / presentation` directories. While that kept pure domain rules isolated, two structural issues emerged as features grew across v0.1–v1.0:
 
 1. **Blurred runtime boundaries**: Browser-only client services and Cloudflare Durable Object server use cases lived side-by-side inside `src/application/`, while browser adapters and Worker code shared `src/infrastructure/`.
 2. **Shallow pass-through fragmentation & bloated shell**: Seven small HTTP client adapters, five thin client session services, and a 1,199-line `App.vue` shell drilled 16 props (including raw encryption keys `rawKey`) through Vue components. Live WebSocket version bumps also re-keyed `ProfileSettingsPage`, discarding unsaved edits.

@@ -29,7 +29,7 @@ const SAMPLE_FINGERPRINT = "0123456789abcdef0123456789abcdef";
 describe("Household aggregate & AAD formatting", () => {
   it("formats deterministic AAD strings and rejects blank components", () => {
     expect(formatAad({ entity: "household", id: "primary", field: "profile" })).toBe(
-      "our-points:v1:household:primary:profile",
+      "starjar:v1:household:primary:profile",
     );
 
     expect(() => formatAad({ entity: "quest", id: "", field: "payload" })).toThrow(DomainError);

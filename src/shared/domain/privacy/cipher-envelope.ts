@@ -22,7 +22,7 @@ export function formatAad(context: AadContext): string {
   if (id.length === 0 || field.length === 0) {
     throw new DomainError("INVALID_INPUT", "AAD id and field must be non-empty.");
   }
-  return `our-points:v1:${context.entity}:${id}:${field}`;
+  return `starjar:v1:${context.entity}:${id}:${field}`;
 }
 
 export function assertValidKeyFingerprint(fingerprint: string): string {

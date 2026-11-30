@@ -341,7 +341,7 @@ onMounted(() => {
             id="discreet-cover-title"
             v-model="coverTitle"
             label="Cover Title"
-            placeholder="Our Points"
+            placeholder="Starjar"
             :maxlength="60"
             :disabled="discreetBusy"
           />
