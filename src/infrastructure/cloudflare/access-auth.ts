@@ -1,4 +1,10 @@
-import * as v from "valibot";
+import {
+  createLocalJWKSet,
+  createRemoteJWKSet,
+  jwtVerify,
+  type JSONWebKeySet,
+  type JWTVerifyGetKey,
+} from "jose";
 import {
   PartnerEmailDirectory,
   parsePartnerSlot,
@@ -31,72 +37,6 @@ export type JwksFetcher = (teamDomain: string) => Promise<JwksDocument>;
 export interface AccessAuthenticatorOptions {
   readonly jwksFetcher?: JwksFetcher;
   readonly nowSeconds?: () => number;
-  readonly jwksCacheTtlSeconds?: number;
-}
-
-const jwtHeaderSchema = v.object({
-  alg: v.literal("RS256"),
-  kid: v.pipe(v.string(), v.minLength(1)),
-});
-
-const jwtPayloadSchema = v.object({
-  email: v.pipe(v.string(), v.minLength(3)),
-  aud: v.union([v.string(), v.array(v.string())]),
-  iss: v.string(),
-  exp: v.number(),
-  nbf: v.optional(v.number()),
-});
-
-const rsaSigningJwkSchema = v.object({
-  kty: v.literal("RSA"),
-  kid: v.pipe(v.string(), v.minLength(1)),
-  n: v.pipe(v.string(), v.minLength(1)),
-  e: v.pipe(v.string(), v.minLength(1)),
-});
-
-const jwksResponseSchema = v.object({
-  keys: v.array(v.unknown()),
-});
-
-interface CachedJwks {
-  readonly expiresAtSeconds: number;
-  readonly keysByKid: ReadonlyMap<string, CryptoKey>;
-}
-
-const DEFAULT_JWKS_CACHE_TTL_SECONDS = 300;
-
-function decodeBase64Url(segment: string): Uint8Array | null {
-  if (!/^[A-Za-z0-9_-]+$/.test(segment)) {
-    return null;
-  }
-  const padded = segment.replace(/-/g, "+").replace(/_/g, "/");
-  const remainder = padded.length % 4;
-  if (remainder === 1) {
-    return null;
-  }
-  const normalized = remainder === 0 ? padded : padded + "=".repeat(4 - remainder);
-  try {
-    const binary = atob(normalized);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i += 1) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-    return bytes;
-  } catch {
-    return null;
-  }
-}
-
-function parseJsonSegment(segment: string): unknown {
-  const bytes = decodeBase64Url(segment);
-  if (bytes === null) {
-    return null;
-  }
-  try {
-    return JSON.parse(new TextDecoder().decode(bytes));
-  } catch {
-    return null;
-  }
 }
 
 function normalizeTeamDomain(raw: string): string {
@@ -106,60 +46,45 @@ function normalizeTeamDomain(raw: string): string {
     .replace(/\/+$/g, "");
 }
 
-function matchesAudience(aud: string | readonly string[], expectedAud: string): boolean {
-  if (typeof aud === "string") {
-    return aud === expectedAud;
-  }
-  return aud.includes(expectedAud);
+function toJoseJwks(document: JwksDocument): JSONWebKeySet {
+  return {
+    keys: document.keys.map((key) => ({
+      kty: key.kty,
+      kid: key.kid,
+      n: key.n,
+      e: key.e,
+      ...(key.alg !== undefined ? { alg: key.alg } : {}),
+      ...(key.use !== undefined ? { use: key.use } : {}),
+    })),
+  };
 }
 
-async function defaultJwksFetcher(teamDomain: string): Promise<JwksDocument> {
-  const response = await fetch(`https://${teamDomain}/cdn-cgi/access/certs`, {
-    headers: { Accept: "application/json" },
-  });
-  if (!response.ok) {
-    throw new Error(`Failed to fetch Cloudflare Access JWKS (${response.status}).`);
-  }
-  const parsed = v.parse(jwksResponseSchema, await response.json());
-  const keys: RsaSigningJwk[] = [];
-  for (const candidate of parsed.keys) {
-    const validKey = v.safeParse(rsaSigningJwkSchema, candidate);
-    if (validKey.success) {
-      keys.push(validKey.output);
-    }
-  }
-  return { keys };
-}
+function createCustomJwksResolver(teamDomain: string, fetcher: JwksFetcher): JWTVerifyGetKey {
+  let cached: JWTVerifyGetKey | null = null;
 
-async function importRsaKeys(document: JwksDocument): Promise<Map<string, CryptoKey>> {
-  const keysByKid = new Map<string, CryptoKey>();
-  for (const rawKey of document.keys) {
-    try {
-      const cryptoKey = await crypto.subtle.importKey(
-        "jwk",
-        { kty: rawKey.kty, n: rawKey.n, e: rawKey.e },
-        { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
-        false,
-        ["verify"],
-      );
-      keysByKid.set(rawKey.kid, cryptoKey);
-    } catch {
-      continue;
+  return async (protectedHeader, token) => {
+    if (cached !== null) {
+      try {
+        return await cached(protectedHeader, token);
+      } catch {
+        cached = null;
+      }
     }
-  }
-  return keysByKid;
+    const document = await fetcher(teamDomain);
+    const resolver = createLocalJWKSet(toJoseJwks(document));
+    cached = resolver;
+    return resolver(protectedHeader, token);
+  };
 }
 
 export class AccessJwtAuthenticator {
-  readonly #jwksFetcher: JwksFetcher;
+  readonly #jwksFetcher: JwksFetcher | undefined;
   readonly #nowSeconds: () => number;
-  readonly #cacheTtlSeconds: number;
-  readonly #cacheByDomain = new Map<string, CachedJwks>();
+  readonly #resolversByDomain = new Map<string, JWTVerifyGetKey>();
 
   public constructor(options: AccessAuthenticatorOptions = {}) {
-    this.#jwksFetcher = options.jwksFetcher ?? defaultJwksFetcher;
+    this.#jwksFetcher = options.jwksFetcher;
     this.#nowSeconds = options.nowSeconds ?? (() => Math.floor(Date.now() / 1000));
-    this.#cacheTtlSeconds = options.jwksCacheTtlSeconds ?? DEFAULT_JWKS_CACHE_TTL_SECONDS;
   }
 
   public async authenticate(
@@ -172,128 +97,64 @@ export class AccessJwtAuthenticator {
         return { slot: "partner_a", devMode: true };
       }
       const parsedSlot = parsePartnerSlot(rawHeader.trim());
-      if (parsedSlot === null) {
-        return null;
-      }
-      return { slot: parsedSlot, devMode: true };
+      return parsedSlot === null ? null : { slot: parsedSlot, devMode: true };
     }
 
-    const token = request.headers.get("Cf-Access-Jwt-Assertion");
-    if (token === null || token.trim() === "") {
+    const token = request.headers.get("Cf-Access-Jwt-Assertion")?.trim();
+    if (token === undefined || token.length === 0) {
       return null;
     }
 
-    const partnerA = env.PARTNER_A_EMAIL;
-    const partnerB = env.PARTNER_B_EMAIL;
-    const rawDomain = env.CF_ACCESS_TEAM_DOMAIN;
-    const expectedAud = env.CF_ACCESS_AUD;
+    const { PARTNER_A_EMAIL, PARTNER_B_EMAIL, CF_ACCESS_TEAM_DOMAIN, CF_ACCESS_AUD } = env;
     if (
-      partnerA === undefined ||
-      partnerB === undefined ||
-      rawDomain === undefined ||
-      expectedAud === undefined
+      PARTNER_A_EMAIL === undefined ||
+      PARTNER_B_EMAIL === undefined ||
+      CF_ACCESS_TEAM_DOMAIN === undefined ||
+      CF_ACCESS_AUD === undefined
     ) {
       return null;
     }
 
-    const teamDomain = normalizeTeamDomain(rawDomain);
-    if (teamDomain.length === 0 || expectedAud.trim().length === 0) {
+    const teamDomain = normalizeTeamDomain(CF_ACCESS_TEAM_DOMAIN);
+    if (teamDomain.length === 0 || CF_ACCESS_AUD.trim().length === 0) {
       return null;
     }
 
     let directory: PartnerEmailDirectory;
     try {
-      directory = PartnerEmailDirectory.create(partnerA, partnerB);
+      directory = PartnerEmailDirectory.create(PARTNER_A_EMAIL, PARTNER_B_EMAIL);
     } catch {
       return null;
-    }
-
-    const segments = token.trim().split(".");
-    if (segments.length !== 3) {
-      return null;
-    }
-    const [headerSeg, payloadSeg, signatureSeg] = segments;
-    if (headerSeg === undefined || payloadSeg === undefined || signatureSeg === undefined) {
-      return null;
-    }
-
-    const headerResult = v.safeParse(jwtHeaderSchema, parseJsonSegment(headerSeg));
-    if (!headerResult.success) {
-      return null;
-    }
-
-    const payloadResult = v.safeParse(jwtPayloadSchema, parseJsonSegment(payloadSeg));
-    if (!payloadResult.success) {
-      return null;
-    }
-
-    const payload = payloadResult.output;
-    const now = this.#nowSeconds();
-    if (payload.exp <= now) {
-      return null;
-    }
-    if (payload.nbf !== undefined && payload.nbf > now) {
-      return null;
-    }
-    if (payload.iss !== `https://${teamDomain}`) {
-      return null;
-    }
-    if (!matchesAudience(payload.aud, expectedAud)) {
-      return null;
-    }
-
-    const slot = directory.resolveSlot(payload.email);
-    if (slot === null) {
-      return null;
-    }
-
-    const signatureBytes = decodeBase64Url(signatureSeg);
-    if (signatureBytes === null) {
-      return null;
-    }
-
-    const verifyKey = await this.#resolveSigningKey(teamDomain, headerResult.output.kid, now);
-    if (verifyKey === null) {
-      return null;
-    }
-
-    const signingInput = new TextEncoder().encode(`${headerSeg}.${payloadSeg}`);
-    const valid = await crypto.subtle.verify(
-      "RSASSA-PKCS1-v1_5",
-      verifyKey,
-      signatureBytes,
-      signingInput,
-    );
-    if (!valid) {
-      return null;
-    }
-
-    return { slot, devMode: false };
-  }
-
-  async #resolveSigningKey(
-    teamDomain: string,
-    kid: string,
-    nowSeconds: number,
-  ): Promise<CryptoKey | null> {
-    const cached = this.#cacheByDomain.get(teamDomain);
-    if (cached !== undefined && cached.expiresAtSeconds > nowSeconds) {
-      const hit = cached.keysByKid.get(kid);
-      if (hit !== undefined) {
-        return hit;
-      }
     }
 
     try {
-      const document = await this.#jwksFetcher(teamDomain);
-      const keysByKid = await importRsaKeys(document);
-      this.#cacheByDomain.set(teamDomain, {
-        expiresAtSeconds: nowSeconds + this.#cacheTtlSeconds,
-        keysByKid,
+      const { payload } = await jwtVerify(token, this.#getResolver(teamDomain), {
+        algorithms: ["RS256"],
+        issuer: `https://${teamDomain}`,
+        audience: CF_ACCESS_AUD,
+        currentDate: new Date(this.#nowSeconds() * 1000),
       });
-      return keysByKid.get(kid) ?? null;
+      const email = payload["email"];
+      if (typeof email !== "string") {
+        return null;
+      }
+      const slot = directory.resolveSlot(email);
+      return slot === null ? null : { slot, devMode: false };
     } catch {
       return null;
     }
+  }
+
+  #getResolver(teamDomain: string): JWTVerifyGetKey {
+    const existing = this.#resolversByDomain.get(teamDomain);
+    if (existing !== undefined) {
+      return existing;
+    }
+    const resolver =
+      this.#jwksFetcher !== undefined
+        ? createCustomJwksResolver(teamDomain, this.#jwksFetcher)
+        : createRemoteJWKSet(new URL(`https://${teamDomain}/cdn-cgi/access/certs`));
+    this.#resolversByDomain.set(teamDomain, resolver);
+    return resolver;
   }
 }
