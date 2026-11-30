@@ -228,6 +228,11 @@ export class Household {
     return entries;
   }
 
+  public touchVersion(nowMs: number): void {
+    this.#version += 1;
+    this.#updatedAt = nowMs;
+  }
+
   public toSnapshot(): HouseholdSnapshot {
     return {
       assignerSlot: this.#assignerSlot,
