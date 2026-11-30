@@ -306,7 +306,7 @@ onMounted(() => {
             <EyeOff class="h-4 w-4 text-warning" />
             <div>
               <p class="text-sm font-semibold text-ink">Discreet Lock-Screen Mode</p>
-              <p class="text-xs text-ink-subtle">Per-device only — does not change your partner</p>
+              <p class="text-xs text-ink-subtle">Per-device only — does not change your member</p>
             </div>
           </div>
           <button

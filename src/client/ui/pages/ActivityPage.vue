@@ -10,10 +10,10 @@ import {
 import type { DecryptedActivityItem } from "../../application/ports";
 import type { ActivityType } from "../../../shared/domain/activity/activity-entry";
 import {
-  partnerDisplayName,
+  memberDisplayName,
   type HouseholdProfile,
 } from "../../../shared/domain/household/household";
-import type { PartnerSlot } from "../../../shared/domain/household/partner-slot";
+import type { MemberSlot } from "../../../shared/domain/household/member-slot";
 import { assertNever } from "../../../shared/domain/shared/exhaustive";
 import AppButton from "../components/ui/AppButton.vue";
 import AppCard from "../components/ui/AppCard.vue";
@@ -30,8 +30,8 @@ const emit = defineEmits<{
   refresh: [];
 }>();
 
-function actorName(slot: PartnerSlot): string {
-  return partnerDisplayName(props.profile, slot);
+function actorName(slot: MemberSlot): string {
+  return memberDisplayName(props.profile, slot);
 }
 
 function titleForType(type: ActivityType): string {

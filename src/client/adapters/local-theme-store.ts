@@ -45,14 +45,15 @@ export function createLocalThemeStore(): ThemePreferencesPort {
     },
 
     save(preference: ThemePreference): void {
-      memoryFallback = preference;
       if (typeof window === "undefined") {
+        memoryFallback = preference;
         return;
       }
       try {
         window.localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify(preference));
+        memoryFallback = preference;
       } catch (_error) {
-        return;
+        memoryFallback = preference;
       }
     },
 

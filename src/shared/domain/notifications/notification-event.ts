@@ -1,4 +1,4 @@
-import type { PartnerSlot } from "../household/partner-slot";
+import type { MemberSlot } from "../household/member-slot";
 import { DomainError } from "../shared/errors";
 
 export type NotificationEventType =
@@ -37,7 +37,7 @@ export function parseNotificationEventType(raw: string): NotificationEventType |
 
 export interface PushSubscriptionRecord {
   readonly id: string;
-  readonly partnerSlot: PartnerSlot;
+  readonly memberSlot: MemberSlot;
   readonly endpoint: string;
   readonly p256dh: string;
   readonly auth: string;

@@ -16,7 +16,7 @@ import {
   type HouseholdSnapshot,
   type RoleSwapBalanceMode,
 } from "../../shared/domain/household/household";
-import type { AuthenticatedPartner, PartnerSlot } from "../../shared/domain/household/partner-slot";
+import type { AuthenticatedMember, MemberSlot } from "../../shared/domain/household/member-slot";
 import {
   SUBSCRIBABLE_NOTIFICATION_EVENTS,
   validateDiscreetConfig,
@@ -81,7 +81,7 @@ type SessionView =
     };
 
 export interface AppStateSnapshot {
-  readonly partner: AuthenticatedPartner | null;
+  readonly member: AuthenticatedMember | null;
   readonly session: SessionView | null;
   readonly activityItems: readonly DecryptedActivityItem[];
   readonly activityHasMore: boolean;
@@ -116,8 +116,8 @@ export interface AppController {
   clearError(): void;
   getRecoveryKey(): string | null;
   generatePairingQr(): Promise<string | null>;
-  switchDevPartner(slot: PartnerSlot): Promise<void>;
-  initializeHousehold(assignerSlot: PartnerSlot, profile?: HouseholdProfile): Promise<boolean>;
+  switchDevMember(slot: MemberSlot): Promise<void>;
+  initializeHousehold(assignerSlot: MemberSlot, profile?: HouseholdProfile): Promise<boolean>;
   pairWithKeyInput(rawInput: string): Promise<boolean>;
   updateProfile(profile: HouseholdProfile): Promise<boolean>;
   adjustPoints(input: {
@@ -175,8 +175,8 @@ export interface AppControllerDeps {
   readonly now?: () => number;
 }
 
-function keyScopeFor(partner: AuthenticatedPartner): string {
-  return partner.devMode ? `dev:${partner.slot}` : "household-key";
+function keyScopeFor(member: AuthenticatedMember): string {
+  return member.devMode ? `dev:${member.slot}` : "household-key";
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -191,15 +191,15 @@ function parseDecryptedProfile(raw: unknown): HouseholdProfile {
   if (!isRecord(raw)) {
     throw new DomainError("INVALID_INPUT", "Decrypted household profile has an invalid shape.");
   }
-  const partnerAName = raw["partnerAName"];
-  const partnerBName = raw["partnerBName"];
+  const memberAName = raw["memberAName"];
+  const memberBName = raw["memberBName"];
   const assignerRoleLabel = raw["assignerRoleLabel"];
   const earnerRoleLabel = raw["earnerRoleLabel"];
   const currencyName = raw["currencyName"];
   const currencyEmoji = raw["currencyEmoji"];
   if (
-    typeof partnerAName !== "string" ||
-    typeof partnerBName !== "string" ||
+    typeof memberAName !== "string" ||
+    typeof memberBName !== "string" ||
     typeof assignerRoleLabel !== "string" ||
     typeof earnerRoleLabel !== "string" ||
     typeof currencyName !== "string" ||
@@ -208,8 +208,8 @@ function parseDecryptedProfile(raw: unknown): HouseholdProfile {
     throw new DomainError("INVALID_INPUT", "Decrypted household profile is missing fields.");
   }
   return validateHouseholdProfile({
-    partnerAName,
-    partnerBName,
+    memberAName,
+    memberBName,
     assignerRoleLabel,
     earnerRoleLabel,
     currencyName,
@@ -289,7 +289,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
   let unsubscribeOnline: (() => void) | null = null;
 
   let state: AppStateSnapshot = {
-    partner: null,
+    member: null,
     session: null,
     activityItems: [],
     activityHasMore: false,
@@ -328,8 +328,8 @@ export function createAppController(deps: AppControllerDeps): AppController {
     return requestEpoch;
   }
 
-  function currentPartnerIsAssigner(assignerSlot: PartnerSlot): boolean {
-    return state.partner !== null && state.partner.slot === assignerSlot;
+  function currentMemberIsAssigner(assignerSlot: MemberSlot): boolean {
+    return state.member !== null && state.member.slot === assignerSlot;
   }
 
   async function decryptActivityEntries(
@@ -468,7 +468,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
     return items;
   }
 
-  async function resolveSession(partner: AuthenticatedPartner): Promise<{
+  async function resolveSession(member: AuthenticatedMember): Promise<{
     readonly view: SessionView;
     readonly rawKey: Uint8Array | null;
   }> {
@@ -477,7 +477,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       return { view: { kind: "uninitialized" }, rawKey: null };
     }
 
-    const storedKey = await deps.keyStore.loadKey(keyScopeFor(partner));
+    const storedKey = await deps.keyStore.loadKey(keyScopeFor(member));
     if (storedKey === null) {
       return { view: { kind: "needs_pairing", household: dto.household }, rawKey: null };
     }
@@ -503,15 +503,14 @@ export function createAppController(deps: AppControllerDeps): AppController {
   }
 
   async function persistOfflineCache(): Promise<void> {
-    if (state.partner === null || state.session?.kind !== "ready" || currentRawKey === null) {
+    if (state.member === null || state.session?.kind !== "ready" || currentRawKey === null) {
       return;
     }
     const now = nowFn();
-    setState({ cachedAt: now });
-    deps.offlineCache.saveLastPartner(state.partner);
+    deps.offlineCache.saveLastMember(state.member);
     try {
-      await deps.offlineCache.save(keyScopeFor(state.partner), currentRawKey, {
-        partner: state.partner,
+      await deps.offlineCache.save(keyScopeFor(state.member), currentRawKey, {
+        member: state.member,
         household: state.session.household,
         profile: state.session.profile,
         quests: state.questItems,
@@ -520,27 +519,28 @@ export function createAppController(deps: AppControllerDeps): AppController {
         activity: state.activityItems,
         cachedAt: now,
       });
+      setState({ cachedAt: now });
     } catch (_error) {
-      return;
+      setState({ cachedAt: null });
     }
   }
 
   async function tryRestoreOfflineCache(): Promise<boolean> {
-    const lastPartner = deps.offlineCache.loadLastPartner();
-    if (lastPartner === null) {
+    const lastMember = deps.offlineCache.loadLastMember();
+    if (lastMember === null) {
       return false;
     }
-    const rawKey = await deps.keyStore.loadKey(keyScopeFor(lastPartner));
+    const rawKey = await deps.keyStore.loadKey(keyScopeFor(lastMember));
     if (rawKey === null) {
       return false;
     }
-    const snapshot = await deps.offlineCache.load(keyScopeFor(lastPartner), rawKey);
+    const snapshot = await deps.offlineCache.load(keyScopeFor(lastMember), rawKey);
     if (snapshot === null) {
       return false;
     }
     currentRawKey = rawKey;
     setState({
-      partner: snapshot.partner,
+      member: snapshot.member,
       session: {
         kind: "ready",
         household: snapshot.household,
@@ -596,13 +596,13 @@ export function createAppController(deps: AppControllerDeps): AppController {
   }
 
   async function silentRefreshIfReady(): Promise<void> {
-    if (state.partner === null || !deps.onlineStatus.isOnline()) {
+    if (state.member === null || !deps.onlineStatus.isOnline()) {
       return;
     }
     const myEpoch = requestEpoch;
-    const partner = state.partner;
+    const member = state.member;
     try {
-      const resolved = await resolveSession(partner);
+      const resolved = await resolveSession(member);
       if (myEpoch !== requestEpoch) {
         return;
       }
@@ -611,12 +611,14 @@ export function createAppController(deps: AppControllerDeps): AppController {
       if (resolved.view.kind === "ready" && resolved.rawKey !== null) {
         await fetchWorkspaceData(
           resolved.rawKey,
-          partner.slot === resolved.view.household.assignerSlot,
+          member.slot === resolved.view.household.assignerSlot,
           myEpoch,
         );
       }
     } catch (_error) {
-      return;
+      if (myEpoch === requestEpoch) {
+        setState({ isOffline: !deps.onlineStatus.isOnline() });
+      }
     }
   }
 
@@ -660,18 +662,18 @@ export function createAppController(deps: AppControllerDeps): AppController {
     }
 
     try {
-      const currentPartner = await deps.api.getCurrentPartner();
+      const currentMember = await deps.api.getCurrentMember();
       if (epoch !== requestEpoch) {
         return;
       }
-      deps.offlineCache.saveLastPartner(currentPartner);
-      const resolved = await resolveSession(currentPartner);
+      deps.offlineCache.saveLastMember(currentMember);
+      const resolved = await resolveSession(currentMember);
       if (epoch !== requestEpoch) {
         return;
       }
       currentRawKey = resolved.rawKey;
       setState({
-        partner: currentPartner,
+        member: currentMember,
         session: resolved.view,
         isOffline: false,
       });
@@ -679,7 +681,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       if (resolved.view.kind === "ready" && resolved.rawKey !== null) {
         await fetchWorkspaceData(
           resolved.rawKey,
-          currentPartner.slot === resolved.view.household.assignerSlot,
+          currentMember.slot === resolved.view.household.assignerSlot,
           epoch,
         );
       } else {
@@ -702,7 +704,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       if (!restored) {
         currentRawKey = null;
         setState({
-          partner: null,
+          member: null,
           session: null,
           errorMessage: errorText(error, "Unable to load session."),
         });
@@ -796,21 +798,21 @@ export function createAppController(deps: AppControllerDeps): AppController {
       return deps.qrGenerator.toDataUrl(formatQrPayload(currentRawKey));
     },
 
-    async switchDevPartner(slot: PartnerSlot): Promise<void> {
+    async switchDevMember(slot: MemberSlot): Promise<void> {
       setState({ justInitialized: false });
-      deps.api.setDevPartnerOverride(slot);
+      deps.api.setDevMemberOverride(slot);
       await loadAll();
     },
 
     async initializeHousehold(
-      assignerSlot: PartnerSlot,
+      assignerSlot: MemberSlot,
       profile: HouseholdProfile = DEFAULT_HOUSEHOLD_PROFILE,
     ): Promise<boolean> {
-      if (state.partner === null) {
+      if (state.member === null) {
         return false;
       }
       const epoch = nextEpoch();
-      const partner = state.partner;
+      const member = state.member;
       setState({ busy: true, errorMessage: null });
       try {
         const validated = validateHouseholdProfile(profile);
@@ -826,7 +828,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         if (!dto.initialized) {
           throw new DomainError("INVALID_STATE_TRANSITION", "Household initialization failed.");
         }
-        await deps.keyStore.saveKey(keyScopeFor(partner), rawKey);
+        await deps.keyStore.saveKey(keyScopeFor(member), rawKey);
         currentRawKey = rawKey;
         setState({
           session: { kind: "ready", household: dto.household, profile: validated },
@@ -834,7 +836,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         });
         await fetchWorkspaceData(
           rawKey,
-          currentPartnerIsAssigner(dto.household.assignerSlot),
+          currentMemberIsAssigner(dto.household.assignerSlot),
           epoch,
         );
         return true;
@@ -847,11 +849,11 @@ export function createAppController(deps: AppControllerDeps): AppController {
     },
 
     async pairWithKeyInput(rawInput: string): Promise<boolean> {
-      if (state.partner === null || state.session?.kind !== "needs_pairing") {
+      if (state.member === null || state.session?.kind !== "needs_pairing") {
         return false;
       }
       const epoch = nextEpoch();
-      const partner = state.partner;
+      const member = state.member;
       const expectedHousehold = state.session.household;
       setState({ busy: true, errorMessage: null });
       try {
@@ -866,7 +868,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         const decryptedProfile = parseDecryptedProfile(
           await deps.cipher.decryptJson(rawKey, PROFILE_AAD, expectedHousehold.encryptedProfile),
         );
-        await deps.keyStore.saveKey(keyScopeFor(partner), rawKey);
+        await deps.keyStore.saveKey(keyScopeFor(member), rawKey);
         currentRawKey = rawKey;
         setState({
           session: { kind: "ready", household: expectedHousehold, profile: decryptedProfile },
@@ -874,7 +876,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         });
         await fetchWorkspaceData(
           rawKey,
-          currentPartnerIsAssigner(expectedHousehold.assignerSlot),
+          currentMemberIsAssigner(expectedHousehold.assignerSlot),
           epoch,
         );
         return true;
@@ -997,7 +999,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         // Refresh quests & shop visibility (e.g. inactive rewards for new assigner) without redundant GET /api/activity!
         const [questsDto, shopDto] = await Promise.all([
           deps.api.listQuests(false),
-          deps.api.listShop(currentPartnerIsAssigner(response.household.assignerSlot)),
+          deps.api.listShop(currentMemberIsAssigner(response.household.assignerSlot)),
         ]);
         const [quests, rewards, redemptions] = await Promise.all([
           decryptQuests(rawKey, questsDto.quests),
@@ -1202,7 +1204,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         }
         await fetchWorkspaceData(
           rawKey,
-          currentPartnerIsAssigner(response.household.assignerSlot),
+          currentMemberIsAssigner(response.household.assignerSlot),
           epoch,
         );
         return true;
@@ -1248,7 +1250,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         });
         await fetchWorkspaceData(
           rawKey,
-          currentPartnerIsAssigner(response.household.assignerSlot),
+          currentMemberIsAssigner(response.household.assignerSlot),
           epoch,
         );
         return true;
@@ -1287,7 +1289,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         });
         await fetchWorkspaceData(
           rawKey,
-          currentPartnerIsAssigner(response.household.assignerSlot),
+          currentMemberIsAssigner(response.household.assignerSlot),
           epoch,
         );
         return true;
@@ -1343,7 +1345,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
             profile,
           },
         });
-        const shopDto = await deps.api.listShop(currentPartnerIsAssigner(household.assignerSlot));
+        const shopDto = await deps.api.listShop(currentMemberIsAssigner(household.assignerSlot));
         const [rewards, redemptions] = await Promise.all([
           decryptRewards(rawKey, shopDto.rewards),
           decryptRedemptions(rawKey, shopDto.redemptions),
@@ -1399,7 +1401,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         });
         await fetchWorkspaceData(
           rawKey,
-          currentPartnerIsAssigner(response.household.assignerSlot),
+          currentMemberIsAssigner(response.household.assignerSlot),
           epoch,
         );
         return true;
@@ -1439,7 +1441,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         });
         await fetchWorkspaceData(
           rawKey,
-          currentPartnerIsAssigner(response.household.assignerSlot),
+          currentMemberIsAssigner(response.household.assignerSlot),
           epoch,
         );
         return true;
@@ -1486,7 +1488,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         });
         await fetchWorkspaceData(
           rawKey,
-          currentPartnerIsAssigner(response.household.assignerSlot),
+          currentMemberIsAssigner(response.household.assignerSlot),
           epoch,
         );
         return true;

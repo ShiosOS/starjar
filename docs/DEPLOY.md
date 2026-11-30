@@ -41,13 +41,13 @@
    - **Subdomain / Domain**: `points.yourdomain.com`
    - **Session duration**: `1 month` (recommended for smooth iOS/Android Home Screen PWA usage)
 3. Add a single **Allow** policy restricting access to **Emails** containing ONLY your two email addresses:
-   - Partner A's email
-   - Partner B's email
+   - Member A's email
+   - Member B's email
 4. Copy two values from the saved application:
    - **Application Audience (AUD) Tag** → `CF_ACCESS_AUD`
    - **Team Domain** (e.g. `yourteam.cloudflareaccess.com`) → `ACCESS_TEAM_DOMAIN`
 
-> **Fail-Closed Security**: Every `/api/*` request cryptographically verifies the `Cf-Access-Jwt-Assertion` JWT against your team's JWKS, checks `aud`, and maps the verified email to `partner_a` or `partner_b`. Any unauthorized or misconfigured request returns `404 Not Found`.
+> **Fail-Closed Security**: Every `/api/*` request cryptographically verifies the `Cf-Access-Jwt-Assertion` JWT against your team's JWKS, checks `aud`, and maps the verified email to `member_a` or `member_b`. Any unauthorized or misconfigured request returns `404 Not Found`.
 
 ---
 
@@ -68,8 +68,8 @@ Keep the generated `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` handy for the next
 Configure all 7 secrets in Cloudflare Workers:
 
 ```bash
-pnpm wrangler secret put PARTNER_A_EMAIL
-pnpm wrangler secret put PARTNER_B_EMAIL
+pnpm wrangler secret put MEMBER_A_EMAIL
+pnpm wrangler secret put MEMBER_B_EMAIL
 pnpm wrangler secret put CF_ACCESS_AUD
 pnpm wrangler secret put ACCESS_TEAM_DOMAIN
 pnpm wrangler secret put VAPID_PUBLIC_KEY
@@ -98,13 +98,13 @@ Wrangler builds the Vue 3 PWA assets + Worker bundle and deploys the `HouseholdD
 
 ## 6. Install & Pair Both Phones (iOS & Android)
 
-1. **Partner A**:
+1. **Member A**:
    - Open `https://points.yourdomain.com` in Safari (iOS) or Chrome (Android).
    - Sign in with your Cloudflare Access email OTP.
    - **iOS**: Tap **Share → Add to Home Screen**, then open **Our Points** from your Home Screen (required by iOS for Web Push and persistent IndexedDB).
    - **Android**: Tap **Install App** when prompted (or Chrome menu → **Add to Home screen**).
    - Complete onboarding to generate your 256-bit household encryption key, save your **Recovery Key** in a password manager, and keep the **Pairing QR Code** open.
-2. **Partner B**:
+2. **Member B**:
    - Install the PWA on your phone and sign in with your Cloudflare Access email OTP.
    - Tap **Scan Pairing QR Code** (or paste the Recovery Key) to pair your device and verify the key fingerprint.
 3. **Optional Privacy & Personalization (Per Device)**:

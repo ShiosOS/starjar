@@ -62,9 +62,9 @@ describe("Story 3.3: Rewards Shop & Fulfillment Queue", () => {
       "http://example.com/api/household/init",
       {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Dev-Partner": "partner_a" },
+        headers: { "Content-Type": "application/json", "X-Dev-Member": "member_a" },
         body: JSON.stringify({
-          assignerSlot: "partner_a",
+          assignerSlot: "member_a",
           keyFingerprint: FINGERPRINT,
           encryptedProfile: PROFILE_ENV,
           timezone: "UTC",
@@ -78,7 +78,7 @@ describe("Story 3.3: Rewards Shop & Fulfillment Queue", () => {
       "http://example.com/api/rewards",
       {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Dev-Partner": "partner_b" },
+        headers: { "Content-Type": "application/json", "X-Dev-Member": "member_b" },
         body: JSON.stringify({
           id: "rew-denied",
           encryptedPayload: REWARD_ENV,
@@ -96,7 +96,7 @@ describe("Story 3.3: Rewards Shop & Fulfillment Queue", () => {
       "http://example.com/api/rewards",
       {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Dev-Partner": "partner_a" },
+        headers: { "Content-Type": "application/json", "X-Dev-Member": "member_a" },
         body: JSON.stringify({
           id: "rew-1",
           encryptedPayload: REWARD_ENV,
@@ -116,7 +116,7 @@ describe("Story 3.3: Rewards Shop & Fulfillment Queue", () => {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-Dev-Partner": "partner_a",
+          "X-Dev-Member": "member_a",
           "Idempotency-Key": "idem-40",
         },
         body: JSON.stringify({ kind: "bonus", amount: 40, entryId: "e-40", encryptedMeta: null }),
@@ -130,7 +130,7 @@ describe("Story 3.3: Rewards Shop & Fulfillment Queue", () => {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-Dev-Partner": "partner_b",
+          "X-Dev-Member": "member_b",
           "Idempotency-Key": "idem-low",
         },
         body: JSON.stringify({
@@ -151,7 +151,7 @@ describe("Story 3.3: Rewards Shop & Fulfillment Queue", () => {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-Dev-Partner": "partner_a",
+          "X-Dev-Member": "member_a",
           "Idempotency-Key": "idem-10",
         },
         body: JSON.stringify({ kind: "bonus", amount: 10, entryId: "e-10", encryptedMeta: null }),
@@ -163,7 +163,7 @@ describe("Story 3.3: Rewards Shop & Fulfillment Queue", () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Dev-Partner": "partner_b",
+        "X-Dev-Member": "member_b",
         "Idempotency-Key": "idem-redeem-1",
       },
       body: JSON.stringify({
@@ -200,7 +200,7 @@ describe("Story 3.3: Rewards Shop & Fulfillment Queue", () => {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-Dev-Partner": "partner_a",
+          "X-Dev-Member": "member_a",
           "Idempotency-Key": "idem-refund-1",
         },
         body: JSON.stringify({
@@ -224,7 +224,7 @@ describe("Story 3.3: Rewards Shop & Fulfillment Queue", () => {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-Dev-Partner": "partner_b",
+          "X-Dev-Member": "member_b",
           "Idempotency-Key": "idem-redeem-2",
         },
         body: JSON.stringify({
@@ -242,7 +242,7 @@ describe("Story 3.3: Rewards Shop & Fulfillment Queue", () => {
       "http://example.com/api/rewards/rew-1",
       {
         method: "PATCH",
-        headers: { "Content-Type": "application/json", "X-Dev-Partner": "partner_a" },
+        headers: { "Content-Type": "application/json", "X-Dev-Member": "member_a" },
         body: JSON.stringify({
           encryptedPayload: REWARD_EDITED_ENV,
           cost: 99,
@@ -261,7 +261,7 @@ describe("Story 3.3: Rewards Shop & Fulfillment Queue", () => {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-Dev-Partner": "partner_a",
+          "X-Dev-Member": "member_a",
           "Idempotency-Key": "idem-fulfill-2",
         },
         body: JSON.stringify({
@@ -278,7 +278,7 @@ describe("Story 3.3: Rewards Shop & Fulfillment Queue", () => {
 
     const shopRes = await app.request(
       "http://example.com/api/shop",
-      { headers: { "X-Dev-Partner": "partner_b" } },
+      { headers: { "X-Dev-Member": "member_b" } },
       testEnv,
     );
     expect(shopRes.status).toBe(200);

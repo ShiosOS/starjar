@@ -135,9 +135,15 @@ describe("Deterministic Runtime-Split, Domain & Anti-Slop Guardrails", () => {
 
     const emptyCatch = await lintSnippet(
       CLIENT_APP_FILE,
-      "export function safe(fn: () => void): void {\n  try {\n    fn();\n  } catch (error) {}\n}\n",
+      "export function safe(fn: () => void): void {\n  try {\n    fn();\n  } catch (_error) {}\n}\n",
     );
     expect(emptyCatch.some((m) => m.ruleId === "no-empty")).toBe(true);
+
+    const noopCatchReturn = await lintSnippet(
+      CLIENT_APP_FILE,
+      "export function safe(fn: () => void): void {\n  try {\n    fn();\n  } catch (_error) {\n    return;\n  }\n}\n",
+    );
+    expect(noopCatchReturn.some((m) => m.ruleId === "no-restricted-syntax")).toBe(true);
 
     const slopComment = await lintSnippet(
       CLIENT_APP_FILE,

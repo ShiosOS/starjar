@@ -61,7 +61,7 @@ import {
   type ShopDto,
   type UpdateRewardCommand,
 } from "../use-cases/rewards";
-import type { PartnerSlot } from "../../shared/domain/household/partner-slot";
+import type { MemberSlot } from "../../shared/domain/household/member-slot";
 import type { PushSubscriptionRecord } from "../../shared/domain/notifications/notification-event";
 import { DomainError, type DomainErrorCode } from "../../shared/domain/shared/errors";
 import { createHealthStatus, type HealthStatus } from "../../shared/domain/shared/health";
@@ -96,16 +96,21 @@ export class HouseholdDurableObject extends DurableObject<Env> {
       try {
         ws.send("pong");
       } catch (_error) {
-        return;
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.close(1011, "pong_failed");
+        }
       }
     }
   }
 
   public override webSocketClose(ws: WebSocket, code: number, reason: string): void {
+    if (ws.readyState === WebSocket.CLOSED) {
+      return;
+    }
     try {
       ws.close(code, reason);
     } catch (_error) {
-      return;
+      ws.close();
     }
   }
 
@@ -237,7 +242,7 @@ export class HouseholdDurableObject extends DurableObject<Env> {
     );
   }
 
-  public listPushSubscriptions(actor: PartnerSlot): DoResult<PushSubscriptionListDto> {
+  public listPushSubscriptions(actor: MemberSlot): DoResult<PushSubscriptionListDto> {
     return this.#runAction(() => listMyPushSubscriptions(this.#uow, actor));
   }
 
@@ -248,7 +253,7 @@ export class HouseholdDurableObject extends DurableObject<Env> {
   }
 
   public unregisterPushSubscription(
-    actor: PartnerSlot,
+    actor: MemberSlot,
     endpoint: string,
   ): DoResult<{ readonly deleted: boolean }> {
     return this.#runAction(() => {

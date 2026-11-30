@@ -6,7 +6,7 @@ import type {
   HouseholdProfile,
   RoleSwapBalanceMode,
 } from "../../../shared/domain/household/household";
-import type { PartnerSlot } from "../../../shared/domain/household/partner-slot";
+import type { MemberSlot } from "../../../shared/domain/household/member-slot";
 import type { AppController } from "../../application/app-controller";
 import type {
   BrowserPushPort,
@@ -19,7 +19,7 @@ import type {
 } from "../../application/ports";
 import BalanceHeader from "../components/BalanceHeader.vue";
 import BottomTabBar from "../components/BottomTabBar.vue";
-import DevPartnerSwitcher from "../components/DevPartnerSwitcher.vue";
+import DevMemberSwitcher from "../components/DevMemberSwitcher.vue";
 import type { AppTab } from "../components/navigation";
 import OfflineBanner from "../components/OfflineBanner.vue";
 import PrivacyLockOverlay from "../components/PrivacyLockOverlay.vue";
@@ -79,13 +79,13 @@ function closeAllSheets(): void {
   resolveSheetOpen.value = false;
 }
 
-async function handleSwitchDevPartner(slot: PartnerSlot): Promise<void> {
+async function handleSwitchDevMember(slot: MemberSlot): Promise<void> {
   closeAllSheets();
-  await controller.switchDevPartner(slot);
+  await controller.switchDevMember(slot);
 }
 
 async function handleInitialize(payload: {
-  assignerSlot: PartnerSlot;
+  assignerSlot: MemberSlot;
   profile: HouseholdProfile;
 }): Promise<void> {
   const ok = await controller.initializeHousehold(payload.assignerSlot, payload.profile);
@@ -289,11 +289,11 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <DevPartnerSwitcher
-          v-if="state.partner !== null && state.partner.devMode"
-          :active-slot="state.partner.slot"
+        <DevMemberSwitcher
+          v-if="state.member !== null && state.member.devMode"
+          :active-slot="state.member.slot"
           :busy="state.loading || state.busy || state.isOffline"
-          @select="handleSwitchDevPartner"
+          @select="handleSwitchDevMember"
         />
 
         <OfflineBanner v-if="state.isOffline" :cached-at="state.cachedAt" />
@@ -303,14 +303,14 @@ onUnmounted(() => {
         <p class="text-sm text-ink-muted">Loading encrypted household...</p>
       </AppCard>
 
-      <AppCard v-else-if="state.partner === null || state.session === null">
+      <AppCard v-else-if="state.member === null || state.session === null">
         <p class="text-sm text-danger">{{ state.errorMessage ?? "Unable to reach household." }}</p>
       </AppCard>
 
       <OnboardingPage
         v-else-if="state.session.kind === 'uninitialized'"
         mode="uninitialized"
-        :current-slot="state.partner.slot"
+        :current-slot="state.member.slot"
         :show-ios-install-guide="state.showIosInstallGuide"
         :busy="state.busy || state.isOffline"
         :error-message="state.errorMessage"
@@ -322,7 +322,7 @@ onUnmounted(() => {
       <OnboardingPage
         v-else-if="state.session.kind === 'needs_pairing'"
         mode="needs_pairing"
-        :current-slot="state.partner.slot"
+        :current-slot="state.member.slot"
         :household="state.session.household"
         :show-ios-install-guide="state.showIosInstallGuide"
         :busy="state.busy || state.isOffline"
@@ -334,7 +334,7 @@ onUnmounted(() => {
 
       <template v-else>
         <BalanceHeader
-          :current-slot="state.partner.slot"
+          :current-slot="state.member.slot"
           :household="state.session.household"
           :profile="state.session.profile"
           :live-connected="state.liveConnected"
@@ -344,7 +344,7 @@ onUnmounted(() => {
 
         <QuestsPage
           v-if="activeTab === 'quests'"
-          :current-slot="state.partner.slot"
+          :current-slot="state.member.slot"
           :household="state.session.household"
           :profile="state.session.profile"
           :items="state.questItems"
@@ -360,7 +360,7 @@ onUnmounted(() => {
 
         <ShopPage
           v-else-if="activeTab === 'shop'"
-          :current-slot="state.partner.slot"
+          :current-slot="state.member.slot"
           :household="state.session.household"
           :profile="state.session.profile"
           :rewards="state.rewardItems"
@@ -385,8 +385,8 @@ onUnmounted(() => {
 
         <ProfileSettingsPage
           v-else
-          :key="state.partner.slot"
-          :current-slot="state.partner.slot"
+          :key="state.member.slot"
+          :current-slot="state.member.slot"
           :household="state.session.household"
           :profile="state.session.profile"
           :theme="state.theme"

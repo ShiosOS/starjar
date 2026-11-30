@@ -1,4 +1,4 @@
-import type { PartnerSlot } from "../household/partner-slot";
+import type { MemberSlot } from "../household/member-slot";
 import type { CipherEnvelope } from "../privacy/cipher-envelope";
 import { DomainError } from "../shared/errors";
 
@@ -22,7 +22,7 @@ export interface NewActivityEntry {
   readonly entryType: ActivityType;
   readonly delta: number;
   readonly balanceAfter: number;
-  readonly actorSlot: PartnerSlot;
+  readonly actorSlot: MemberSlot;
   readonly refId: string | null;
   readonly encryptedMeta: CipherEnvelope | null;
   readonly createdAt: number;

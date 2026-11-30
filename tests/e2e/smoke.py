@@ -2,7 +2,7 @@
 
 Boots the production Cloudflare Worker + built Vue PWA bundle once in real headless
 Chromium to verify real WebCrypto AES-256-GCM encryption, IndexedDB keystore & offline
-cache, WebSocket live sync, and Vue UI wiring across two isolated partner devices.
+cache, WebSocket live sync, and Vue UI wiring across two isolated member devices.
 """
 
 from __future__ import annotations
@@ -71,12 +71,12 @@ def main() -> None:
             browser = p.chromium.launch()
             errors: list[str] = []
 
-            # Journey 1: Partner A initializes encrypted household + pairs Partner B + live WS sync
+            # Journey 1: Member A initializes encrypted household + pairs Member B + live WS sync
             ctx_a = browser.new_context(
                 viewport={"width": 390, "height": 844}, device_scale_factor=2
             )
             page_a = ctx_a.new_page()
-            page_a.on("pageerror", lambda err: errors.append(f"Partner A pageerror: {err}"))
+            page_a.on("pageerror", lambda err: errors.append(f"Member A pageerror: {err}"))
 
             page_a.goto(BASE_URL, wait_until="networkidle")
             page_a.get_by_role("button", name="Create Household & Encryption Key").click()
@@ -88,16 +88,16 @@ def main() -> None:
                 viewport={"width": 390, "height": 844}, device_scale_factor=2
             )
             page_b = ctx_b.new_page()
-            page_b.on("pageerror", lambda err: errors.append(f"Partner B pageerror: {err}"))
+            page_b.on("pageerror", lambda err: errors.append(f"Member B pageerror: {err}"))
 
             page_b.goto(BASE_URL, wait_until="networkidle")
-            page_b.get_by_role("button", name="Partner B").first.click()
+            page_b.get_by_role("button", name="Member B").first.click()
             page_b.locator("#pair-recovery-key").wait_for(timeout=10_000)
             page_b.locator("#pair-recovery-key").fill(recovery_key)
             page_b.locator('form button[type="submit"]').click()
             page_b.get_by_text("Live", exact=True).wait_for(timeout=10_000)
 
-            # Partner A awards +50 bonus -> Partner B receives live WebSocket update
+            # Member A awards +50 bonus -> Member B receives live WebSocket update
             page_a.get_by_role("button", name="Award Bonus").click()
             page_a.locator("#adjust-amount").fill("50")
             page_a.locator("#adjust-note").fill("Smoke test E2EE bonus")

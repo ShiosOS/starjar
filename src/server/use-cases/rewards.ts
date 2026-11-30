@@ -1,6 +1,6 @@
 import type { ActivityEntry } from "../../shared/domain/activity/activity-entry";
 import type { HouseholdSnapshot } from "../../shared/domain/household/household";
-import type { PartnerSlot } from "../../shared/domain/household/partner-slot";
+import type { MemberSlot } from "../../shared/domain/household/member-slot";
 import type { CipherEnvelope } from "../../shared/domain/privacy/cipher-envelope";
 import { Redemption, type RedemptionSnapshot } from "../../shared/domain/rewards/redemption";
 import { Reward, type RewardSnapshot } from "../../shared/domain/rewards/reward";
@@ -10,7 +10,7 @@ import type { HouseholdUnitOfWork } from "./household-repository";
 import { requireInitializedHousehold, runIdempotentCommand } from "./idempotent-command";
 
 export interface CreateRewardCommand {
-  readonly actor: PartnerSlot;
+  readonly actor: MemberSlot;
   readonly id: string;
   readonly encryptedPayload: CipherEnvelope;
   readonly cost: number;
@@ -19,7 +19,7 @@ export interface CreateRewardCommand {
 }
 
 export interface UpdateRewardCommand {
-  readonly actor: PartnerSlot;
+  readonly actor: MemberSlot;
   readonly id: string;
   readonly encryptedPayload: CipherEnvelope;
   readonly cost: number;
@@ -29,7 +29,7 @@ export interface UpdateRewardCommand {
 }
 
 export interface RedeemRewardCommand {
-  readonly actor: PartnerSlot;
+  readonly actor: MemberSlot;
   readonly rewardId: string;
   readonly redemptionId: string;
   readonly entryId: string;
@@ -39,14 +39,14 @@ export interface RedeemRewardCommand {
 }
 
 export interface FulfillRedemptionCommand {
-  readonly actor: PartnerSlot;
+  readonly actor: MemberSlot;
   readonly redemptionId: string;
   readonly encryptedResolvedNote: CipherEnvelope | null;
   readonly idempotencyKey: string;
 }
 
 export interface RefundRedemptionCommand {
-  readonly actor: PartnerSlot;
+  readonly actor: MemberSlot;
   readonly redemptionId: string;
   readonly entryId: string;
   readonly encryptedResolvedNote: CipherEnvelope | null;

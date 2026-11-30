@@ -53,14 +53,14 @@ describe("Story 3.2: Completing Quests, Approval Flow & Streaks", () => {
     const app = createWorkerApp();
     const testEnv = createDevEnv();
 
-    // Initialize household with Partner A as Assigner, Partner B as Earner
+    // Initialize household with Member A as Assigner, Member B as Earner
     const initRes = await app.request(
       "http://example.com/api/household/init",
       {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Dev-Partner": "partner_a" },
+        headers: { "Content-Type": "application/json", "X-Dev-Member": "member_a" },
         body: JSON.stringify({
-          assignerSlot: "partner_a",
+          assignerSlot: "member_a",
           keyFingerprint: FINGERPRINT,
           encryptedProfile: PROFILE_ENV,
           timezone: "UTC",
@@ -75,7 +75,7 @@ describe("Story 3.2: Completing Quests, Approval Flow & Streaks", () => {
       "http://example.com/api/quests",
       {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Dev-Partner": "partner_a" },
+        headers: { "Content-Type": "application/json", "X-Dev-Member": "member_a" },
         body: JSON.stringify({
           id: "q-direct",
           encryptedPayload: QUEST_ENV,
@@ -92,7 +92,7 @@ describe("Story 3.2: Completing Quests, Approval Flow & Streaks", () => {
       "http://example.com/api/quests",
       {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Dev-Partner": "partner_a" },
+        headers: { "Content-Type": "application/json", "X-Dev-Member": "member_a" },
         body: JSON.stringify({
           id: "q-approval",
           encryptedPayload: QUEST_ENV,
@@ -112,7 +112,7 @@ describe("Story 3.2: Completing Quests, Approval Flow & Streaks", () => {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-Dev-Partner": "partner_a",
+          "X-Dev-Member": "member_a",
           "Idempotency-Key": "idem-assigner-denied",
         },
         body: JSON.stringify({
@@ -131,7 +131,7 @@ describe("Story 3.2: Completing Quests, Approval Flow & Streaks", () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Dev-Partner": "partner_b",
+        "X-Dev-Member": "member_b",
         "Idempotency-Key": "idem-direct-1",
       },
       body: JSON.stringify({
@@ -169,7 +169,7 @@ describe("Story 3.2: Completing Quests, Approval Flow & Streaks", () => {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-Dev-Partner": "partner_b",
+          "X-Dev-Member": "member_b",
           "Idempotency-Key": "idem-submit-1",
         },
         body: JSON.stringify({
@@ -195,7 +195,7 @@ describe("Story 3.2: Completing Quests, Approval Flow & Streaks", () => {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-Dev-Partner": "partner_b",
+          "X-Dev-Member": "member_b",
           "Idempotency-Key": "idem-earner-approve",
         },
         body: JSON.stringify({
@@ -214,7 +214,7 @@ describe("Story 3.2: Completing Quests, Approval Flow & Streaks", () => {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-Dev-Partner": "partner_a",
+          "X-Dev-Member": "member_a",
         },
         body: JSON.stringify({
           encryptedRejectionNote: REJECT_NOTE,
@@ -235,7 +235,7 @@ describe("Story 3.2: Completing Quests, Approval Flow & Streaks", () => {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-Dev-Partner": "partner_b",
+          "X-Dev-Member": "member_b",
           "Idempotency-Key": "idem-submit-2",
         },
         body: JSON.stringify({
@@ -253,7 +253,7 @@ describe("Story 3.2: Completing Quests, Approval Flow & Streaks", () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Dev-Partner": "partner_a",
+        "X-Dev-Member": "member_a",
         "Idempotency-Key": "idem-approve-1",
       },
       body: JSON.stringify({

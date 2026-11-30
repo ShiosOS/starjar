@@ -27,20 +27,20 @@ function updateField<K extends keyof HouseholdProfile>(key: K, value: HouseholdP
   <div class="space-y-3">
     <div class="grid grid-cols-2 gap-3">
       <AppInput
-        :id="`${idPrefix}-partner-a`"
-        :model-value="modelValue.partnerAName"
-        label="Partner A Name"
-        :maxlength="HOUSEHOLD_PROFILE_LIMITS.partnerAName"
+        :id="`${idPrefix}-member-a`"
+        :model-value="modelValue.memberAName"
+        label="Member A Name"
+        :maxlength="HOUSEHOLD_PROFILE_LIMITS.memberAName"
         :disabled="disabled"
-        @update:model-value="updateField('partnerAName', $event)"
+        @update:model-value="updateField('memberAName', $event)"
       />
       <AppInput
-        :id="`${idPrefix}-partner-b`"
-        :model-value="modelValue.partnerBName"
-        label="Partner B Name"
-        :maxlength="HOUSEHOLD_PROFILE_LIMITS.partnerBName"
+        :id="`${idPrefix}-member-b`"
+        :model-value="modelValue.memberBName"
+        label="Member B Name"
+        :maxlength="HOUSEHOLD_PROFILE_LIMITS.memberBName"
         :disabled="disabled"
-        @update:model-value="updateField('partnerBName', $event)"
+        @update:model-value="updateField('memberBName', $event)"
       />
     </div>
 

@@ -6,14 +6,14 @@ import {
   type JWTVerifyGetKey,
 } from "jose";
 import {
-  PartnerEmailDirectory,
-  parsePartnerSlot,
-  type AuthenticatedPartner,
-} from "../../shared/domain/household/partner-slot";
+  MemberEmailDirectory,
+  parseMemberSlot,
+  type AuthenticatedMember,
+} from "../../shared/domain/household/member-slot";
 
 export interface AuthEnvConfig {
-  readonly PARTNER_A_EMAIL?: string;
-  readonly PARTNER_B_EMAIL?: string;
+  readonly MEMBER_A_EMAIL?: string;
+  readonly MEMBER_B_EMAIL?: string;
   readonly CF_ACCESS_TEAM_DOMAIN?: string;
   readonly CF_ACCESS_AUD?: string;
   readonly DEV_AUTH_BYPASS?: string;
@@ -90,14 +90,14 @@ export class AccessJwtAuthenticator {
   public async authenticate(
     request: Request,
     env: AuthEnvConfig,
-  ): Promise<AuthenticatedPartner | null> {
+  ): Promise<AuthenticatedMember | null> {
     if (env.DEV_AUTH_BYPASS === "true") {
-      const urlPartner = new URL(request.url).searchParams.get("devPartner");
-      const rawValue = request.headers.get("X-Dev-Partner") ?? urlPartner;
+      const urlMember = new URL(request.url).searchParams.get("devMember");
+      const rawValue = request.headers.get("X-Dev-Member") ?? urlMember;
       if (rawValue === null || rawValue.trim() === "") {
-        return { slot: "partner_a", devMode: true };
+        return { slot: "member_a", devMode: true };
       }
-      const parsedSlot = parsePartnerSlot(rawValue.trim());
+      const parsedSlot = parseMemberSlot(rawValue.trim());
       return parsedSlot === null ? null : { slot: parsedSlot, devMode: true };
     }
 
@@ -106,10 +106,10 @@ export class AccessJwtAuthenticator {
       return null;
     }
 
-    const { PARTNER_A_EMAIL, PARTNER_B_EMAIL, CF_ACCESS_TEAM_DOMAIN, CF_ACCESS_AUD } = env;
+    const { MEMBER_A_EMAIL, MEMBER_B_EMAIL, CF_ACCESS_TEAM_DOMAIN, CF_ACCESS_AUD } = env;
     if (
-      PARTNER_A_EMAIL === undefined ||
-      PARTNER_B_EMAIL === undefined ||
+      MEMBER_A_EMAIL === undefined ||
+      MEMBER_B_EMAIL === undefined ||
       CF_ACCESS_TEAM_DOMAIN === undefined ||
       CF_ACCESS_AUD === undefined
     ) {
@@ -121,9 +121,9 @@ export class AccessJwtAuthenticator {
       return null;
     }
 
-    let directory: PartnerEmailDirectory;
+    let directory: MemberEmailDirectory;
     try {
-      directory = PartnerEmailDirectory.create(PARTNER_A_EMAIL, PARTNER_B_EMAIL);
+      directory = MemberEmailDirectory.create(MEMBER_A_EMAIL, MEMBER_B_EMAIL);
     } catch (_error) {
       return null;
     }

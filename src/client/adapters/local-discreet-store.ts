@@ -35,11 +35,11 @@ export function createLocalDiscreetStore(): DiscreetPreferencesPort {
 
     async save(config: DiscreetModeConfig): Promise<void> {
       const validated = validateDiscreetConfig(config);
-      memoryFallback = validated;
       try {
         await set(DISCREET_STORAGE_KEY, validated, store);
+        memoryFallback = validated;
       } catch (_error) {
-        return;
+        memoryFallback = validated;
       }
     },
   };

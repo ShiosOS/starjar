@@ -28,7 +28,7 @@ const controller = createAppController({
   api,
   cipher,
   keyStore: createIndexedDbKeyStore(),
-  liveSync: createWebSocketLiveSync(() => api.getDevPartnerOverride()),
+  liveSync: createWebSocketLiveSync(() => api.getDevMemberOverride()),
   offlineCache: createLocalOfflineCache(cipher),
   onlineStatus: createBrowserOnlineStatus(),
   themeStore,

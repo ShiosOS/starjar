@@ -4,17 +4,17 @@ import { computed } from "vue";
 import type { PointAdjustmentKind } from "../../../shared/domain/activity/activity-entry";
 import {
   earnerDisplayName,
-  partnerDisplayName,
-  roleLabelForPartner,
+  memberDisplayName,
+  roleLabelForMember,
   type HouseholdProfile,
   type HouseholdSnapshot,
 } from "../../../shared/domain/household/household";
-import type { PartnerSlot } from "../../../shared/domain/household/partner-slot";
+import type { MemberSlot } from "../../../shared/domain/household/member-slot";
 import AppButton from "./ui/AppButton.vue";
 import AppCard from "./ui/AppCard.vue";
 
 const props = defineProps<{
-  currentSlot: PartnerSlot;
+  currentSlot: MemberSlot;
   household: HouseholdSnapshot;
   profile: HouseholdProfile;
   liveConnected: boolean;
@@ -28,9 +28,9 @@ const emit = defineEmits<{
 const isAssigner = computed(() => props.currentSlot === props.household.assignerSlot);
 const inDebt = computed(() => props.household.balance < 0);
 
-const activePartnerName = computed(() => partnerDisplayName(props.profile, props.currentSlot));
+const activeMemberName = computed(() => memberDisplayName(props.profile, props.currentSlot));
 const activeRoleLabel = computed(() =>
-  roleLabelForPartner(props.profile, props.household.assignerSlot, props.currentSlot),
+  roleLabelForMember(props.profile, props.household.assignerSlot, props.currentSlot),
 );
 const earnerName = computed(() => earnerDisplayName(props.profile, props.household.assignerSlot));
 </script>
@@ -40,7 +40,7 @@ const earnerName = computed(() => earnerDisplayName(props.profile, props.househo
     <div class="flex items-start justify-between gap-3">
       <div>
         <p class="text-xs font-medium text-ink-subtle">
-          {{ activePartnerName }} &middot; {{ activeRoleLabel }}
+          {{ activeMemberName }} &middot; {{ activeRoleLabel }}
         </p>
         <p class="mt-1 flex items-baseline gap-2">
           <span

@@ -11,7 +11,7 @@ import { DomainError } from "../../../src/shared/domain/shared/errors";
 describe("Notifications domain policy (Discreet Mode & Server Event Filtering)", () => {
   const sampleSub: PushSubscriptionRecord = {
     id: "sub-1",
-    partnerSlot: "partner_b",
+    memberSlot: "member_b",
     endpoint: "https://push.example.com/sub/1",
     p256dh: "BKey123456",
     auth: "Auth123456",

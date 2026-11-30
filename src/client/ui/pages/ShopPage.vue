@@ -6,13 +6,13 @@ import type {
   HouseholdProfile,
   HouseholdSnapshot,
 } from "../../../shared/domain/household/household";
-import type { PartnerSlot } from "../../../shared/domain/household/partner-slot";
+import type { MemberSlot } from "../../../shared/domain/household/member-slot";
 import { cooldownRemainingMs } from "../../../shared/domain/rewards/reward";
 import AppButton from "../components/ui/AppButton.vue";
 import AppCard from "../components/ui/AppCard.vue";
 
 const props = defineProps<{
-  currentSlot: PartnerSlot;
+  currentSlot: MemberSlot;
   household: HouseholdSnapshot;
   profile: HouseholdProfile;
   rewards: readonly DecryptedRewardItem[];

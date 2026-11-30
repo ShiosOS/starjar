@@ -1,2 +1,8 @@
 # Copy to .dev.vars for local development only. Never set DEV_AUTH_BYPASS in production.
 DEV_AUTH_BYPASS=true
+
+# Production Cloudflare Access member identity secrets (set via `wrangler secret put`):
+# MEMBER_A_EMAIL=member-a@example.com
+# MEMBER_B_EMAIL=member-b@example.com
+# CF_ACCESS_TEAM_DOMAIN=your-team.cloudflareaccess.com
+# CF_ACCESS_AUD=your-access-audience-tag

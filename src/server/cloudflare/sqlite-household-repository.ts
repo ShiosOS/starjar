@@ -10,7 +10,7 @@ import {
   type NewActivityEntry,
 } from "../../shared/domain/activity/activity-entry";
 import { Household } from "../../shared/domain/household/household";
-import { parsePartnerSlot, type PartnerSlot } from "../../shared/domain/household/partner-slot";
+import { parseMemberSlot, type MemberSlot } from "../../shared/domain/household/member-slot";
 import {
   parseNotificationEventType,
   type NotificationEventType,
@@ -105,7 +105,7 @@ interface IdempotencyRow extends Record<string, SqlStorageValue> {
 
 interface PushSubscriptionRow extends Record<string, SqlStorageValue> {
   id: string;
-  partner_slot: string;
+  member_slot: string;
   endpoint: string;
   p256dh: string;
   auth: string;
@@ -123,7 +123,7 @@ function mapActivityRow(row: ActivityEntryRow): ActivityEntry {
   if (entryType === null) {
     throw new Error(`Corrupted entry_type in activity_entries: ${row.entry_type}`);
   }
-  const actorSlot = parsePartnerSlot(row.actor_slot);
+  const actorSlot = parseMemberSlot(row.actor_slot);
   if (actorSlot === null) {
     throw new Error(`Corrupted actor_slot in activity_entries: ${row.actor_slot}`);
   }
@@ -195,7 +195,7 @@ function mapRedemptionRow(row: RedemptionRow): Redemption {
   if (status === null) {
     throw new Error(`Corrupted status in redemptions: ${row.status}`);
   }
-  const redeemedBy = parsePartnerSlot(row.redeemed_by);
+  const redeemedBy = parseMemberSlot(row.redeemed_by);
   if (redeemedBy === null) {
     throw new Error(`Corrupted redeemed_by in redemptions: ${row.redeemed_by}`);
   }
@@ -216,9 +216,9 @@ function mapRedemptionRow(row: RedemptionRow): Redemption {
 }
 
 function mapPushSubscriptionRow(row: PushSubscriptionRow): PushSubscriptionRecord {
-  const partnerSlot = parsePartnerSlot(row.partner_slot);
-  if (partnerSlot === null) {
-    throw new Error(`Corrupted partner_slot in push_subscriptions: ${row.partner_slot}`);
+  const memberSlot = parseMemberSlot(row.member_slot);
+  if (memberSlot === null) {
+    throw new Error(`Corrupted member_slot in push_subscriptions: ${row.member_slot}`);
   }
   const rawEvents = v.parse(v.array(v.string()), JSON.parse(row.enabled_events));
   const enabledEvents: NotificationEventType[] = [];
@@ -230,7 +230,7 @@ function mapPushSubscriptionRow(row: PushSubscriptionRow): PushSubscriptionRecor
   }
   return {
     id: row.id,
-    partnerSlot,
+    memberSlot,
     endpoint: row.endpoint,
     p256dh: row.p256dh,
     auth: row.auth,
@@ -322,7 +322,7 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
 
       CREATE TABLE IF NOT EXISTS idempotency_keys (
         key TEXT PRIMARY KEY,
-        partner_slot TEXT NOT NULL,
+        member_slot TEXT NOT NULL,
         status_code INTEGER NOT NULL,
         response_json TEXT NOT NULL,
         created_at INTEGER NOT NULL
@@ -330,7 +330,7 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
 
       CREATE TABLE IF NOT EXISTS push_subscriptions (
         id TEXT PRIMARY KEY,
-        partner_slot TEXT NOT NULL,
+        member_slot TEXT NOT NULL,
         endpoint TEXT NOT NULL UNIQUE,
         p256dh TEXT NOT NULL,
         auth TEXT NOT NULL,
@@ -358,7 +358,7 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
         if (row === undefined) {
           return null;
         }
-        const assignerSlot = parsePartnerSlot(row.assigner_slot);
+        const assignerSlot = parseMemberSlot(row.assigner_slot);
         if (assignerSlot === null) {
           throw new Error("Corrupted assigner_slot in household_state.");
         }
@@ -655,21 +655,21 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
         );
       },
 
-      listPushSubscriptions(partnerSlot?: PartnerSlot): readonly PushSubscriptionRecord[] {
+      listPushSubscriptions(memberSlot?: MemberSlot): readonly PushSubscriptionRecord[] {
         const rows =
-          partnerSlot !== undefined
+          memberSlot !== undefined
             ? sql
                 .exec<PushSubscriptionRow>(
-                  `SELECT id, partner_slot, endpoint, p256dh, auth, enabled_events, created_at, last_seen_at
+                  `SELECT id, member_slot, endpoint, p256dh, auth, enabled_events, created_at, last_seen_at
                    FROM push_subscriptions
-                   WHERE partner_slot = ?
+                   WHERE member_slot = ?
                    ORDER BY created_at ASC`,
-                  partnerSlot,
+                  memberSlot,
                 )
                 .toArray()
             : sql
                 .exec<PushSubscriptionRow>(
-                  `SELECT id, partner_slot, endpoint, p256dh, auth, enabled_events, created_at, last_seen_at
+                  `SELECT id, member_slot, endpoint, p256dh, auth, enabled_events, created_at, last_seen_at
                    FROM push_subscriptions
                    ORDER BY created_at ASC`,
                 )
@@ -680,16 +680,16 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
       upsertPushSubscription(subscription: PushSubscriptionRecord): void {
         sql.exec(
           `INSERT INTO push_subscriptions (
-             id, partner_slot, endpoint, p256dh, auth, enabled_events, created_at, last_seen_at
+             id, member_slot, endpoint, p256dh, auth, enabled_events, created_at, last_seen_at
            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(endpoint) DO UPDATE SET
-             partner_slot = excluded.partner_slot,
+             member_slot = excluded.member_slot,
              p256dh = excluded.p256dh,
              auth = excluded.auth,
              enabled_events = excluded.enabled_events,
              last_seen_at = excluded.last_seen_at`,
           subscription.id,
-          subscription.partnerSlot,
+          subscription.memberSlot,
           subscription.endpoint,
           subscription.p256dh,
           subscription.auth,
@@ -699,24 +699,24 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
         );
       },
 
-      deletePushSubscription(endpoint: string, partnerSlot?: PartnerSlot): void {
-        if (partnerSlot !== undefined) {
+      deletePushSubscription(endpoint: string, memberSlot?: MemberSlot): void {
+        if (memberSlot !== undefined) {
           sql.exec(
-            `DELETE FROM push_subscriptions WHERE endpoint = ? AND partner_slot = ?`,
+            `DELETE FROM push_subscriptions WHERE endpoint = ? AND member_slot = ?`,
             endpoint,
-            partnerSlot,
+            memberSlot,
           );
           return;
         }
         sql.exec(`DELETE FROM push_subscriptions WHERE endpoint = ?`, endpoint);
       },
 
-      getIdempotentResult(key: string, actor: PartnerSlot): StoredIdempotencyRecord | null {
+      getIdempotentResult(key: string, actor: MemberSlot): StoredIdempotencyRecord | null {
         const rows = sql
           .exec<IdempotencyRow>(
             `SELECT status_code, response_json
              FROM idempotency_keys
-             WHERE key = ? AND partner_slot = ?`,
+             WHERE key = ? AND member_slot = ?`,
             key,
             actor,
           )
@@ -730,12 +730,12 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
 
       saveIdempotentResult(
         key: string,
-        actor: PartnerSlot,
+        actor: MemberSlot,
         responseJson: string,
         nowMs: number,
       ): void {
         sql.exec(
-          `INSERT OR IGNORE INTO idempotency_keys (key, partner_slot, status_code, response_json, created_at)
+          `INSERT OR IGNORE INTO idempotency_keys (key, member_slot, status_code, response_json, created_at)
            VALUES (?, ?, ?, ?, ?)`,
           key,
           actor,

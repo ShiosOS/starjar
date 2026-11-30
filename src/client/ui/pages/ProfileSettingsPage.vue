@@ -11,7 +11,7 @@ import {
   type HouseholdProfile,
   type HouseholdSnapshot,
 } from "../../../shared/domain/household/household";
-import type { PartnerSlot } from "../../../shared/domain/household/partner-slot";
+import type { MemberSlot } from "../../../shared/domain/household/member-slot";
 import AppearanceCard from "../components/AppearanceCard.vue";
 import HouseholdProfileFields from "../components/HouseholdProfileFields.vue";
 import NotificationsCard from "../components/NotificationsCard.vue";
@@ -21,7 +21,7 @@ import AppButton from "../components/ui/AppButton.vue";
 import AppCard from "../components/ui/AppCard.vue";
 
 const props = defineProps<{
-  currentSlot: PartnerSlot;
+  currentSlot: MemberSlot;
   household: HouseholdSnapshot;
   profile: HouseholdProfile;
   theme: ThemePreference;
@@ -97,7 +97,7 @@ function submitProfile(): void {
         <h2 class="text-sm font-semibold text-ink">Encryption &amp; Device Pairing</h2>
       </div>
       <p class="text-xs leading-relaxed text-ink-subtle">
-        Show your QR code to pair your partner's phone or copy your Recovery Key for safe backup.
+        Show your QR code to pair your member's phone or copy your Recovery Key for safe backup.
       </p>
       <AppButton variant="secondary" size="sm" @click="showPairing = !showPairing">
         <KeyRound class="mr-1.5 h-3.5 w-3.5" />

@@ -11,7 +11,7 @@ import type {
   HouseholdSnapshot,
   RoleSwapBalanceMode,
 } from "../../shared/domain/household/household";
-import type { AuthenticatedPartner, PartnerSlot } from "../../shared/domain/household/partner-slot";
+import type { AuthenticatedMember, MemberSlot } from "../../shared/domain/household/member-slot";
 import type {
   DiscreetModeConfig,
   NotificationEventType,
@@ -86,12 +86,12 @@ export interface AdjustPointsResponseDto {
 }
 
 export interface ClientApiPort {
-  getDevPartnerOverride(): PartnerSlot;
-  setDevPartnerOverride(slot: PartnerSlot): void;
-  getCurrentPartner(): Promise<AuthenticatedPartner>;
+  getDevMemberOverride(): MemberSlot;
+  setDevMemberOverride(slot: MemberSlot): void;
+  getCurrentMember(): Promise<AuthenticatedMember>;
   getHouseholdState(): Promise<HouseholdStateDto>;
   initializeHousehold(request: {
-    readonly assignerSlot: PartnerSlot;
+    readonly assignerSlot: MemberSlot;
     readonly keyFingerprint: string;
     readonly encryptedProfile: CipherEnvelope;
     readonly timezone: string;
@@ -278,7 +278,7 @@ export interface RewardDraftInput {
 }
 
 export interface OfflineWorkspaceSnapshot {
-  readonly partner: AuthenticatedPartner;
+  readonly member: AuthenticatedMember;
   readonly household: HouseholdSnapshot;
   readonly profile: HouseholdProfile;
   readonly quests: readonly DecryptedQuestItem[];
@@ -289,8 +289,8 @@ export interface OfflineWorkspaceSnapshot {
 }
 
 export interface OfflineCachePort {
-  saveLastPartner(partner: AuthenticatedPartner): void;
-  loadLastPartner(): AuthenticatedPartner | null;
+  saveLastMember(member: AuthenticatedMember): void;
+  loadLastMember(): AuthenticatedMember | null;
   save(scope: string, rawKey: Uint8Array, snapshot: OfflineWorkspaceSnapshot): Promise<void>;
   load(scope: string, rawKey: Uint8Array): Promise<OfflineWorkspaceSnapshot | null>;
   clear(scope: string): Promise<void>;

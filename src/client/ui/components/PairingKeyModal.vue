@@ -42,7 +42,7 @@ onMounted(() => {
     <div class="flex items-center justify-between gap-2">
       <div class="flex items-center gap-2">
         <KeyRound class="h-4 w-4 text-warning" />
-        <h2 class="text-sm font-semibold text-ink">Pair Partner &amp; Recovery Key</h2>
+        <h2 class="text-sm font-semibold text-ink">Pair Member &amp; Recovery Key</h2>
       </div>
       <AppButton variant="ghost" size="sm" aria-label="Close pairing key" @click="emit('close')">
         <X class="h-4 w-4" />
@@ -50,8 +50,8 @@ onMounted(() => {
     </div>
 
     <p class="text-xs leading-relaxed text-ink-subtle">
-      Scan this QR code from your partner's phone inside Our Points, or save the Recovery Key in
-      your password manager. Your encryption key never leaves your devices.
+      Scan this QR code from your member's phone inside Our Points, or save the Recovery Key in your
+      password manager. Your encryption key never leaves your devices.
     </p>
 
     <div class="flex justify-center">

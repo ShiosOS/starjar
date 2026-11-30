@@ -7,7 +7,7 @@ import {
   type HouseholdProfile,
   type HouseholdSnapshot,
 } from "../../../shared/domain/household/household";
-import type { PartnerSlot } from "../../../shared/domain/household/partner-slot";
+import type { MemberSlot } from "../../../shared/domain/household/member-slot";
 import IosInstallGuide from "../components/IosInstallGuide.vue";
 import HouseholdProfileFields from "../components/HouseholdProfileFields.vue";
 import QrScannerPanel from "../components/QrScannerPanel.vue";
@@ -17,7 +17,7 @@ import AppInput from "../components/ui/AppInput.vue";
 
 const props = defineProps<{
   mode: "uninitialized" | "needs_pairing";
-  currentSlot: PartnerSlot;
+  currentSlot: MemberSlot;
   household?: HouseholdSnapshot;
   showIosInstallGuide: boolean;
   busy: boolean;
@@ -26,14 +26,14 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  initialize: [payload: { assignerSlot: PartnerSlot; profile: HouseholdProfile }];
+  initialize: [payload: { assignerSlot: MemberSlot; profile: HouseholdProfile }];
   pair: [rawInput: string];
 }>();
 
 const iosGuideDismissed = ref(false);
 const scannerOpen = ref(false);
 
-const assignerSlot = ref<PartnerSlot>(props.currentSlot);
+const assignerSlot = ref<MemberSlot>(props.currentSlot);
 const profileDraft = ref<HouseholdProfile>({ ...DEFAULT_HOUSEHOLD_PROFILE });
 
 const recoveryInput = ref("");
@@ -55,7 +55,7 @@ function handleQrScanned(payload: string): void {
   emit("pair", payload);
 }
 
-function roleChoiceClass(slot: PartnerSlot): string {
+function roleChoiceClass(slot: MemberSlot): string {
   return assignerSlot.value === slot
     ? "border-accent bg-accent-soft text-ink"
     : "border-border bg-surface text-ink-muted";
@@ -87,21 +87,21 @@ function roleChoiceClass(slot: PartnerSlot): string {
               type="button"
               :class="[
                 'rounded-2xl border px-3 py-2.5 text-xs font-semibold transition',
-                roleChoiceClass('partner_a'),
+                roleChoiceClass('member_a'),
               ]"
-              @click="assignerSlot = 'partner_a'"
+              @click="assignerSlot = 'member_a'"
             >
-              Partner A
+              Member A
             </button>
             <button
               type="button"
               :class="[
                 'rounded-2xl border px-3 py-2.5 text-xs font-semibold transition',
-                roleChoiceClass('partner_b'),
+                roleChoiceClass('member_b'),
               ]"
-              @click="assignerSlot = 'partner_b'"
+              @click="assignerSlot = 'member_b'"
             >
-              Partner B
+              Member B
             </button>
           </div>
         </div>
@@ -133,7 +133,7 @@ function roleChoiceClass(slot: PartnerSlot): string {
         </div>
         <p class="text-xs leading-relaxed text-ink-subtle">
           Your household is already initialized and end-to-end encrypted. Scan the QR code on your
-          partner's phone or paste your Recovery Key below to unlock.
+          member's phone or paste your Recovery Key below to unlock.
         </p>
 
         <AppButton

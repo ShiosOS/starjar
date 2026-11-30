@@ -25,7 +25,7 @@ const activityEntrySchema = v.object({
   ]),
   delta: v.number(),
   balanceAfter: v.number(),
-  actorSlot: v.picklist(["partner_a", "partner_b"]),
+  actorSlot: v.picklist(["member_a", "member_b"]),
   refId: v.nullable(v.string()),
   encryptedMeta: v.nullable(cipherEnvelopeSchema),
   createdAt: v.number(),
@@ -72,9 +72,9 @@ describe("Story 2.1: Points Adjustments, Idempotency & Append-Only Activity Log"
       "http://example.com/api/household/init",
       {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Dev-Partner": "partner_a" },
+        headers: { "Content-Type": "application/json", "X-Dev-Member": "member_a" },
         body: JSON.stringify({
-          assignerSlot: "partner_a",
+          assignerSlot: "member_a",
           keyFingerprint: FINGERPRINT,
           encryptedProfile: PROFILE_ENV,
           timezone: "UTC",
@@ -90,7 +90,7 @@ describe("Story 2.1: Points Adjustments, Idempotency & Append-Only Activity Log"
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-Dev-Partner": "partner_b",
+          "X-Dev-Member": "member_b",
           "Idempotency-Key": "idem-earner-1",
         },
         body: JSON.stringify({
@@ -108,7 +108,7 @@ describe("Story 2.1: Points Adjustments, Idempotency & Append-Only Activity Log"
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Dev-Partner": "partner_a",
+        "X-Dev-Member": "member_a",
         "Idempotency-Key": "idem-bonus-1",
       },
       body: JSON.stringify({
@@ -145,7 +145,7 @@ describe("Story 2.1: Points Adjustments, Idempotency & Append-Only Activity Log"
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-Dev-Partner": "partner_a",
+          "X-Dev-Member": "member_a",
           "Idempotency-Key": "idem-deduct-1",
         },
         body: JSON.stringify({
@@ -165,7 +165,7 @@ describe("Story 2.1: Points Adjustments, Idempotency & Append-Only Activity Log"
 
     const listRes = await app.request(
       "http://example.com/api/activity?limit=10",
-      { headers: { "X-Dev-Partner": "partner_b" } },
+      { headers: { "X-Dev-Member": "member_b" } },
       testEnv,
     );
     expect(listRes.status).toBe(200);

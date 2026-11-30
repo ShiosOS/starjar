@@ -8,7 +8,7 @@ describe("WebCrypto AES-256-GCM cipher with AAD binding", () => {
   it("encrypts and decrypts JSON payloads using unique random IVs", async () => {
     const key = cipher.generateRawKey();
     const aad: AadContext = { entity: "household", id: "primary", field: "profile" };
-    const secret = { partnerAName: "Alex", currencyName: "Stars", currencyEmoji: "✨" };
+    const secret = { memberAName: "Alex", currencyName: "Stars", currencyEmoji: "✨" };
 
     const env1 = await cipher.encryptJson(key, aad, secret);
     const env2 = await cipher.encryptJson(key, aad, secret);

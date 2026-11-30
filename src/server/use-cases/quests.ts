@@ -1,6 +1,6 @@
 import type { ActivityEntry } from "../../shared/domain/activity/activity-entry";
 import type { HouseholdSnapshot } from "../../shared/domain/household/household";
-import type { PartnerSlot } from "../../shared/domain/household/partner-slot";
+import type { MemberSlot } from "../../shared/domain/household/member-slot";
 import type { CipherEnvelope } from "../../shared/domain/privacy/cipher-envelope";
 import { Quest, type QuestSnapshot } from "../../shared/domain/quests/quest";
 import type { RecurrenceSchedule } from "../../shared/domain/quests/recurrence";
@@ -10,7 +10,7 @@ import type { HouseholdUnitOfWork } from "./household-repository";
 import { requireInitializedHousehold, runIdempotentCommand } from "./idempotent-command";
 
 export interface CreateQuestCommand {
-  readonly actor: PartnerSlot;
+  readonly actor: MemberSlot;
   readonly id: string;
   readonly encryptedPayload: CipherEnvelope;
   readonly points: number;
@@ -19,7 +19,7 @@ export interface CreateQuestCommand {
 }
 
 export interface UpdateQuestCommand {
-  readonly actor: PartnerSlot;
+  readonly actor: MemberSlot;
   readonly id: string;
   readonly encryptedPayload: CipherEnvelope;
   readonly points: number;
@@ -28,12 +28,12 @@ export interface UpdateQuestCommand {
 }
 
 export interface ArchiveQuestCommand {
-  readonly actor: PartnerSlot;
+  readonly actor: MemberSlot;
   readonly id: string;
 }
 
 export interface CompleteQuestCommand {
-  readonly actor: PartnerSlot;
+  readonly actor: MemberSlot;
   readonly questId: string;
   readonly entryId: string;
   readonly submissionId: string;
@@ -43,7 +43,7 @@ export interface CompleteQuestCommand {
 }
 
 export interface ApproveQuestCommand {
-  readonly actor: PartnerSlot;
+  readonly actor: MemberSlot;
   readonly questId: string;
   readonly entryId: string;
   readonly encryptedActivityMeta: CipherEnvelope | null;
@@ -51,7 +51,7 @@ export interface ApproveQuestCommand {
 }
 
 export interface RejectQuestCommand {
-  readonly actor: PartnerSlot;
+  readonly actor: MemberSlot;
   readonly questId: string;
   readonly encryptedRejectionNote: CipherEnvelope | null;
 }

@@ -66,7 +66,7 @@ describe("Reward, Redemption & Household redemption invariants", () => {
 
   it("enforces strict balance >= cost on redemption (blocks debt) and supports atomic refund", () => {
     const household = Household.initialize({
-      assignerSlot: "partner_a",
+      assignerSlot: "member_a",
       keyFingerprint: FINGERPRINT,
       encryptedProfile: SAMPLE_ENV,
       timezone: "UTC",
@@ -76,7 +76,7 @@ describe("Reward, Redemption & Household redemption invariants", () => {
     // Balance is 0 -> redeeming 50 fails with INSUFFICIENT_POINTS
     try {
       household.redeemRewardPoints({
-        actor: "partner_b",
+        actor: "member_b",
         cost: 50,
         redemptionId: "red-1",
         entryId: "ent-1",
@@ -93,7 +93,7 @@ describe("Reward, Redemption & Household redemption invariants", () => {
 
     // Award 50 -> exact balance redemption succeeds to 0
     household.adjustPoints({
-      actor: "partner_a",
+      actor: "member_a",
       kind: "bonus",
       amount: 50,
       entryId: "ent-bonus",
@@ -102,7 +102,7 @@ describe("Reward, Redemption & Household redemption invariants", () => {
     });
 
     const redeemEntry = household.redeemRewardPoints({
-      actor: "partner_b",
+      actor: "member_b",
       cost: 50,
       redemptionId: "red-1",
       entryId: "ent-redeem",
@@ -115,7 +115,7 @@ describe("Reward, Redemption & Household redemption invariants", () => {
 
     // Refund restores 50
     const refundEntry = household.refundRewardPoints({
-      actor: "partner_a",
+      actor: "member_a",
       cost: 50,
       redemptionId: "red-1",
       entryId: "ent-refund",
@@ -133,7 +133,7 @@ describe("Reward, Redemption & Household redemption invariants", () => {
       rewardId: "rew-1",
       encryptedSnapshot: SNAPSHOT_ENV,
       cost: 50,
-      redeemedBy: "partner_b",
+      redeemedBy: "member_b",
       nowMs: 1000,
     });
 

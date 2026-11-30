@@ -1,5 +1,5 @@
 import { validatePositivePointAmount } from "../activity/activity-entry";
-import type { PartnerSlot } from "../household/partner-slot";
+import type { MemberSlot } from "../household/member-slot";
 import type { CipherEnvelope } from "../privacy/cipher-envelope";
 import { DomainError } from "../shared/errors";
 
@@ -21,7 +21,7 @@ export interface RedemptionSnapshot {
   readonly encryptedSnapshot: CipherEnvelope;
   readonly cost: number;
   readonly status: RedemptionStatus;
-  readonly redeemedBy: PartnerSlot;
+  readonly redeemedBy: MemberSlot;
   readonly resolvedNoteEnc: CipherEnvelope | null;
   readonly createdAt: number;
   readonly resolvedAt: number | null;
@@ -32,7 +32,7 @@ export interface CreatePendingRedemptionInput {
   readonly rewardId: string;
   readonly encryptedSnapshot: CipherEnvelope;
   readonly cost: number;
-  readonly redeemedBy: PartnerSlot;
+  readonly redeemedBy: MemberSlot;
   readonly nowMs: number;
 }
 
@@ -50,7 +50,7 @@ export class Redemption {
   readonly #encryptedSnapshot: CipherEnvelope;
   readonly #cost: number;
   #status: RedemptionStatus;
-  readonly #redeemedBy: PartnerSlot;
+  readonly #redeemedBy: MemberSlot;
   #resolvedNoteEnc: CipherEnvelope | null;
   readonly #createdAt: number;
   #resolvedAt: number | null;

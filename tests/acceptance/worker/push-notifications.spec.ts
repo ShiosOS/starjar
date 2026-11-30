@@ -39,9 +39,9 @@ describe("Story 4.1: Locally Decrypted VAPID Web Push & Per-Device Discreet Mode
       "http://example.com/api/household/init",
       {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Dev-Partner": "partner_a" },
+        headers: { "Content-Type": "application/json", "X-Dev-Member": "member_a" },
         body: JSON.stringify({
-          assignerSlot: "partner_a",
+          assignerSlot: "member_a",
           keyFingerprint: FINGERPRINT,
           encryptedProfile: PROFILE_ENV,
           timezone: "UTC",
@@ -54,7 +54,7 @@ describe("Story 4.1: Locally Decrypted VAPID Web Push & Per-Device Discreet Mode
       "http://example.com/api/push/subscriptions",
       {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Dev-Partner": "partner_b" },
+        headers: { "Content-Type": "application/json", "X-Dev-Member": "member_b" },
         body: JSON.stringify({
           endpoint: "https://web.push.apple.com/Q12345",
           p256dh: "test-p256dh-public-key-placeholder",
@@ -68,7 +68,7 @@ describe("Story 4.1: Locally Decrypted VAPID Web Push & Per-Device Discreet Mode
 
     const listRes = await app.request(
       "http://example.com/api/push/subscriptions",
-      { headers: { "X-Dev-Partner": "partner_b" } },
+      { headers: { "X-Dev-Member": "member_b" } },
       testEnv,
     );
     expect(listRes.status).toBe(200);
@@ -80,7 +80,7 @@ describe("Story 4.1: Locally Decrypted VAPID Web Push & Per-Device Discreet Mode
       "http://example.com/api/push/subscriptions",
       {
         method: "DELETE",
-        headers: { "Content-Type": "application/json", "X-Dev-Partner": "partner_b" },
+        headers: { "Content-Type": "application/json", "X-Dev-Member": "member_b" },
         body: JSON.stringify({ endpoint: "https://web.push.apple.com/Q12345" }),
       },
       testEnv,
@@ -89,7 +89,7 @@ describe("Story 4.1: Locally Decrypted VAPID Web Push & Per-Device Discreet Mode
 
     const afterDel = await app.request(
       "http://example.com/api/push/subscriptions",
-      { headers: { "X-Dev-Partner": "partner_b" } },
+      { headers: { "X-Dev-Member": "member_b" } },
       testEnv,
     );
     expect(v.parse(subscriptionListSchema, await afterDel.json()).subscriptions).toHaveLength(0);
@@ -104,14 +104,14 @@ describe("Story 4.1: Locally Decrypted VAPID Web Push & Per-Device Discreet Mode
 
     const subActive: {
       id: string;
-      partnerSlot: "partner_a" | "partner_b";
+      memberSlot: "member_a" | "member_b";
       endpoint: string;
       p256dh: string;
       auth: string;
       enabledEvents: ("quest_approved" | "role_swapped")[];
     } = {
       id: "sub-active",
-      partnerSlot: "partner_b",
+      memberSlot: "member_b",
       endpoint: "https://push.example.com/active",
       p256dh: "BActiveKey",
       auth: "AuthActive",
@@ -119,7 +119,7 @@ describe("Story 4.1: Locally Decrypted VAPID Web Push & Per-Device Discreet Mode
     };
     const subExpired: typeof subActive = {
       id: "sub-expired",
-      partnerSlot: "partner_b",
+      memberSlot: "member_b",
       endpoint: "https://push.example.com/expired",
       p256dh: "BExpiredKey",
       auth: "AuthExpired",
@@ -131,7 +131,7 @@ describe("Story 4.1: Locally Decrypted VAPID Web Push & Per-Device Discreet Mode
       string,
       {
         readonly id: string;
-        readonly partnerSlot: "partner_a" | "partner_b";
+        readonly memberSlot: "member_a" | "member_b";
         readonly endpoint: string;
         readonly p256dh: string;
         readonly auth: string;
@@ -170,11 +170,11 @@ describe("Story 4.1: Locally Decrypted VAPID Web Push & Per-Device Discreet Mode
           getRedemption: () => null,
           saveRedemption: () => undefined,
           listPushSubscriptions: (slot) =>
-            Array.from(stored.values()).filter((s) => slot === undefined || s.partnerSlot === slot),
+            Array.from(stored.values()).filter((s) => slot === undefined || s.memberSlot === slot),
           upsertPushSubscription: (sub) => {
             stored.set(sub.endpoint, {
               id: sub.id,
-              partnerSlot: sub.partnerSlot,
+              memberSlot: sub.memberSlot,
               endpoint: sub.endpoint,
               p256dh: sub.p256dh,
               auth: sub.auth,
@@ -197,7 +197,7 @@ describe("Story 4.1: Locally Decrypted VAPID Web Push & Per-Device Discreet Mode
     registerPushSubscription(
       uow,
       {
-        actor: "partner_b",
+        actor: "member_b",
         id: subActive.id,
         endpoint: subActive.endpoint,
         p256dh: subActive.p256dh,
@@ -209,7 +209,7 @@ describe("Story 4.1: Locally Decrypted VAPID Web Push & Per-Device Discreet Mode
     registerPushSubscription(
       uow,
       {
-        actor: "partner_b",
+        actor: "member_b",
         id: subExpired.id,
         endpoint: subExpired.endpoint,
         p256dh: subExpired.p256dh,
@@ -232,7 +232,7 @@ describe("Story 4.1: Locally Decrypted VAPID Web Push & Per-Device Discreet Mode
 
     // Event 'reward_redeemed' is muted on BOTH subscriptions -> 0 pushes sent!
     const mutedResult = await dispatchEncryptedPush(uow, delivery, {
-      targetSlot: "partner_b",
+      targetSlot: "member_b",
       eventId: "evt-muted",
       eventType: "reward_redeemed",
       encryptedEnvelope: PUSH_ENV,
@@ -242,7 +242,7 @@ describe("Story 4.1: Locally Decrypted VAPID Web Push & Per-Device Discreet Mode
 
     // Event 'quest_approved' is enabled on BOTH -> 1 delivered, 1 expired & automatically pruned!
     const activeResult = await dispatchEncryptedPush(uow, delivery, {
-      targetSlot: "partner_b",
+      targetSlot: "member_b",
       eventId: "evt-approved",
       eventType: "quest_approved",
       encryptedEnvelope: PUSH_ENV,
@@ -254,7 +254,7 @@ describe("Story 4.1: Locally Decrypted VAPID Web Push & Per-Device Discreet Mode
     // Ensure Worker GET /api/push/config works cleanly
     const cfgRes = await app.request(
       "http://example.com/api/push/config",
-      { headers: { "X-Dev-Partner": "partner_a" } },
+      { headers: { "X-Dev-Member": "member_a" } },
       testEnv,
     );
     expect(cfgRes.status).toBe(200);

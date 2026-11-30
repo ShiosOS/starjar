@@ -1,4 +1,4 @@
-import type { PartnerSlot } from "../../shared/domain/household/partner-slot";
+import type { MemberSlot } from "../../shared/domain/household/member-slot";
 import {
   shouldDeliverPush,
   type NotificationEventType,
@@ -19,7 +19,7 @@ export interface PushDeliveryPort {
 }
 
 export interface RegisterPushSubscriptionCommand {
-  readonly actor: PartnerSlot;
+  readonly actor: MemberSlot;
   readonly id: string;
   readonly endpoint: string;
   readonly p256dh: string;
@@ -28,7 +28,7 @@ export interface RegisterPushSubscriptionCommand {
 }
 
 export interface DispatchEncryptedPushCommand {
-  readonly targetSlot: PartnerSlot;
+  readonly targetSlot: MemberSlot;
   readonly eventId: string;
   readonly eventType: NotificationEventType;
   readonly encryptedEnvelope: CipherEnvelope;
@@ -54,7 +54,7 @@ function validateHttpsEndpoint(raw: string): string {
 
 export function listMyPushSubscriptions(
   uow: HouseholdUnitOfWork,
-  actor: PartnerSlot,
+  actor: MemberSlot,
 ): PushSubscriptionListDto {
   return uow.run((repo) => ({
     subscriptions: repo.listPushSubscriptions(actor),
@@ -76,7 +76,7 @@ export function registerPushSubscription(
   const dedupedEvents = Array.from(new Set(command.enabledEvents));
   const record: PushSubscriptionRecord = {
     id: command.id.trim() || endpoint,
-    partnerSlot: command.actor,
+    memberSlot: command.actor,
     endpoint,
     p256dh,
     auth,
@@ -94,7 +94,7 @@ export function registerPushSubscription(
 
 export function unregisterPushSubscription(
   uow: HouseholdUnitOfWork,
-  actor: PartnerSlot,
+  actor: MemberSlot,
   endpoint: string,
 ): void {
   const cleanEndpoint = validateHttpsEndpoint(endpoint);
