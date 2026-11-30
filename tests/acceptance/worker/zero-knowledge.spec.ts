@@ -1,0 +1,319 @@
+import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { describe, expect, it } from "vitest";
+import { createWebCryptoCipher } from "../../../src/client/adapters/web-crypto-cipher";
+import { createWorkerApp, type WorkerEnv } from "../../../src/server/cloudflare/worker";
+
+const CANARIES = {
+  partnerAName: "CANARY_PARTNER_ALPHA_991",
+  partnerBName: "CANARY_PARTNER_BETA_992",
+  assignerLabel: "CANARY_ROLE_ASSIGNER_993",
+  earnerLabel: "CANARY_ROLE_EARNER_994",
+  currencyName: "CANARY_CURRENCY_STARS_995",
+  bonusNote: "CANARY_BONUS_NOTE_996",
+  questTitle: "CANARY_QUEST_TITLE_997",
+  questDesc: "CANARY_QUEST_DESCRIPTION_998",
+  questCompleteNote: "CANARY_QUEST_COMPLETION_NOTE_999",
+  questRejectNote: "CANARY_QUEST_REJECTION_NOTE_1000",
+  rewardTitle: "CANARY_REWARD_TITLE_1001",
+  rewardDesc: "CANARY_REWARD_DESCRIPTION_1002",
+  fulfillNote: "CANARY_FULFILL_NOTE_1003",
+  pushTitle: "CANARY_PUSH_TITLE_1004",
+  pushBody: "CANARY_PUSH_BODY_1005",
+} as const;
+
+const ALL_CANARY_STRINGS: readonly string[] = Object.values(CANARIES);
+
+function assertZeroCanaryLeak(surface: string, serialized: string): void {
+  for (const canary of ALL_CANARY_STRINGS) {
+    expect(serialized, `Plaintext canary "${canary}" leaked into ${surface}!`).not.toContain(
+      canary,
+    );
+  }
+}
+
+describe("Zero-knowledge E2EE plaintext-leak acceptance guard", () => {
+  function createDevEnv(): WorkerEnv {
+    return {
+      HOUSEHOLD_DO: env.HOUSEHOLD_DO,
+      DEV_AUTH_BYPASS: "true",
+    };
+  }
+
+  it("never exposes any user-supplied plaintext canary in HTTP bodies, SQLite rows, or WebSocket frames", async () => {
+    const cipher = createWebCryptoCipher();
+    const rawKey = cipher.generateRawKey();
+    const fingerprint = await cipher.computeFingerprint(rawKey);
+    const app = createWorkerApp();
+    const testEnv = createDevEnv();
+
+    const capturedHttpRequests: string[] = [];
+    const capturedHttpResponses: string[] = [];
+    const capturedWsFrames: string[] = [];
+
+    async function sendJson(
+      path: string,
+      options: {
+        readonly method: "GET" | "POST" | "PATCH";
+        readonly partner: "partner_a" | "partner_b";
+        readonly body?: unknown;
+        readonly idempotencyKey?: string;
+      },
+    ): Promise<Response> {
+      const headers: Record<string, string> = { "X-Dev-Partner": options.partner };
+      if (options.idempotencyKey !== undefined) {
+        headers["Idempotency-Key"] = options.idempotencyKey;
+      }
+      let serializedBody: string | undefined;
+      if (options.body !== undefined) {
+        headers["Content-Type"] = "application/json";
+        serializedBody = JSON.stringify(options.body);
+        capturedHttpRequests.push(`${options.method} ${path} :: ${serializedBody}`);
+      }
+      const res = await app.request(
+        `http://example.com${path}`,
+        serializedBody !== undefined
+          ? { method: options.method, headers, body: serializedBody }
+          : { method: options.method, headers },
+        testEnv,
+      );
+      const cloneText = await res.clone().text();
+      capturedHttpResponses.push(`${options.method} ${path} -> ${res.status} :: ${cloneText}`);
+      return res;
+    }
+
+    // 1. Initialize Household with encrypted profile canaries
+    const encryptedProfile = await cipher.encryptJson(
+      rawKey,
+      { entity: "household", id: "primary", field: "profile" },
+      {
+        partnerAName: CANARIES.partnerAName,
+        partnerBName: CANARIES.partnerBName,
+        assignerRoleLabel: CANARIES.assignerLabel,
+        earnerRoleLabel: CANARIES.earnerLabel,
+        currencyName: CANARIES.currencyName,
+        currencyEmoji: "✨",
+      },
+    );
+    const initRes = await sendJson("/api/household/init", {
+      method: "POST",
+      partner: "partner_a",
+      body: {
+        assignerSlot: "partner_a",
+        keyFingerprint: fingerprint,
+        encryptedProfile,
+        timezone: "UTC",
+      },
+    });
+    expect(initRes.status).toBe(201);
+
+    // 2. Open live WebSocket connection to capture every WS broadcast frame
+    const wsRes = await app.request(
+      "http://example.com/api/ws?devPartner=partner_b",
+      { headers: { Upgrade: "websocket" } },
+      testEnv,
+    );
+    expect(wsRes.status).toBe(101);
+    const ws = wsRes.webSocket;
+    expect(ws).not.toBeNull();
+    if (ws === null) {
+      throw new Error("Expected WebSocket upgrade.");
+    }
+    ws.accept();
+    ws.addEventListener("message", (event) => {
+      capturedWsFrames.push(typeof event.data === "string" ? event.data : "[binary]");
+    });
+
+    // 3. Award bonus points with encrypted note canary
+    const bonusEntryId = "zk-entry-bonus";
+    const encryptedBonusMeta = await cipher.encryptJson(
+      rawKey,
+      { entity: "activity", id: bonusEntryId, field: "meta" },
+      { note: CANARIES.bonusNote },
+    );
+    const adjustRes = await sendJson("/api/points/adjust", {
+      method: "POST",
+      partner: "partner_a",
+      idempotencyKey: "zk-idem-bonus",
+      body: {
+        kind: "bonus",
+        amount: 100,
+        entryId: bonusEntryId,
+        encryptedMeta: encryptedBonusMeta,
+      },
+    });
+    expect(adjustRes.status).toBe(201);
+
+    // 4. Create approval-gated quest with encrypted title/description canaries
+    const questId = "zk-quest-1";
+    const encryptedQuestPayload = await cipher.encryptJson(
+      rawKey,
+      { entity: "quest", id: questId, field: "payload" },
+      { title: CANARIES.questTitle, description: CANARIES.questDesc },
+    );
+    const createQuestRes = await sendJson("/api/quests", {
+      method: "POST",
+      partner: "partner_a",
+      body: {
+        id: questId,
+        encryptedPayload: encryptedQuestPayload,
+        points: 25,
+        requiresApproval: true,
+        recurrence: { type: "daily" },
+      },
+    });
+    expect(createQuestRes.status).toBe(201);
+
+    // 5. Partner B submits quest with encrypted completion note -> Partner A rejects with encrypted rejection note
+    const submissionId = "zk-sub-1";
+    const encryptedCompleteNote = await cipher.encryptJson(
+      rawKey,
+      { entity: "quest", id: questId, field: "pending_note" },
+      { note: CANARIES.questCompleteNote },
+    );
+    const completeRes = await sendJson(`/api/quests/${questId}/complete`, {
+      method: "POST",
+      partner: "partner_b",
+      idempotencyKey: "zk-idem-complete",
+      body: {
+        entryId: "zk-entry-q1",
+        submissionId,
+        encryptedNote: encryptedCompleteNote,
+        encryptedActivityMeta: null,
+      },
+    });
+    expect(completeRes.status).toBe(200);
+
+    const encryptedRejectNote = await cipher.encryptJson(
+      rawKey,
+      { entity: "quest", id: questId, field: "rejection_note" },
+      { note: CANARIES.questRejectNote },
+    );
+    const rejectRes = await sendJson(`/api/quests/${questId}/reject`, {
+      method: "POST",
+      partner: "partner_a",
+      body: { encryptedRejectionNote: encryptedRejectNote },
+    });
+    expect(rejectRes.status).toBe(200);
+
+    // 6. Create reward, redeem by Partner B, fulfill by Partner A with encrypted notes/snapshots
+    const rewardId = "zk-reward-1";
+    const encryptedRewardPayload = await cipher.encryptJson(
+      rawKey,
+      { entity: "reward", id: rewardId, field: "payload" },
+      { title: CANARIES.rewardTitle, description: CANARIES.rewardDesc },
+    );
+    const createRewardRes = await sendJson("/api/rewards", {
+      method: "POST",
+      partner: "partner_a",
+      body: {
+        id: rewardId,
+        encryptedPayload: encryptedRewardPayload,
+        cost: 40,
+        stockRemaining: 3,
+        cooldownHours: null,
+      },
+    });
+    expect(createRewardRes.status).toBe(201);
+
+    const redemptionId = "zk-redemption-1";
+    const redeemEntryId = "zk-entry-redeem";
+    const encryptedSnapshot = await cipher.encryptJson(
+      rawKey,
+      { entity: "redemption", id: redemptionId, field: "snapshot" },
+      { title: CANARIES.rewardTitle, description: CANARIES.rewardDesc },
+    );
+    const encryptedRedeemMeta = await cipher.encryptJson(
+      rawKey,
+      { entity: "activity", id: redeemEntryId, field: "meta" },
+      { note: CANARIES.rewardTitle },
+    );
+    const redeemRes = await sendJson(`/api/rewards/${rewardId}/redeem`, {
+      method: "POST",
+      partner: "partner_b",
+      idempotencyKey: "zk-idem-redeem",
+      body: {
+        redemptionId,
+        entryId: redeemEntryId,
+        encryptedSnapshot,
+        encryptedActivityMeta: encryptedRedeemMeta,
+      },
+    });
+    expect(redeemRes.status).toBe(201);
+
+    const encryptedFulfillNote = await cipher.encryptJson(
+      rawKey,
+      { entity: "redemption", id: redemptionId, field: "resolved_note" },
+      { note: CANARIES.fulfillNote },
+    );
+    const fulfillRes = await sendJson(`/api/redemptions/${redemptionId}/fulfill`, {
+      method: "POST",
+      partner: "partner_a",
+      idempotencyKey: "zk-idem-fulfill",
+      body: { encryptedResolvedNote: encryptedFulfillNote },
+    });
+    expect(fulfillRes.status).toBe(200);
+
+    // 7. Dispatch encrypted push notification with title/body canaries
+    const pushEventId = "zk-push-1";
+    const encryptedPush = await cipher.encryptJson(
+      rawKey,
+      { entity: "push", id: pushEventId, field: "payload" },
+      { title: CANARIES.pushTitle, body: CANARIES.pushBody, url: "/" },
+    );
+    const pushRes = await sendJson("/api/push/notify", {
+      method: "POST",
+      partner: "partner_a",
+      body: {
+        eventId: pushEventId,
+        eventType: "points_adjusted",
+        encryptedEnvelope: encryptedPush,
+      },
+    });
+    expect(pushRes.status).toBe(200);
+
+    // Also fetch read endpoints to verify zero leaks on reads
+    expect((await sendJson("/api/household", { method: "GET", partner: "partner_a" })).status).toBe(
+      200,
+    );
+    expect((await sendJson("/api/quests", { method: "GET", partner: "partner_a" })).status).toBe(
+      200,
+    );
+    expect((await sendJson("/api/shop", { method: "GET", partner: "partner_a" })).status).toBe(200);
+    expect((await sendJson("/api/activity", { method: "GET", partner: "partner_a" })).status).toBe(
+      200,
+    );
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    ws.close(1000, "done");
+
+    // 8. Inspect EVERY table & row directly inside HouseholdDurableObject SQLite!
+    const stub = env.HOUSEHOLD_DO.get(env.HOUSEHOLD_DO.idFromName("household-primary"));
+    const sqliteDump = await runInDurableObject(stub, (_instance, state) => {
+      const tables = state.storage.sql
+        .exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+        .toArray();
+      const rowsByTable: Record<string, unknown[]> = {};
+      for (const row of tables) {
+        const tableName = row["name"];
+        if (typeof tableName === "string") {
+          rowsByTable[tableName] = state.storage.sql.exec(`SELECT * FROM "${tableName}"`).toArray();
+        }
+      }
+      return JSON.stringify(rowsByTable);
+    });
+
+    // Verify SQLite actually persisted real rows across our tables
+    expect(sqliteDump).toContain("household");
+    expect(sqliteDump).toContain(questId);
+    expect(sqliteDump).toContain(rewardId);
+    expect(sqliteDump).toContain(redemptionId);
+    expect(capturedWsFrames.length).toBeGreaterThanOrEqual(5);
+
+    // 9. Assert ZERO plaintext canary leaks across ALL 4 surfaces!
+    assertZeroCanaryLeak("HTTP request bodies", capturedHttpRequests.join("\n"));
+    assertZeroCanaryLeak("HTTP response bodies", capturedHttpResponses.join("\n"));
+    assertZeroCanaryLeak("WebSocket broadcast frames", capturedWsFrames.join("\n"));
+    assertZeroCanaryLeak("Durable Object SQLite storage", sqliteDump);
+  });
+});

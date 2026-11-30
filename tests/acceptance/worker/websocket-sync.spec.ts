@@ -121,11 +121,37 @@ describe("Worker WebSocket Hibernation broadcast guarantees", () => {
     );
     expect(swapRes.status).toBe(200);
 
+    // Unauthorized write by earner -> 403 and ZERO WebSocket broadcast
+    const unauthorizedRes = await app.request(
+      "http://example.com/api/points/adjust",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Dev-Partner": "partner_a",
+          "Idempotency-Key": "ws-unauth-1",
+        },
+        body: JSON.stringify({
+          kind: "bonus",
+          amount: 10,
+          entryId: "ws-entry-unauth",
+          encryptedMeta: null,
+        }),
+      },
+      testEnv,
+    );
+    expect(unauthorizedRes.status).toBe(403);
+
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(received).toEqual([
       JSON.stringify({ type: "state_updated", version: 2 }),
       JSON.stringify({ type: "state_updated", version: 3 }),
     ]);
+
+    // Ping/pong keepalive through Hibernation WS handler
+    ws.send("ping");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(received[received.length - 1]).toBe("pong");
 
     ws.close(1000, "done");
   });
