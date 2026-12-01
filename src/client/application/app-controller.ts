@@ -75,6 +75,7 @@ import {
   type DiscreetPreferencesPort,
   type HouseRuleDraftInput,
   type KeyStorePort,
+  type LiveSyncEvent,
   type LiveSyncPort,
   type MakeupDraftInput,
   type OfflineCachePort,
@@ -184,7 +185,7 @@ export interface AppStateSnapshot {
 export interface AppController {
   getState(): AppStateSnapshot;
   subscribe(listener: (state: AppStateSnapshot) => void): () => void;
-  start(): Promise<void>;
+  start(initialJarId?: string): Promise<void>;
   dispose(): void;
   clearError(): void;
   retrySyncConflict(id: string): Promise<void>;
@@ -253,6 +254,7 @@ export interface AppController {
   saveDiscreetConfig(config: DiscreetModeConfig): Promise<DiscreetModeConfig>;
   getActivePushPreferences(endpoint: string | null): Promise<{
     readonly enabledEvents: readonly NotificationEventType[];
+    readonly mutedJarIds: readonly string[];
     readonly quietHours: QuietHoursConfig;
   }>;
   savePushSubscription(input: {
@@ -260,8 +262,10 @@ export interface AppController {
     readonly p256dh: string;
     readonly auth: string;
     readonly enabledEvents: readonly NotificationEventType[];
+    readonly mutedJarIds?: readonly string[];
     readonly quietHours?: QuietHoursConfig;
   }): Promise<void>;
+  toggleJarPushMute(jarId: string, endpoint?: string): Promise<readonly string[]>;
   removePushSubscription(endpoint: string): Promise<void>;
   sendTestPush(): Promise<PushDispatchResult>;
   selectBuiltInTheme(preference: ThemePreference): void;
@@ -422,6 +426,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
   let offlineMutations: readonly QueuedOfflineMutation[] = [];
   let isReplaying = false;
   let inFlightReversalTargetId: string | null = null;
+  let activePushEndpoint: string | null = null;
 
   const initialLocalThemes = deps.themeStore.loadLocalThemes();
   const initialStoredSelection = deps.themeStore.loadSelection();
@@ -948,18 +953,21 @@ export function createAppController(deps: AppControllerDeps): AppController {
     return true;
   }
 
-  async function tryRestoreOfflineCache(): Promise<boolean> {
+  async function tryRestoreOfflineCache(preferredJarId?: string): Promise<boolean> {
     const lastMember = deps.offlineCache.loadLastMember();
     if (lastMember === null) {
       return false;
     }
-    const preferredJarId = deps.offlineCache.loadActiveJarId() ?? PRIMARY_JAR_ID;
-    const restoredPreferred = await tryRestoreOfflineCacheForJar(lastMember, preferredJarId);
-    if (restoredPreferred) {
-      return true;
-    }
-    if (preferredJarId !== PRIMARY_JAR_ID) {
-      return tryRestoreOfflineCacheForJar(lastMember, PRIMARY_JAR_ID);
+    const candidates = [preferredJarId, deps.offlineCache.loadActiveJarId(), PRIMARY_JAR_ID];
+    const tried = new Set<string>();
+    for (const candidate of candidates) {
+      if (candidate === undefined || candidate === null || tried.has(candidate)) {
+        continue;
+      }
+      tried.add(candidate);
+      if (await tryRestoreOfflineCacheForJar(lastMember, candidate)) {
+        return true;
+      }
     }
     return false;
   }
@@ -1295,10 +1303,15 @@ export function createAppController(deps: AppControllerDeps): AppController {
     }
 
     if (decryptedJars.length > 0) {
-      const requestedJarId =
-        options.preferredJarId ?? deps.offlineCache.loadActiveJarId() ?? state.activeJarId;
+      const persistedJarId = deps.offlineCache.loadActiveJarId();
       const chosenSummary =
-        decryptedJars.find((item) => item.jar.id === requestedJarId) ??
+        (options.preferredJarId !== undefined
+          ? decryptedJars.find((item) => item.jar.id === options.preferredJarId)
+          : undefined) ??
+        (persistedJarId !== null
+          ? decryptedJars.find((item) => item.jar.id === persistedJarId)
+          : undefined) ??
+        decryptedJars.find((item) => item.jar.id === state.activeJarId) ??
         decryptedJars.find((item) => item.jar.id === PRIMARY_JAR_ID) ??
         decryptedJars.find((item) => item.jar.status === "active") ??
         decryptedJars[0];
@@ -1511,22 +1524,159 @@ export function createAppController(deps: AppControllerDeps): AppController {
     }
   }
 
+  async function silentRefreshJarSummaries(): Promise<void> {
+    if (state.member === null || !deps.onlineStatus.isOnline()) {
+      return;
+    }
+    const myEpoch = requestEpoch;
+    const member = state.member;
+    try {
+      const jarListDto = await deps.api.listJars();
+      if (myEpoch !== requestEpoch) {
+        return;
+      }
+      const decrypted = await decryptJarSummaries(member, jarListDto.jars, state.instanceMembers);
+      if (myEpoch !== requestEpoch) {
+        return;
+      }
+      const activeSummary =
+        decrypted.find((item) => item.jar.id === state.activeJarId) ?? state.activeJarSummary;
+      setState({
+        jars: decrypted,
+        activeJarSummary: activeSummary,
+      });
+    } catch (_error) {
+      if (myEpoch === requestEpoch) {
+        setState({ isOffline: !deps.onlineStatus.isOnline() });
+      }
+    }
+  }
+
+  async function handleMembershipUpdated(): Promise<void> {
+    if (state.member === null || !deps.onlineStatus.isOnline()) {
+      return;
+    }
+    const myEpoch = requestEpoch;
+    const member = state.member;
+    try {
+      const [membersDirectory, jarListDto] = await Promise.all([
+        fetchInstanceMembersBestEffort(member),
+        deps.api.listJars(),
+      ]);
+      if (myEpoch !== requestEpoch) {
+        return;
+      }
+      const decrypted = await decryptJarSummaries(member, jarListDto.jars, membersDirectory);
+      if (myEpoch !== requestEpoch) {
+        return;
+      }
+      if (decrypted.length === 0) {
+        currentRawKey = null;
+        setQueueState([]);
+        setState({
+          member,
+          activeJarId: PRIMARY_JAR_ID,
+          activeJarSummary: null,
+          jars: [],
+          instanceMembers: membersDirectory,
+          session: { kind: "no_jars" },
+          isOffline: false,
+          undoableAdjustment: null,
+          ...EMPTY_COLLECTIONS,
+        });
+        return;
+      }
+
+      const activeStillPresent = decrypted.find((item) => item.jar.id === state.activeJarId);
+      if (
+        activeStillPresent === undefined ||
+        state.session === null ||
+        state.session.kind === "no_jars"
+      ) {
+        const nextPreferred =
+          decrypted.find((item) => item.jar.status === "active")?.jar.id ?? decrypted[0]?.jar.id;
+        const epoch = nextEpoch();
+        await resolveAndApplySync(member, epoch, {
+          clearCollectionsWhenNotReady: true,
+          ...(nextPreferred !== undefined ? { preferredJarId: nextPreferred } : {}),
+        });
+        return;
+      }
+
+      setState({
+        jars: decrypted,
+        activeJarSummary: activeStillPresent,
+        instanceMembers: membersDirectory,
+      });
+    } catch (error) {
+      if (myEpoch !== requestEpoch) {
+        return;
+      }
+      if (error instanceof ApiHttpError && (error.status === 401 || error.status === 403)) {
+        currentRawKey = null;
+        setQueueState([]);
+        setState({
+          session: null,
+          jars: [],
+          activeJarSummary: null,
+          liveConnected: false,
+          undoableAdjustment: null,
+          errorMessage: error.message,
+          ...EMPTY_COLLECTIONS,
+        });
+        return;
+      }
+      setState({ isOffline: !deps.onlineStatus.isOnline() });
+    }
+  }
+
+  function handleLiveSyncEvent(event: LiveSyncEvent): void {
+    switch (event.type) {
+      case "jar_updated":
+      case "state_updated": {
+        const targetJarId = event.jarId ?? PRIMARY_JAR_ID;
+        if (targetJarId === state.activeJarId) {
+          if (state.session?.kind === "ready" && state.session.household.version >= event.version) {
+            return;
+          }
+          void silentRefreshIfReady();
+          return;
+        }
+        const existing = state.jars.find((item) => item.jar.id === targetJarId);
+        if (existing !== undefined && existing.jar.version >= event.version) {
+          return;
+        }
+        void silentRefreshJarSummaries();
+        return;
+      }
+      case "membership_updated": {
+        void handleMembershipUpdated();
+        return;
+      }
+    }
+  }
+
   function attachLiveSync(): void {
     if (disconnectLiveSync !== null) {
       disconnectLiveSync();
       disconnectLiveSync = null;
     }
     disconnectLiveSync = deps.liveSync.connect({
-      onVersionChanged(version: number, jarId?: string): void {
-        const targetJarId = jarId ?? PRIMARY_JAR_ID;
-        if (
-          targetJarId === state.activeJarId &&
-          state.session?.kind === "ready" &&
-          state.session.household.version >= version
-        ) {
-          return;
-        }
-        void silentRefreshIfReady();
+      onEvent(event: LiveSyncEvent): void {
+        handleLiveSyncEvent(event);
+      },
+      onMembershipRevoked(): void {
+        currentRawKey = null;
+        setQueueState([]);
+        setState({
+          session: null,
+          jars: [],
+          activeJarSummary: null,
+          liveConnected: false,
+          undoableAdjustment: null,
+          errorMessage: "Your household access has been revoked.",
+          ...EMPTY_COLLECTIONS,
+        });
       },
       onStatusChange(connected: boolean): void {
         setState({ liveConnected: connected });
@@ -1542,7 +1692,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
     setState({ loading: true, errorMessage: null, savedNotice: null });
 
     if (!deps.onlineStatus.isOnline()) {
-      const restored = await tryRestoreOfflineCache();
+      const restored = await tryRestoreOfflineCache(preferredJarId);
       if (epoch !== requestEpoch) {
         return;
       }
@@ -1572,7 +1722,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       if (epoch !== requestEpoch) {
         return;
       }
-      const restored = await tryRestoreOfflineCache();
+      const restored = await tryRestoreOfflineCache(preferredJarId);
       if (!restored) {
         currentRawKey = null;
         setState({
@@ -1686,7 +1836,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       };
     },
 
-    async start(): Promise<void> {
+    async start(initialJarId?: string): Promise<void> {
       if (initialResolved.fellBack) {
         deps.themeStore.saveSelection(state.activeThemeSelection);
       }
@@ -1704,7 +1854,12 @@ export function createAppController(deps: AppControllerDeps): AppController {
         }
       });
 
-      await loadAll();
+      const trimmedInitialJarId = initialJarId?.trim();
+      await loadAll(
+        trimmedInitialJarId !== undefined && trimmedInitialJarId.length > 0
+          ? trimmedInitialJarId
+          : undefined,
+      );
     },
 
     dispose(): void {
@@ -2690,11 +2845,16 @@ export function createAppController(deps: AppControllerDeps): AppController {
           });
           await persistOfflineCache();
           const sign = payload.adjustmentKind === "bonus" ? "+" : "-";
-          push.sendBestEffort(key, "points_adjusted", {
-            title: `${currentProfile.currencyEmoji} ${sign}${payload.amount} ${currentProfile.currencyName}`,
-            body: payload.note ?? "Balance updated",
-            url: "/",
-          });
+          push.sendBestEffort(
+            key,
+            "points_adjusted",
+            {
+              title: `${currentProfile.currencyEmoji} ${sign}${payload.amount} ${currentProfile.currencyName}`,
+              body: payload.note ?? "Balance updated",
+              url: "/",
+            },
+            jarId,
+          );
         },
       });
     },
@@ -2866,14 +3026,19 @@ export function createAppController(deps: AppControllerDeps): AppController {
           await persistOfflineCache();
         }
 
-        push.sendBestEffort(rawKey, "role_swapped", {
-          title: "Roles Swapped",
-          body:
-            balanceMode === "reset"
-              ? "Your roles swapped and the balance was reset to 0."
-              : "Your roles swapped with the current balance kept.",
-          url: "/",
-        });
+        push.sendBestEffort(
+          rawKey,
+          "role_swapped",
+          {
+            title: "Roles Swapped",
+            body:
+              balanceMode === "reset"
+                ? "Your roles swapped and the balance was reset to 0."
+                : "Your roles swapped with the current balance kept.",
+            url: "/",
+          },
+          jarId,
+        );
         return true;
       } catch (error) {
         setState({ errorMessage: errorText(error, "Failed to swap roles.") });
@@ -3106,11 +3271,16 @@ export function createAppController(deps: AppControllerDeps): AppController {
             session: { kind: "ready", household: response.household, profile: currentProfile },
           });
           if (payload.requiresApproval) {
-            push.sendBestEffort(key, "quest_submitted", {
-              title: "Quest Waiting for Approval",
-              body: `${payload.questTitle} (+${payload.points} ${currentProfile.currencyName})`,
-              url: "/",
-            });
+            push.sendBestEffort(
+              key,
+              "quest_submitted",
+              {
+                title: "Quest Waiting for Approval",
+                body: `${payload.questTitle} (+${payload.points} ${currentProfile.currencyName})`,
+                url: "/",
+              },
+              jarId,
+            );
           }
           await syncWorkspaceOrPersistCache(key, response.household.assignerSlot, epoch);
         },
@@ -3185,11 +3355,16 @@ export function createAppController(deps: AppControllerDeps): AppController {
           setState({
             session: { kind: "ready", household: response.household, profile: currentProfile },
           });
-          push.sendBestEffort(key, "quest_approved", {
-            title: `${currentProfile.currencyEmoji} +${payload.points} ${currentProfile.currencyName}`,
-            body: payload.approvalNote ?? `Approved: ${payload.questTitle}`,
-            url: "/",
-          });
+          push.sendBestEffort(
+            key,
+            "quest_approved",
+            {
+              title: `${currentProfile.currencyEmoji} +${payload.points} ${currentProfile.currencyName}`,
+              body: payload.approvalNote ?? `Approved: ${payload.questTitle}`,
+              url: "/",
+            },
+            jarId,
+          );
           await syncWorkspaceOrPersistCache(key, response.household.assignerSlot, epoch);
         },
       });
@@ -3223,11 +3398,16 @@ export function createAppController(deps: AppControllerDeps): AppController {
         setState({
           session: { kind: "ready", household: response.household, profile },
         });
-        push.sendBestEffort(rawKey, "quest_rejected", {
-          title: "Quest Sent Back",
-          body: note ?? item.payload.title,
-          url: "/",
-        });
+        push.sendBestEffort(
+          rawKey,
+          "quest_rejected",
+          {
+            title: "Quest Sent Back",
+            body: note ?? item.payload.title,
+            url: "/",
+          },
+          jarId,
+        );
         await syncWorkspaceData(
           rawKey,
           currentMemberIsAssigner(response.household.assignerSlot),
@@ -3443,11 +3623,16 @@ export function createAppController(deps: AppControllerDeps): AppController {
         setState({
           session: { kind: "ready", household: nextHousehold, profile },
         });
-        push.sendBestEffort(rawKey, "points_adjusted", {
-          title: `-${amount} ${profile.currencyEmoji} ${profile.currencyName}`,
-          body: combinedNote,
-          url: "/",
-        });
+        push.sendBestEffort(
+          rawKey,
+          "points_adjusted",
+          {
+            title: `-${amount} ${profile.currencyEmoji} ${profile.currencyName}`,
+            body: combinedNote,
+            url: "/",
+          },
+          jarId,
+        );
         await syncWorkspaceData(rawKey, currentMemberIsAssigner(nextHousehold.assignerSlot), epoch);
         return true;
       } catch (error) {
@@ -3539,11 +3724,16 @@ export function createAppController(deps: AppControllerDeps): AppController {
         setState({
           session: { kind: "ready", household: response.household, profile },
         });
-        push.sendBestEffort(rawKey, "quest_submitted", {
-          title: "Make-Up Ready for Sign-Off",
-          body: note !== null ? `${item.payload.title} — ${note}` : item.payload.title,
-          url: "/",
-        });
+        push.sendBestEffort(
+          rawKey,
+          "quest_submitted",
+          {
+            title: "Make-Up Ready for Sign-Off",
+            body: note !== null ? `${item.payload.title} — ${note}` : item.payload.title,
+            url: "/",
+          },
+          jarId,
+        );
         await syncWorkspaceData(
           rawKey,
           currentMemberIsAssigner(response.household.assignerSlot),
@@ -3589,14 +3779,19 @@ export function createAppController(deps: AppControllerDeps): AppController {
         setState({
           session: { kind: "ready", household: response.household, profile },
         });
-        push.sendBestEffort(rawKey, "quest_approved", {
-          title:
-            item.makeup.pointsRestored > 0
-              ? `Make-Up Cleared (+${item.makeup.pointsRestored} ${profile.currencyEmoji})`
-              : "Make-Up Cleared",
-          body: item.payload.title,
-          url: "/",
-        });
+        push.sendBestEffort(
+          rawKey,
+          "quest_approved",
+          {
+            title:
+              item.makeup.pointsRestored > 0
+                ? `Make-Up Cleared (+${item.makeup.pointsRestored} ${profile.currencyEmoji})`
+                : "Make-Up Cleared",
+            body: item.payload.title,
+            url: "/",
+          },
+          jarId,
+        );
         await syncWorkspaceData(
           rawKey,
           currentMemberIsAssigner(response.household.assignerSlot),
@@ -3639,11 +3834,16 @@ export function createAppController(deps: AppControllerDeps): AppController {
         setState({
           session: { kind: "ready", household: response.household, profile },
         });
-        push.sendBestEffort(rawKey, "quest_rejected", {
-          title: "Make-Up Sent Back",
-          body: note ?? item.payload.title,
-          url: "/",
-        });
+        push.sendBestEffort(
+          rawKey,
+          "quest_rejected",
+          {
+            title: "Make-Up Sent Back",
+            body: note ?? item.payload.title,
+            url: "/",
+          },
+          jarId,
+        );
         await syncWorkspaceData(
           rawKey,
           currentMemberIsAssigner(response.household.assignerSlot),
@@ -3796,11 +3996,16 @@ export function createAppController(deps: AppControllerDeps): AppController {
           setState({
             session: { kind: "ready", household: response.household, profile: currentProfile },
           });
-          push.sendBestEffort(key, "reward_redeemed", {
-            title: "Reward Redeemed",
-            body: `${payload.rewardSnapshot.title} (-${payload.cost} ${currentProfile.currencyName})`,
-            url: "/",
-          });
+          push.sendBestEffort(
+            key,
+            "reward_redeemed",
+            {
+              title: "Reward Redeemed",
+              body: `${payload.rewardSnapshot.title} (-${payload.cost} ${currentProfile.currencyName})`,
+              url: "/",
+            },
+            jarId,
+          );
           await syncWorkspaceOrPersistCache(key, response.household.assignerSlot, epoch);
         },
       });
@@ -3835,11 +4040,16 @@ export function createAppController(deps: AppControllerDeps): AppController {
         setState({
           session: { kind: "ready", household: response.household, profile },
         });
-        push.sendBestEffort(rawKey, "reward_fulfilled", {
-          title: "Reward Fulfilled",
-          body: note ?? item.snapshot.title,
-          url: "/",
-        });
+        push.sendBestEffort(
+          rawKey,
+          "reward_fulfilled",
+          {
+            title: "Reward Fulfilled",
+            body: note ?? item.snapshot.title,
+            url: "/",
+          },
+          jarId,
+        );
         await syncWorkspaceData(
           rawKey,
           currentMemberIsAssigner(response.household.assignerSlot),
@@ -3929,24 +4139,29 @@ export function createAppController(deps: AppControllerDeps): AppController {
 
     async getActivePushPreferences(endpoint: string | null): Promise<{
       readonly enabledEvents: readonly NotificationEventType[];
+      readonly mutedJarIds: readonly string[];
       readonly quietHours: QuietHoursConfig;
     }> {
       if (endpoint === null) {
         return {
           enabledEvents: SUBSCRIBABLE_NOTIFICATION_EVENTS,
+          mutedJarIds: [],
           quietHours: DEFAULT_QUIET_HOURS,
         };
       }
+      activePushEndpoint = endpoint;
       const subs = await deps.api.listPushSubscriptions();
       const match = subs.find((s) => s.endpoint === endpoint);
       if (match === undefined) {
         return {
           enabledEvents: SUBSCRIBABLE_NOTIFICATION_EVENTS,
+          mutedJarIds: [],
           quietHours: DEFAULT_QUIET_HOURS,
         };
       }
       return {
         enabledEvents: match.enabledEvents,
+        mutedJarIds: match.mutedJarIds,
         quietHours: {
           quietStartMinutes: match.quietStartMinutes,
           quietEndMinutes: match.quietEndMinutes,
@@ -3960,21 +4175,55 @@ export function createAppController(deps: AppControllerDeps): AppController {
       readonly p256dh: string;
       readonly auth: string;
       readonly enabledEvents: readonly NotificationEventType[];
+      readonly mutedJarIds?: readonly string[];
       readonly quietHours?: QuietHoursConfig;
     }): Promise<void> {
       const quietHours = validateQuietHours(input.quietHours ?? DEFAULT_QUIET_HOURS);
+      activePushEndpoint = input.endpoint;
       await deps.api.savePushSubscription({
         endpoint: input.endpoint,
         p256dh: input.p256dh,
         auth: input.auth,
         enabledEvents: input.enabledEvents,
+        ...(input.mutedJarIds !== undefined ? { mutedJarIds: input.mutedJarIds } : {}),
         quietStartMinutes: quietHours.quietStartMinutes,
         quietEndMinutes: quietHours.quietEndMinutes,
         timezone: quietHours.timezone,
       });
     },
 
+    async toggleJarPushMute(jarId: string, endpoint?: string): Promise<readonly string[]> {
+      const subs = await deps.api.listPushSubscriptions();
+      const targetEndpoint = endpoint ?? activePushEndpoint;
+      const match =
+        targetEndpoint !== null ? subs.find((s) => s.endpoint === targetEndpoint) : subs[0];
+      if (match === undefined) {
+        throw new DomainError(
+          "INVALID_STATE_TRANSITION",
+          "Push notifications are not enabled on this device.",
+        );
+      }
+      const nextMutedJarIds = match.mutedJarIds.includes(jarId)
+        ? match.mutedJarIds.filter((id) => id !== jarId)
+        : [...match.mutedJarIds, jarId];
+      const saved = await deps.api.savePushSubscription({
+        endpoint: match.endpoint,
+        p256dh: match.p256dh,
+        auth: match.auth,
+        enabledEvents: match.enabledEvents,
+        mutedJarIds: nextMutedJarIds,
+        quietStartMinutes: match.quietStartMinutes,
+        quietEndMinutes: match.quietEndMinutes,
+        timezone: match.timezone,
+      });
+      activePushEndpoint = saved.endpoint;
+      return saved.mutedJarIds;
+    },
+
     async removePushSubscription(endpoint: string): Promise<void> {
+      if (activePushEndpoint === endpoint) {
+        activePushEndpoint = null;
+      }
       await deps.api.deletePushSubscription(endpoint);
     },
 
@@ -3982,7 +4231,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       if (state.session?.kind !== "ready" || currentRawKey === null) {
         throw new DomainError("INVALID_STATE_TRANSITION", "Household is not ready.");
       }
-      return push.sendTestPush(currentRawKey, state.session.profile);
+      return push.sendTestPush(currentRawKey, state.session.profile, state.activeJarId);
     },
 
     selectBuiltInTheme(preference: ThemePreference): void {

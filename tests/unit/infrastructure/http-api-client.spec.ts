@@ -259,10 +259,12 @@ describe("Unified HttpApiClient", () => {
             JSON.stringify({
               id: "sub-1",
               memberSlot: "member_a",
+              memberId: "member_a",
               endpoint: "https://push.example.test/quiet",
               p256dh: "p256dh-val",
               auth: "auth-val",
               enabledEvents: ["quest_submitted", "points_adjusted"],
+              mutedJarIds: [],
               quietStartMinutes: 1320,
               quietEndMinutes: 420,
               timezone: "America/Los_Angeles",
@@ -739,6 +741,109 @@ describe("Unified HttpApiClient", () => {
       "DELETE /api/jars/jar-charlie/members/member-dana",
       "GET /api/jars/jar-charlie/sync?includeInactive=true",
       "DELETE /api/jars/jar-charlie",
+    ]);
+  });
+
+  it("serializes mutedJarIds in POST /api/push/subscriptions and routes notifyPush by jarId", async () => {
+    const captured: { url: string; method: string; body: string | null }[] = [];
+    const client = createHttpApiClient({
+      storage: null,
+      fetchFn(input, init) {
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        const method = init?.method ?? "GET";
+        const body = typeof init?.body === "string" ? init.body : null;
+        captured.push({ url, method, body });
+
+        if (url === "/api/push/subscriptions") {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                id: "sub-muted",
+                memberSlot: "member_a",
+                memberId: "member_a",
+                endpoint: "https://push.example.test/muted",
+                p256dh: "p256dh-val",
+                auth: "auth-val",
+                enabledEvents: ["quest_submitted"],
+                mutedJarIds: ["jar-charlie"],
+                quietStartMinutes: null,
+                quietEndMinutes: null,
+                timezone: null,
+                createdAt: 1000,
+                lastSeenAt: 1000,
+              }),
+              { status: 201 },
+            ),
+          );
+        }
+
+        return Promise.resolve(
+          new Response(JSON.stringify({ sent: 1, pruned: 0, skipped: 0 }), { status: 200 }),
+        );
+      },
+    });
+
+    const saved = await client.savePushSubscription({
+      endpoint: "https://push.example.test/muted",
+      p256dh: "p256dh-val",
+      auth: "auth-val",
+      enabledEvents: ["quest_submitted"],
+      mutedJarIds: ["jar-charlie"],
+      quietStartMinutes: null,
+      quietEndMinutes: null,
+      timezone: null,
+    });
+    expect(saved.mutedJarIds).toEqual(["jar-charlie"]);
+
+    const envelope: { readonly v: 1; readonly iv: string; readonly ct: string } = {
+      v: 1,
+      iv: "aXY",
+      ct: "Y3Q",
+    };
+    await client.notifyPush(
+      { eventId: "evt-1", eventType: "points_adjusted", encryptedEnvelope: envelope },
+      "jar-charlie",
+    );
+    await client.notifyPush({
+      eventId: "evt-2",
+      eventType: "points_adjusted",
+      encryptedEnvelope: envelope,
+    });
+
+    expect(captured).toEqual([
+      {
+        url: "/api/push/subscriptions",
+        method: "POST",
+        body: JSON.stringify({
+          endpoint: "https://push.example.test/muted",
+          p256dh: "p256dh-val",
+          auth: "auth-val",
+          enabledEvents: ["quest_submitted"],
+          mutedJarIds: ["jar-charlie"],
+          quietStartMinutes: null,
+          quietEndMinutes: null,
+          timezone: null,
+        }),
+      },
+      {
+        url: "/api/jars/jar-charlie/push/notify",
+        method: "POST",
+        body: JSON.stringify({
+          eventId: "evt-1",
+          eventType: "points_adjusted",
+          encryptedEnvelope: envelope,
+        }),
+      },
+      {
+        url: "/api/push/notify",
+        method: "POST",
+        body: JSON.stringify({
+          eventId: "evt-2",
+          eventType: "points_adjusted",
+          encryptedEnvelope: envelope,
+        }),
+      },
     ]);
   });
 });

@@ -637,3 +637,53 @@ export const removeJarMemberDtoSchema = v.object({
   members: v.array(jarMemberSchema),
   version: v.number(),
 });
+
+export const WS_CLOSE_MEMBERSHIP_REVOKED = 4003;
+
+export type LiveSyncEvent =
+  | { readonly type: "jar_updated"; readonly jarId: string; readonly version: number }
+  | { readonly type: "membership_updated" }
+  | { readonly type: "state_updated"; readonly version: number; readonly jarId?: string };
+
+const wsJarUpdatedEventSchema = v.object({
+  type: v.literal("jar_updated"),
+  jarId: v.pipe(v.string(), v.minLength(1)),
+  version: v.number(),
+});
+
+const wsMembershipUpdatedEventSchema = v.object({
+  type: v.literal("membership_updated"),
+});
+
+const wsLegacyStateUpdatedEventSchema = v.object({
+  type: v.literal("state_updated"),
+  version: v.number(),
+  jarId: v.exactOptional(v.string()),
+});
+
+const wsLiveSyncEventSchema = v.variant("type", [
+  wsJarUpdatedEventSchema,
+  wsMembershipUpdatedEventSchema,
+  wsLegacyStateUpdatedEventSchema,
+]);
+
+export function parseLiveSyncEvent(raw: string): LiveSyncEvent | null {
+  try {
+    const parsed = v.safeParse(wsLiveSyncEventSchema, JSON.parse(raw));
+    if (!parsed.success) {
+      return null;
+    }
+    const output = parsed.output;
+    if (output.type === "jar_updated") {
+      return { type: "jar_updated", jarId: output.jarId, version: output.version };
+    }
+    if (output.type === "membership_updated") {
+      return { type: "membership_updated" };
+    }
+    return output.jarId !== undefined
+      ? { type: "state_updated", version: output.version, jarId: output.jarId }
+      : { type: "state_updated", version: output.version };
+  } catch (_error) {
+    return null;
+  }
+}

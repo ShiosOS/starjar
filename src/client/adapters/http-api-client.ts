@@ -816,6 +816,7 @@ export function createHttpApiClient(options: HttpApiClientOptions = {}): ClientA
           p256dh: request.p256dh,
           auth: request.auth,
           enabledEvents: [...request.enabledEvents],
+          ...(request.mutedJarIds !== undefined ? { mutedJarIds: [...request.mutedJarIds] } : {}),
           quietStartMinutes: request.quietStartMinutes,
           quietEndMinutes: request.quietEndMinutes,
           timezone: request.timezone,
@@ -832,10 +833,10 @@ export function createHttpApiClient(options: HttpApiClientOptions = {}): ClientA
       });
     },
 
-    notifyPush(request): Promise<PushDispatchResult> {
+    notifyPush(request, jarId?: string): Promise<PushDispatchResult> {
       return requestJson({
         method: "POST",
-        path: "/api/push/notify",
+        path: jarRoute(jarId, "/push/notify"),
         schema: pushDispatchResultSchema,
         fallbackError: "Failed to dispatch notification.",
         body: request,

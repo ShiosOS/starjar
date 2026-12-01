@@ -12,9 +12,11 @@ import {
 import type {
   BrowserNotificationPermission,
   BrowserPushSubscriptionKeys,
+  DecryptedJarSummaryItem,
   PushConfigDto,
 } from "../../application/ports";
 import { useApp } from "../stores/use-app";
+import { jarDisplayLabel } from "./jar-display";
 import AppButton from "./ui/AppButton.vue";
 import AppCard from "./ui/AppCard.vue";
 import AppInput from "./ui/AppInput.vue";
@@ -55,6 +57,7 @@ function parseTimeStringToMinutes(value: string): number | null {
 
 const props = defineProps<{
   profile: HouseholdProfile;
+  jars?: readonly DecryptedJarSummaryItem[];
 }>();
 
 const { controller, browserPush } = useApp();
@@ -63,6 +66,7 @@ const pushConfig = ref<PushConfigDto>({ vapidPublicKey: null, configured: false 
 const permission = ref<BrowserNotificationPermission>(browserPush.getPermission());
 const activeSubscription = ref<BrowserPushSubscriptionKeys | null>(null);
 const enabledEvents = ref<readonly NotificationEventType[]>([...SUBSCRIBABLE_NOTIFICATION_EVENTS]);
+const mutedJarIds = ref<readonly string[]>([]);
 
 const quietHoursEnabled = ref(false);
 const quietStart = ref(DEFAULT_QUIET_START);
@@ -81,6 +85,10 @@ const errorMessage = ref<string | null>(null);
 const discreetSavedMessage = ref<string | null>(null);
 
 const pushSupported = browserPush.isSupported();
+const availableJars = computed(() => props.jars ?? []);
+const showPerJarMute = computed(
+  () => activeSubscription.value !== null && availableJars.value.length >= 2,
+);
 
 const previewDisplay = computed(() =>
   resolveNotificationDisplay({
@@ -127,6 +135,7 @@ async function persistPushPreferences(
       p256dh: activeSubscription.value.p256dh,
       auth: activeSubscription.value.auth,
       enabledEvents: nextEvents,
+      mutedJarIds: mutedJarIds.value,
       quietHours: buildQuietHoursConfig(),
     });
     statusMessage.value = successMessage;
@@ -153,13 +162,16 @@ async function loadState(): Promise<void> {
     activeSubscription.value = browserSub;
     permission.value = browserPush.getPermission();
 
+    const emptyMutedJarIds: readonly string[] = [];
     const prefs = await controller
       .getActivePushPreferences(browserSub?.endpoint ?? null)
       .catch(() => ({
         enabledEvents: [...SUBSCRIBABLE_NOTIFICATION_EVENTS],
+        mutedJarIds: emptyMutedJarIds,
         quietHours: { quietStartMinutes: null, quietEndMinutes: null, timezone: null },
       }));
     enabledEvents.value = prefs.enabledEvents;
+    mutedJarIds.value = prefs.mutedJarIds;
 
     if (prefs.quietHours.quietStartMinutes !== null && prefs.quietHours.quietEndMinutes !== null) {
       quietHoursEnabled.value = true;
@@ -192,6 +204,7 @@ async function handleEnablePush(): Promise<void> {
       p256dh: sub.p256dh,
       auth: sub.auth,
       enabledEvents: enabledEvents.value,
+      mutedJarIds: mutedJarIds.value,
       quietHours: buildQuietHoursConfig(),
     });
     activeSubscription.value = sub;
@@ -215,6 +228,7 @@ async function handleDisablePush(): Promise<void> {
       await controller.removePushSubscription(endpoint);
     }
     activeSubscription.value = null;
+    mutedJarIds.value = [];
     statusMessage.value = "Notifications turned off on this device.";
   } catch (error) {
     errorMessage.value =
@@ -232,6 +246,26 @@ async function toggleEvent(eventType: NotificationEventType): Promise<void> {
   enabledEvents.value = next;
 
   await persistPushPreferences(next, "Notification preferences saved.");
+}
+
+async function handleToggleJarMute(jarId: string): Promise<void> {
+  if (activeSubscription.value === null) {
+    return;
+  }
+  pushBusy.value = true;
+  errorMessage.value = null;
+  try {
+    const nextMuted = await controller.toggleJarPushMute(jarId, activeSubscription.value.endpoint);
+    mutedJarIds.value = nextMuted;
+    statusMessage.value = nextMuted.includes(jarId)
+      ? "Jar alerts muted on this device."
+      : "Jar alerts unmuted on this device.";
+  } catch (error) {
+    errorMessage.value =
+      error instanceof Error ? error.message : "Failed to update Jar alert settings.";
+  } finally {
+    pushBusy.value = false;
+  }
 }
 
 async function handleToggleQuietHours(): Promise<void> {
@@ -391,6 +425,54 @@ onMounted(() => {
           >
             {{ EVENT_LABELS[eventType] }}
           </button>
+        </div>
+      </div>
+
+      <div
+        v-if="showPerJarMute"
+        data-testid="per-jar-mute-section"
+        class="space-y-2.5 border-t border-border pt-3"
+      >
+        <div class="flex items-center gap-2">
+          <BellOff class="h-4 w-4 text-accent" />
+          <div>
+            <p class="text-sm font-semibold text-ink">Muted Jars</p>
+            <p class="text-xs text-ink-subtle">Silence alerts from specific Jars on this device</p>
+          </div>
+        </div>
+        <div class="space-y-2">
+          <div
+            v-for="item in availableJars"
+            :key="item.jar.id"
+            class="flex items-center justify-between gap-3 rounded-2xl border border-border bg-surface px-3 py-2"
+          >
+            <div class="min-w-0">
+              <p class="truncate text-xs font-semibold text-ink">{{ jarDisplayLabel(item) }}</p>
+              <p class="text-[11px] text-ink-subtle">
+                {{ mutedJarIds.includes(item.jar.id) ? "Alerts muted" : "Alerts active" }}
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              :data-testid="`mute-jar-toggle-${item.jar.id}`"
+              :aria-label="`Mute alerts for ${jarDisplayLabel(item)}`"
+              :aria-checked="mutedJarIds.includes(item.jar.id)"
+              :disabled="pushBusy"
+              :class="[
+                'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-50',
+                mutedJarIds.includes(item.jar.id) ? 'bg-accent' : 'bg-border',
+              ]"
+              @click="handleToggleJarMute(item.jar.id)"
+            >
+              <span
+                :class="[
+                  'inline-block h-4 w-4 rounded-full bg-white transition-transform',
+                  mutedJarIds.includes(item.jar.id) ? 'translate-x-6' : 'translate-x-1',
+                ]"
+              />
+            </button>
+          </div>
         </div>
       </div>
 
