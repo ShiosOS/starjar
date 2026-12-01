@@ -13,10 +13,17 @@ export const DEFAULT_THEME_PREFERENCE: ThemePreference = {
   mode: "dark",
 };
 
+export function defaultThemePreferenceForSystem(prefersDark: boolean): ThemePreference {
+  return {
+    preset: "minimal",
+    mode: prefersDark ? "dark" : "light",
+  };
+}
+
 const THEME_SURFACE_COLORS: Readonly<Record<ThemePreset, Readonly<Record<ThemeMode, string>>>> = {
   minimal: {
-    dark: "#11111b",
-    light: "#f8fafc",
+    dark: "#141413",
+    light: "#faf9f7",
   },
   warm: {
     dark: "#17121b",

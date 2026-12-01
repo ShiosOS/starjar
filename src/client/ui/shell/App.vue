@@ -10,16 +10,23 @@ import type { MemberSlot } from "../../../shared/domain/household/member-slot";
 import type { AppController } from "../../application/app-controller";
 import type {
   BrowserPushPort,
+  DecryptedHouseRuleItem,
+  DecryptedMakeupItem,
   DecryptedQuestItem,
   DecryptedRedemptionItem,
   DecryptedRewardItem,
+  HouseRuleDraftInput,
+  MakeupDraftInput,
   QrDecoderPort,
   QuestDraftInput,
   RewardDraftInput,
+  RuleSlipInput,
 } from "../../application/ports";
 import BalanceHeader from "../components/BalanceHeader.vue";
 import BottomTabBar from "../components/BottomTabBar.vue";
 import DevMemberSwitcher from "../components/DevMemberSwitcher.vue";
+import MakeupActionSheet from "../components/MakeupActionSheet.vue";
+import MakeupFormSheet from "../components/MakeupFormSheet.vue";
 import type { AppTab } from "../components/navigation";
 import OfflineBanner from "../components/OfflineBanner.vue";
 import PrivacyLockOverlay from "../components/PrivacyLockOverlay.vue";
@@ -29,6 +36,8 @@ import QuickAdjustSheet from "../components/QuickAdjustSheet.vue";
 import RedemptionResolveSheet from "../components/RedemptionResolveSheet.vue";
 import RewardFormSheet from "../components/RewardFormSheet.vue";
 import RoleSwapSheet from "../components/RoleSwapSheet.vue";
+import RuleFormSheet from "../components/RuleFormSheet.vue";
+import RuleSlipSheet from "../components/RuleSlipSheet.vue";
 import AppCard from "../components/ui/AppCard.vue";
 import ActivityPage from "../pages/ActivityPage.vue";
 import OnboardingPage from "../pages/OnboardingPage.vue";
@@ -61,8 +70,20 @@ const questSheetKey = ref(0);
 const editingQuest = ref<DecryptedQuestItem | null>(null);
 const questActionSheetOpen = ref(false);
 const questActionSheetKey = ref(0);
-const questActionMode = ref<"complete" | "reject">("complete");
+const questActionMode = ref<"complete" | "approve" | "reject">("complete");
 const questActionItem = ref<DecryptedQuestItem | null>(null);
+const ruleSheetOpen = ref(false);
+const ruleSheetKey = ref(0);
+const editingRule = ref<DecryptedHouseRuleItem | null>(null);
+const ruleSlipSheetOpen = ref(false);
+const ruleSlipSheetKey = ref(0);
+const slipRuleItem = ref<DecryptedHouseRuleItem | null>(null);
+const makeupFormSheetOpen = ref(false);
+const makeupFormSheetKey = ref(0);
+const makeupActionSheetOpen = ref(false);
+const makeupActionSheetKey = ref(0);
+const makeupActionMode = ref<"done" | "send_back">("done");
+const makeupActionItem = ref<DecryptedMakeupItem | null>(null);
 const rewardSheetOpen = ref(false);
 const rewardSheetKey = ref(0);
 const editingReward = ref<DecryptedRewardItem | null>(null);
@@ -76,6 +97,10 @@ function closeAllSheets(): void {
   roleSwapSheetOpen.value = false;
   questSheetOpen.value = false;
   questActionSheetOpen.value = false;
+  ruleSheetOpen.value = false;
+  ruleSlipSheetOpen.value = false;
+  makeupFormSheetOpen.value = false;
+  makeupActionSheetOpen.value = false;
   rewardSheetOpen.value = false;
   resolveSheetOpen.value = false;
 }
@@ -174,6 +199,14 @@ function openCompleteQuestSheet(item: DecryptedQuestItem): void {
   questActionSheetOpen.value = true;
 }
 
+function openApproveQuestSheet(item: DecryptedQuestItem): void {
+  controller.clearError();
+  questActionMode.value = "approve";
+  questActionItem.value = item;
+  questActionSheetKey.value += 1;
+  questActionSheetOpen.value = true;
+}
+
 function openRejectQuestSheet(item: DecryptedQuestItem): void {
   controller.clearError();
   questActionMode.value = "reject";
@@ -183,16 +216,109 @@ function openRejectQuestSheet(item: DecryptedQuestItem): void {
 }
 
 async function handleQuestActionConfirm(payload: {
-  mode: "complete" | "reject";
+  mode: "complete" | "approve" | "reject";
   item: DecryptedQuestItem;
   note: string;
 }): Promise<void> {
   const ok =
     payload.mode === "complete"
       ? await controller.completeQuest(payload.item, payload.note)
-      : await controller.rejectQuest(payload.item, payload.note);
+      : payload.mode === "approve"
+        ? await controller.approveQuest(payload.item, payload.note)
+        : await controller.rejectQuest(payload.item, payload.note);
   if (ok) {
     questActionSheetOpen.value = false;
+  }
+}
+
+function openCreateRuleSheet(): void {
+  controller.clearError();
+  editingRule.value = null;
+  ruleSheetKey.value += 1;
+  ruleSheetOpen.value = true;
+}
+
+function openEditRuleSheet(item: DecryptedHouseRuleItem): void {
+  controller.clearError();
+  editingRule.value = item;
+  ruleSheetKey.value += 1;
+  ruleSheetOpen.value = true;
+}
+
+async function handleSaveRule(payload: {
+  ruleId: string | null;
+  draft: HouseRuleDraftInput;
+}): Promise<void> {
+  const ok = await controller.saveHouseRule(payload.ruleId, payload.draft);
+  if (ok) {
+    ruleSheetOpen.value = false;
+  }
+}
+
+async function handleDeleteRule(ruleId: string): Promise<void> {
+  const ok = await controller.deleteHouseRule(ruleId);
+  if (ok) {
+    ruleSheetOpen.value = false;
+  }
+}
+
+function openRuleSlipSheet(item: DecryptedHouseRuleItem): void {
+  controller.clearError();
+  slipRuleItem.value = item;
+  ruleSlipSheetKey.value += 1;
+  ruleSlipSheetOpen.value = true;
+}
+
+async function handleRecordRuleSlip(payload: {
+  item: DecryptedHouseRuleItem;
+  input: RuleSlipInput;
+}): Promise<void> {
+  const ok = await controller.recordRuleSlip(payload.item, payload.input);
+  if (ok) {
+    ruleSlipSheetOpen.value = false;
+  }
+}
+
+function openCreateMakeupSheet(): void {
+  controller.clearError();
+  makeupFormSheetKey.value += 1;
+  makeupFormSheetOpen.value = true;
+}
+
+async function handleCreateMakeup(draft: MakeupDraftInput): Promise<void> {
+  const ok = await controller.createMakeup(draft);
+  if (ok) {
+    makeupFormSheetOpen.value = false;
+  }
+}
+
+function openMakeupDoneNoteSheet(item: DecryptedMakeupItem): void {
+  controller.clearError();
+  makeupActionMode.value = "done";
+  makeupActionItem.value = item;
+  makeupActionSheetKey.value += 1;
+  makeupActionSheetOpen.value = true;
+}
+
+function openSendBackMakeupSheet(item: DecryptedMakeupItem): void {
+  controller.clearError();
+  makeupActionMode.value = "send_back";
+  makeupActionItem.value = item;
+  makeupActionSheetKey.value += 1;
+  makeupActionSheetOpen.value = true;
+}
+
+async function handleMakeupActionConfirm(payload: {
+  mode: "done" | "send_back";
+  item: DecryptedMakeupItem;
+  note: string;
+}): Promise<void> {
+  const ok =
+    payload.mode === "done"
+      ? await controller.submitMakeupDone(payload.item, payload.note)
+      : await controller.sendBackMakeup(payload.item, payload.note);
+  if (ok) {
+    makeupActionSheetOpen.value = false;
   }
 }
 
@@ -245,6 +371,28 @@ async function handleResolveRedemption(payload: {
   }
 }
 
+const updateAvailable = ref(false);
+let unsubscribeUpdates: (() => void) | null = null;
+
+function handleExportData(): void {
+  const json = controller.exportHouseholdJson();
+  if (json === null) {
+    return;
+  }
+  const dateStamp = new Date().toISOString().slice(0, 10);
+  const blob = new Blob([json], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = `starjar-backup-${dateStamp}.json`;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
+function handleApplyUpdate(): void {
+  void props.browserPush.applyUpdate();
+}
+
 function handleVisibilityChange(): void {
   if (document.hidden) {
     controller.lockOnBackground();
@@ -257,12 +405,19 @@ function handleWindowBlur(): void {
 
 onMounted(() => {
   void controller.start();
+  unsubscribeUpdates = props.browserPush.subscribeToUpdates(() => {
+    updateAvailable.value = true;
+  });
   document.addEventListener("visibilitychange", handleVisibilityChange);
   window.addEventListener("blur", handleWindowBlur);
 });
 
 onUnmounted(() => {
   controller.dispose();
+  if (unsubscribeUpdates !== null) {
+    unsubscribeUpdates();
+    unsubscribeUpdates = null;
+  }
   document.removeEventListener("visibilitychange", handleVisibilityChange);
   window.removeEventListener("blur", handleWindowBlur);
 });
@@ -313,6 +468,22 @@ onUnmounted(() => {
         />
 
         <OfflineBanner v-if="state.isOffline" :cached-at="state.cachedAt" />
+
+        <div
+          v-if="updateAvailable"
+          data-testid="sw-update-banner"
+          role="status"
+          class="flex items-center justify-between gap-3 rounded-2xl border border-accent/40 bg-accent-soft px-3.5 py-2.5 text-xs text-ink"
+        >
+          <span class="font-medium">Update ready</span>
+          <button
+            type="button"
+            class="rounded-xl bg-accent px-3 py-1 font-semibold text-accent-ink transition hover:opacity-90"
+            @click="handleApplyUpdate"
+          >
+            Reload
+          </button>
+        </div>
       </header>
 
       <AppCard v-if="state.loading">
@@ -364,17 +535,37 @@ onUnmounted(() => {
           :household="state.session.household"
           :profile="state.session.profile"
           :items="state.questItems"
-          :loading="state.loadingQuests"
+          :makeups="state.makeupItems"
+          :loading="state.loadingQuests || state.loadingMakeups"
           :busy="state.busy || state.isOffline"
           @open-create="openCreateQuestSheet"
           @open-edit="openEditQuestSheet"
           @archive="handleArchiveQuest"
           @open-complete="openCompleteQuestSheet"
           @approve="controller.approveQuest($event)"
+          @open-approve-note="openApproveQuestSheet"
           @open-reject="openRejectQuestSheet"
+          @open-create-makeup="openCreateMakeupSheet"
+          @submit-makeup-done="controller.submitMakeupDone($event)"
+          @open-makeup-done-note="openMakeupDoneNoteSheet"
+          @sign-off-makeup="controller.signOffMakeup($event)"
+          @open-send-back-makeup="openSendBackMakeupSheet"
         />
 
-        <RulesPage v-else-if="activeTab === 'rules'" />
+        <RulesPage
+          v-else-if="activeTab === 'rules'"
+          :current-slot="state.member.slot"
+          :household="state.session.household"
+          :profile="state.session.profile"
+          :items="state.ruleItems"
+          :loading="state.loadingRules"
+          :busy="state.busy || state.isOffline"
+          @open-create="openCreateRuleSheet"
+          @open-edit="openEditRuleSheet"
+          @delete="handleDeleteRule"
+          @bonus="controller.recordRuleBonus($event)"
+          @open-slip="openRuleSlipSheet"
+        />
 
         <ShopPage
           v-else-if="activeTab === 'rewards'"
@@ -416,6 +607,7 @@ onUnmounted(() => {
           :saved-notice="state.savedNotice"
           @save-profile="controller.updateProfile($event)"
           @open-role-swap="openRoleSwapSheet"
+          @export-data="handleExportData"
           @update-theme="controller.updateTheme($event)"
           @enable-pin="controller.enablePin($event.pin, $event.blurOnBackground)"
           @disable-pin="controller.disablePin()"
@@ -433,6 +625,7 @@ onUnmounted(() => {
           :error-message="state.errorMessage"
           @update:open="adjustSheetOpen = $event"
           @submit="handleAdjustPoints"
+          @save-presets="controller.saveQuickNotes($event)"
         />
 
         <RoleSwapSheet
@@ -469,6 +662,51 @@ onUnmounted(() => {
           :error-message="state.errorMessage"
           @update:open="questActionSheetOpen = $event"
           @confirm="handleQuestActionConfirm"
+        />
+
+        <RuleFormSheet
+          :key="ruleSheetKey"
+          :open="ruleSheetOpen"
+          :editing-item="editingRule"
+          :profile="state.session.profile"
+          :busy="state.busy"
+          :error-message="state.errorMessage"
+          @update:open="ruleSheetOpen = $event"
+          @submit="handleSaveRule"
+          @delete="handleDeleteRule"
+        />
+
+        <RuleSlipSheet
+          :key="ruleSlipSheetKey"
+          :open="ruleSlipSheetOpen"
+          :item="slipRuleItem"
+          :profile="state.session.profile"
+          :busy="state.busy"
+          :error-message="state.errorMessage"
+          @update:open="ruleSlipSheetOpen = $event"
+          @submit="handleRecordRuleSlip"
+        />
+
+        <MakeupFormSheet
+          :key="makeupFormSheetKey"
+          :open="makeupFormSheetOpen"
+          :profile="state.session.profile"
+          :busy="state.busy"
+          :error-message="state.errorMessage"
+          @update:open="makeupFormSheetOpen = $event"
+          @submit="handleCreateMakeup"
+        />
+
+        <MakeupActionSheet
+          :key="makeupActionSheetKey"
+          :open="makeupActionSheetOpen"
+          :mode="makeupActionMode"
+          :item="makeupActionItem"
+          :profile="state.session.profile"
+          :busy="state.busy"
+          :error-message="state.errorMessage"
+          @update:open="makeupActionSheetOpen = $event"
+          @confirm="handleMakeupActionConfirm"
         />
 
         <RewardFormSheet

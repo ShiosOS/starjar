@@ -73,6 +73,74 @@ export function createBrowserPushManager(): BrowserPushPort {
       await ensureRegistration();
     },
 
+    subscribeToUpdates(onUpdateAvailable: () => void): () => void {
+      if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) {
+        return () => undefined;
+      }
+      let active = true;
+      let attachedReg: ServiceWorkerRegistration | null = null;
+
+      function notifyIfWaiting(reg: ServiceWorkerRegistration): void {
+        if (!active) {
+          return;
+        }
+        if (reg.waiting !== null && navigator.serviceWorker.controller !== null) {
+          onUpdateAvailable();
+        }
+      }
+
+      function handleUpdateFound(): void {
+        if (attachedReg === null) {
+          return;
+        }
+        const installing = attachedReg.installing;
+        if (installing === null) {
+          return;
+        }
+        installing.addEventListener("statechange", () => {
+          if (attachedReg !== null && installing.state === "installed") {
+            notifyIfWaiting(attachedReg);
+          }
+        });
+      }
+
+      void ensureRegistration().then((reg) => {
+        if (!active || reg === null) {
+          return;
+        }
+        attachedReg = reg;
+        notifyIfWaiting(reg);
+        reg.addEventListener("updatefound", handleUpdateFound);
+      });
+
+      return () => {
+        active = false;
+        if (attachedReg !== null) {
+          attachedReg.removeEventListener("updatefound", handleUpdateFound);
+        }
+      };
+    },
+
+    async applyUpdate(): Promise<void> {
+      if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) {
+        return;
+      }
+      const reg = await ensureRegistration();
+      if (reg?.waiting === undefined || reg.waiting === null) {
+        if (typeof window !== "undefined") {
+          window.location.reload();
+        }
+        return;
+      }
+      const reloadOnce = (): void => {
+        if (typeof window !== "undefined") {
+          window.location.reload();
+        }
+      };
+      navigator.serviceWorker.addEventListener("controllerchange", reloadOnce, { once: true });
+      reg.waiting.postMessage({ type: "SKIP_WAITING" });
+    },
+
     async getCurrentSubscription(): Promise<BrowserPushSubscriptionKeys | null> {
       if (!this.isSupported()) {
         return null;

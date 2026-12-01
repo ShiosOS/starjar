@@ -8,14 +8,17 @@ import {
   type PushSubscriptionRecord,
 } from "../domain/notifications/notification-event";
 import type { CipherEnvelope } from "../domain/privacy/cipher-envelope";
+import { MAKEUP_STATUSES, type MakeupSnapshot } from "../domain/makeups/makeup";
 import { QUEST_STATUSES, type QuestSnapshot } from "../domain/quests/quest";
 import type { RecurrenceSchedule, WeekdayNumber } from "../domain/quests/recurrence";
 import { REDEMPTION_STATUSES, type RedemptionSnapshot } from "../domain/rewards/redemption";
 import type { RewardSnapshot } from "../domain/rewards/reward";
+import type { HouseRuleSnapshot } from "../domain/rules/house-rule";
 
 const memberSlotSchema = v.picklist(MEMBER_SLOTS);
 const activityTypeSchema = v.picklist(ACTIVITY_TYPES);
 const questStatusSchema = v.picklist(QUEST_STATUSES);
+const makeupStatusSchema = v.picklist(MAKEUP_STATUSES);
 const redemptionStatusSchema = v.picklist(REDEMPTION_STATUSES);
 const notificationEventSchema =
   v.picklist<readonly NotificationEventType[]>(ALL_NOTIFICATION_EVENTS);
@@ -102,6 +105,7 @@ const questSnapshotSchema: v.GenericSchema<QuestSnapshot> = v.object({
   pendingSubmissionId: v.nullable(v.string()),
   pendingNoteEnc: v.nullable(cipherEnvelopeSchema),
   lastRejectionNoteEnc: v.nullable(cipherEnvelopeSchema),
+  lastApprovalNoteEnc: v.nullable(cipherEnvelopeSchema),
   sortOrder: v.number(),
   createdAt: v.number(),
   updatedAt: v.number(),
@@ -246,6 +250,7 @@ export const completeQuestBodySchema = v.object({
 
 export const approveQuestBodySchema = v.object({
   entryId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  encryptedApprovalNote: v.optional(v.nullable(cipherEnvelopeSchema)),
   encryptedActivityMeta: v.nullable(cipherEnvelopeSchema),
 });
 
@@ -301,4 +306,96 @@ export const notifyPushBodySchema = v.object({
   eventId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
   eventType: notificationEventSchema,
   encryptedEnvelope: cipherEnvelopeSchema,
+});
+
+const houseRuleSnapshotSchema: v.GenericSchema<HouseRuleSnapshot> = v.object({
+  id: v.string(),
+  encryptedPayload: cipherEnvelopeSchema,
+  defaultBonusPoints: v.nullable(v.number()),
+  defaultDeductionPoints: v.nullable(v.number()),
+  sortOrder: v.number(),
+  createdAt: v.number(),
+  updatedAt: v.number(),
+});
+
+export const houseRuleListDtoSchema = v.object({
+  rules: v.array(houseRuleSnapshotSchema),
+});
+
+export const houseRuleMutationDtoSchema = v.object({
+  rule: houseRuleSnapshotSchema,
+  version: v.number(),
+});
+
+export const deleteHouseRuleDtoSchema = v.object({
+  deleted: v.boolean(),
+  version: v.number(),
+});
+
+export const createHouseRuleBodySchema = v.object({
+  id: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  encryptedPayload: cipherEnvelopeSchema,
+  defaultBonusPoints: v.nullable(
+    v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(1_000_000)),
+  ),
+  defaultDeductionPoints: v.nullable(
+    v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(1_000_000)),
+  ),
+});
+
+export const updateHouseRuleBodySchema = v.object({
+  encryptedPayload: cipherEnvelopeSchema,
+  defaultBonusPoints: v.nullable(
+    v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(1_000_000)),
+  ),
+  defaultDeductionPoints: v.nullable(
+    v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(1_000_000)),
+  ),
+});
+
+const makeupSnapshotSchema: v.GenericSchema<MakeupSnapshot> = v.object({
+  id: v.string(),
+  ruleId: v.nullable(v.string()),
+  encryptedPayload: cipherEnvelopeSchema,
+  pointsRestored: v.number(),
+  status: makeupStatusSchema,
+  pendingNoteEnc: v.nullable(cipherEnvelopeSchema),
+  lastFeedbackNoteEnc: v.nullable(cipherEnvelopeSchema),
+  createdAt: v.number(),
+  updatedAt: v.number(),
+});
+
+export const makeupListDtoSchema = v.object({
+  makeups: v.array(makeupSnapshotSchema),
+});
+
+export const makeupMutationDtoSchema = v.object({
+  makeup: makeupSnapshotSchema,
+  version: v.number(),
+});
+
+export const makeupActionResponseSchema = v.object({
+  household: householdSnapshotSchema,
+  makeup: makeupSnapshotSchema,
+  entry: v.nullable(activityEntrySchema),
+});
+
+export const createMakeupBodySchema = v.object({
+  id: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  ruleId: v.nullable(v.pipe(v.string(), v.minLength(1), v.maxLength(64))),
+  encryptedPayload: cipherEnvelopeSchema,
+  pointsRestored: v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(1_000_000)),
+});
+
+export const submitMakeupBodySchema = v.object({
+  encryptedNote: v.nullable(cipherEnvelopeSchema),
+});
+
+export const signOffMakeupBodySchema = v.object({
+  entryId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  encryptedActivityMeta: v.nullable(cipherEnvelopeSchema),
+});
+
+export const sendBackMakeupBodySchema = v.object({
+  encryptedFeedbackNote: v.nullable(cipherEnvelopeSchema),
 });

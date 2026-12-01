@@ -84,5 +84,11 @@ describe("Story 1.1: iOS & Android PWA Icons, Manifest, and Mobile Viewport", ()
     expect(html).toContain('rel="apple-touch-icon"');
     expect(html).toContain("/icons/apple-touch-icon-180.png");
     expect(html).toContain("/manifest.webmanifest");
+    expect(html).toContain("<title>Starjar</title>");
+
+    const headers = readFileSync(resolve(rootDir, "public/_headers"), "utf8");
+    expect(headers).toContain("Content-Security-Policy:");
+    expect(headers).toContain("X-Content-Type-Options: nosniff");
+    expect(headers).toContain("X-Frame-Options: DENY");
   });
 });

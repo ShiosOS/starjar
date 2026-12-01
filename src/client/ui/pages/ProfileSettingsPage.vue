@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowLeftRight, KeyRound, SlidersHorizontal } from "@lucide/vue";
+import { ArrowLeftRight, Download, KeyRound, SlidersHorizontal } from "@lucide/vue";
 import { computed, ref } from "vue";
 import type {
   PrivacyLockConfig,
@@ -36,6 +36,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   saveProfile: [profile: HouseholdProfile];
   openRoleSwap: [];
+  exportData: [];
   updateTheme: [preference: ThemePreference];
   enablePin: [payload: { pin: string; blurOnBackground: boolean }];
   disablePin: [];
@@ -94,12 +95,24 @@ function submitProfile(): void {
         <h2 class="text-sm font-semibold text-ink">Add Another Device</h2>
       </div>
       <p class="text-xs leading-relaxed text-ink-subtle">
-        Show a QR code to link another phone or save your Backup Code somewhere safe.
+        Show a QR code to link another phone, save your Backup Code, or download a local copy of
+        your household data.
       </p>
-      <AppButton variant="secondary" size="sm" @click="showPairing = !showPairing">
-        <KeyRound class="mr-1.5 h-3.5 w-3.5" />
-        {{ showPairing ? "Hide Backup Code" : "Show Pairing QR & Backup Code" }}
-      </AppButton>
+      <div class="flex flex-wrap items-center gap-2">
+        <AppButton variant="secondary" size="sm" @click="showPairing = !showPairing">
+          <KeyRound class="mr-1.5 h-3.5 w-3.5" />
+          {{ showPairing ? "Hide Backup Code" : "Show Pairing QR & Backup Code" }}
+        </AppButton>
+        <AppButton
+          variant="secondary"
+          size="sm"
+          data-testid="export-data-button"
+          @click="emit('exportData')"
+        >
+          <Download class="mr-1.5 h-3.5 w-3.5" />
+          Export Data
+        </AppButton>
+      </div>
     </AppCard>
 
     <PairingKeyModal v-if="showPairing" @close="showPairing = false" />

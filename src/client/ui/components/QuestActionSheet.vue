@@ -7,9 +7,11 @@ import AppButton from "./ui/AppButton.vue";
 import AppInput from "./ui/AppInput.vue";
 import AppSheet from "./ui/AppSheet.vue";
 
+type QuestActionMode = "complete" | "approve" | "reject";
+
 const props = defineProps<{
   open: boolean;
-  mode: "complete" | "reject";
+  mode: QuestActionMode;
   item: DecryptedQuestItem | null;
   profile: HouseholdProfile;
   busy: boolean;
@@ -18,10 +20,51 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   "update:open": [value: boolean];
-  confirm: [payload: { mode: "complete" | "reject"; item: DecryptedQuestItem; note: string }];
+  confirm: [payload: { mode: QuestActionMode; item: DecryptedQuestItem; note: string }];
 }>();
 
 const note = ref("");
+
+function sheetTitle(): string {
+  if (props.mode === "approve") {
+    return "Approve with Note";
+  }
+  if (props.mode === "reject") {
+    return "Send Task Back";
+  }
+  return props.item?.quest.requiresApproval ? "Submit Task" : "Complete Task";
+}
+
+function inputLabel(): string {
+  if (props.mode === "approve") {
+    return "Encouraging note";
+  }
+  return props.mode === "complete" ? "Note" : "Feedback";
+}
+
+function inputPlaceholder(): string {
+  if (props.mode === "approve") {
+    return "Great job cleaning up!";
+  }
+  return props.mode === "complete"
+    ? "All done and tidied up!"
+    : "Almost there — please wipe down the counter too";
+}
+
+function submitLabel(item: DecryptedQuestItem): string {
+  if (props.busy) {
+    return "Saving...";
+  }
+  if (props.mode === "approve") {
+    return `Approve +${item.quest.points} ${props.profile.currencyName}`;
+  }
+  if (props.mode === "reject") {
+    return "Send Back";
+  }
+  return item.quest.requiresApproval
+    ? "Submit Task"
+    : `Done · +${item.quest.points} ${props.profile.currencyName}`;
+}
 
 function submitForm(): void {
   if (props.item === null) {
@@ -38,13 +81,7 @@ function submitForm(): void {
 <template>
   <AppSheet
     :open="open && item !== null"
-    :title="
-      mode === 'complete'
-        ? item?.quest.requiresApproval
-          ? 'Submit Task'
-          : 'Complete Task'
-        : 'Send Task Back'
-    "
+    :title="sheetTitle()"
     @update:open="emit('update:open', $event)"
   >
     <form v-if="item !== null" class="space-y-4" @submit.prevent="submitForm">
@@ -58,7 +95,7 @@ function submitForm(): void {
           </span>
         </div>
         <p
-          v-if="mode === 'reject' && item.pendingNote !== null"
+          v-if="(mode === 'reject' || mode === 'approve') && item.pendingNote !== null"
           class="mt-2 rounded-xl bg-surface-card px-3 py-2 text-xs text-ink-muted"
         >
           Note: &ldquo;{{ item.pendingNote }}&rdquo;
@@ -68,12 +105,8 @@ function submitForm(): void {
       <AppInput
         id="quest-action-note"
         v-model="note"
-        :label="mode === 'complete' ? 'Note' : 'Feedback'"
-        :placeholder="
-          mode === 'complete'
-            ? 'All done and tidied up!'
-            : 'Almost there — please wipe down the counter too'
-        "
+        :label="inputLabel()"
+        :placeholder="inputPlaceholder()"
         :maxlength="280"
         :disabled="busy"
       />
@@ -84,21 +117,13 @@ function submitForm(): void {
 
       <AppButton
         type="submit"
-        :variant="mode === 'complete' ? 'primary' : 'danger'"
+        :variant="mode === 'reject' ? 'danger' : 'primary'"
         block
         :disabled="busy"
       >
-        <Check v-if="mode === 'complete'" class="mr-1.5 h-4 w-4" />
-        <RotateCcw v-else class="mr-1.5 h-4 w-4" />
-        {{
-          busy
-            ? "Saving..."
-            : mode === "complete"
-              ? item.quest.requiresApproval
-                ? "Submit Task"
-                : `Done · +${item.quest.points} ${profile.currencyName}`
-              : "Send Back"
-        }}
+        <RotateCcw v-if="mode === 'reject'" class="mr-1.5 h-4 w-4" />
+        <Check v-else class="mr-1.5 h-4 w-4" />
+        {{ submitLabel(item) }}
       </AppButton>
     </form>
   </AppSheet>

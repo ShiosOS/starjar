@@ -1,113 +1,77 @@
 # Deploying Starjar ($0/month on Cloudflare)
 
-**Starjar** runs as a single Cloudflare Workers deployment with SQLite-backed Durable Objects, WebSocket Hibernation, Cloudflare Access Zero Trust authentication, and locally decrypted Web Push notifications — completely free on Cloudflare's Free plan for a two-person household.
-
----
+Starjar deploys as one Cloudflare Worker backed by a SQLite Durable Object, WebSocket Hibernation, Cloudflare Access authentication, and locally decrypted Web Push notifications. For a two-person household it fits well inside Cloudflare's free tier.
 
 ## Prerequisites
 
-1. A free [Cloudflare](https://dash.cloudflare.com/) account.
-2. A custom domain managed by Cloudflare DNS (e.g. `points.yourdomain.com`).
-3. Node.js 22+ and `pnpm` installed locally (`pnpm install`).
-4. Authenticated Wrangler CLI:
+1. A free [Cloudflare](https://dash.cloudflare.com/) account with a custom domain managed by Cloudflare DNS (e.g. `starjar.yourdomain.com`).
+2. Node.js 22+ and `pnpm` (`pnpm install`).
+3. Wrangler logged into your Cloudflare account:
    ```bash
    pnpm wrangler login
    ```
 
----
+## 1. Create a 2-Email Cloudflare Access Policy
 
-## 1. Bind Your Custom Domain (`workers_dev = false`)
-
-`wrangler.jsonc` intentionally sets `"workers_dev": false` so the Worker is never exposed on an unprotected `*.workers.dev` URL. Add a `routes` entry to `wrangler.jsonc` pointing to your custom domain:
-
-```jsonc
-{
-  "routes": [
-    {
-      "pattern": "points.yourdomain.com",
-      "custom_domain": true,
-    },
-  ],
-}
-```
-
----
-
-## 2. Configure Cloudflare Access (Zero Trust 2-Email Allowlist)
-
-1. Open **Cloudflare Dashboard → Zero Trust → Access → Applications → Add an application → Self-hosted**.
+1. In **Cloudflare Dashboard → Zero Trust → Access → Applications**, choose **Add an application → Self-hosted**.
 2. Set:
    - **Application name**: `Starjar`
-   - **Subdomain / Domain**: `points.yourdomain.com`
-   - **Session duration**: `1 month` (recommended for smooth iOS/Android Home Screen PWA usage)
-3. Add a single **Allow** policy restricting access to **Emails** containing ONLY your two email addresses:
-   - Member A's email
-   - Member B's email
-4. Copy two values from the saved application:
-   - **Application Audience (AUD) Tag** → `CF_ACCESS_AUD`
-   - **Team Domain** (e.g. `yourteam.cloudflareaccess.com`) → `ACCESS_TEAM_DOMAIN`
+   - **Subdomain / Domain**: `starjar.yourdomain.com`
+   - **Session duration**: `1 month` (avoids repeated OTP prompts on Home Screen PWAs)
+3. Add a single **Allow** policy with **Emails** restricted to your two household email addresses (`MEMBER_A_EMAIL` and `MEMBER_B_EMAIL`).
+4. Note two values from the saved application:
+   - **Application Audience (AUD) Tag** (`CF_ACCESS_AUD`)
+   - **Team Domain** (`ACCESS_TEAM_DOMAIN`, e.g. `yourteam.cloudflareaccess.com`)
 
-> **Fail-Closed Security**: Every `/api/*` request cryptographically verifies the `Cf-Access-Jwt-Assertion` JWT against your team's JWKS, checks `aud`, and maps the verified email to `member_a` or `member_b`. Any unauthorized or misconfigured request returns `404 Not Found`.
+> Every `/api/*` request verifies the `Cf-Access-Jwt-Assertion` JWT signature against your team's JWKS and checks `aud` and email. Missing or invalid requests fail closed with `404 Not Found`.
 
----
-
-## 3. Generate VAPID Keys for Encrypted Web Push
-
-Run the included zero-dependency RFC 8292 P-256 generator:
+## 2. Run the Interactive Setup Wizard (Recommended)
 
 ```bash
-pnpm vapid:generate
+pnpm setup
 ```
 
-Keep the generated `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` handy for the next step. (Push payloads are AES-256-GCM encrypted on the sending phone and decrypted locally by the receiving phone's Service Worker; neither Cloudflare nor Apple/Google sees your notification text.)
+`pnpm setup` asks for your custom domain, two member emails, Access AUD/team domain, and push contact URI, then:
 
----
+1. Writes a gitignored `wrangler.local.jsonc` bound to your custom domain (`workers_dev: false`), so future `git pull` updates never conflict.
+2. Generates RFC 8292 P-256 VAPID push keys.
+3. Builds and deploys the Worker + Durable Object SQLite schema.
+4. Uploads all 7 Wrangler secrets over stdin.
 
-## 4. Set Production Wrangler Secrets
-
-Configure all 7 secrets in Cloudflare Workers:
+### Updating Later
 
 ```bash
-pnpm wrangler secret put MEMBER_A_EMAIL
-pnpm wrangler secret put MEMBER_B_EMAIL
-pnpm wrangler secret put CF_ACCESS_AUD
-pnpm wrangler secret put ACCESS_TEAM_DOMAIN
-pnpm wrangler secret put VAPID_PUBLIC_KEY
-pnpm wrangler secret put VAPID_PRIVATE_KEY
-pnpm wrangler secret put VAPID_SUBJECT
+git pull
+pnpm install
+pnpm build
+pnpm wrangler deploy --config wrangler.local.jsonc
 ```
 
-For `VAPID_SUBJECT`, use a `mailto:` or `https:` contact URI such as `mailto:you@yourdomain.com`.
+## Manual Setup (Alternative)
 
-> **Never set `DEV_AUTH_BYPASS`** in production. It is only intended for local `.dev.vars` development and is ignored unless explicitly set to `"true"`.
+If you prefer configuring secrets by hand:
 
----
+1. Copy `wrangler.jsonc` to `wrangler.local.jsonc`, add `"directory": "./dist/client"` inside `"assets"`, and add your custom domain route:
+   ```jsonc
+   "routes": [{ "pattern": "starjar.yourdomain.com", "custom_domain": true }]
+   ```
+2. Generate VAPID keys (`pnpm vapid:generate`).
+3. Upload secrets with `--config wrangler.local.jsonc`:
+   ```bash
+   for secret in MEMBER_A_EMAIL MEMBER_B_EMAIL CF_ACCESS_AUD ACCESS_TEAM_DOMAIN VAPID_PUBLIC_KEY VAPID_PRIVATE_KEY VAPID_SUBJECT; do
+     pnpm wrangler secret put "$secret" --config wrangler.local.jsonc
+   done
+   ```
+4. Build and deploy:
+   ```bash
+   pnpm check
+   pnpm wrangler deploy --config wrangler.local.jsonc
+   ```
 
-## 5. Deploy in One Command
+> Never set `DEV_AUTH_BYPASS` in production. It is only for local `.dev.vars` development and is ignored unless explicitly `"true"`.
 
-Verify tests and build, then deploy:
+## 3. Install & Pair Both Phones
 
-```bash
-pnpm check
-pnpm deploy
-```
-
-Wrangler builds the Vue 3 PWA assets + Worker bundle and deploys the `HouseholdDurableObject` SQLite migration automatically.
-
----
-
-## 6. Install & Pair Both Phones (iOS & Android)
-
-1. **Member A**:
-   - Open `https://points.yourdomain.com` in Safari (iOS) or Chrome (Android).
-   - Sign in with your Cloudflare Access email OTP.
-   - **iOS**: Tap **Share → Add to Home Screen**, then open **Starjar** from your Home Screen (required by iOS for Web Push and persistent IndexedDB).
-   - **Android**: Tap **Install App** when prompted (or Chrome menu → **Add to Home screen**).
-   - Complete onboarding to generate your 256-bit household encryption key, save your **Recovery Key** in a password manager, and keep the **Pairing QR Code** open.
-2. **Member B**:
-   - Install the PWA on your phone and sign in with your Cloudflare Access email OTP.
-   - Tap **Scan Pairing QR Code** (or paste the Recovery Key) to pair your device and verify the key fingerprint.
-3. **Optional Privacy & Personalization (Per Device)**:
-   - Open **Settings → Encrypted Notifications** and tap **Enable Notifications** (and optionally toggle **Discreet Lock-Screen Mode** with custom cover text).
-   - Open **Settings → Appearance** to choose **Warm Playful** or **Minimal Neutral** and **Dark** or **Light** mode.
-   - Open **Settings → On-Device Privacy Lock** to enable automatic background-blur and/or a salted 4-digit on-device PIN.
+1. **Member A**: Open `https://starjar.yourdomain.com`, sign in via Cloudflare Access email OTP, add Starjar to your Home Screen (required on iOS for Web Push and persistent IndexedDB), start the household, and save your **Backup Code** in a password manager.
+2. **Member B**: Install Starjar on your Home Screen, sign in, and scan Member A's **Pairing QR** (or paste the Backup Code).
+3. **Optional per-device settings**: Enable **Notifications** (with optional **Discreet Mode**), pick **Appearance** (Minimal or Warm, Light or Dark), or enable an **On-Device PIN / Background Blur** lock.

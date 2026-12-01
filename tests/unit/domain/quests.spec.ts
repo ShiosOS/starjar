@@ -215,9 +215,15 @@ describe("Quest domain aggregate & RecurrenceSchedule", () => {
       pendingNoteEnc: null,
       nowMs: now + 3000,
     });
-    quest.approve(now + 4000);
+    quest.approve(now + 4000, UPDATED_PAYLOAD);
     expect(quest.toSnapshot().status).toBe("completed");
     expect(quest.toSnapshot().streakCount).toBe(1);
     expect(quest.toSnapshot().lastRejectionNoteEnc).toBeNull();
+    expect(quest.toSnapshot().lastApprovalNoteEnc).toEqual(UPDATED_PAYLOAD);
+
+    // Next weekday cycle clears lastApprovalNoteEnc when reopening
+    expect(quest.syncCycle(Date.UTC(2026, 11, 2, 18, 0, 0), "UTC")).toBe(true);
+    expect(quest.toSnapshot().status).toBe("open");
+    expect(quest.toSnapshot().lastApprovalNoteEnc).toBeNull();
   });
 });

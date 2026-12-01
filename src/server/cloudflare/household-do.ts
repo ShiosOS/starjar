@@ -18,6 +18,20 @@ import {
   type UpdateHouseholdProfileCommand,
 } from "../use-cases/household";
 import {
+  createMakeup,
+  listMakeups,
+  sendBackMakeup,
+  signOffMakeup,
+  submitMakeupDone,
+  type CreateMakeupCommand,
+  type MakeupActionResult,
+  type MakeupListDto,
+  type MakeupMutationDto,
+  type SendBackMakeupCommand,
+  type SignOffMakeupCommand,
+  type SubmitMakeupDoneCommand,
+} from "../use-cases/makeups";
+import {
   dispatchEncryptedPush,
   listMyPushSubscriptions,
   registerPushSubscription,
@@ -61,6 +75,18 @@ import {
   type ShopDto,
   type UpdateRewardCommand,
 } from "../use-cases/rewards";
+import {
+  createHouseRule,
+  deleteHouseRule,
+  listHouseRules,
+  updateHouseRule,
+  type CreateHouseRuleCommand,
+  type DeleteHouseRuleCommand,
+  type DeleteHouseRuleDto,
+  type HouseRuleListDto,
+  type HouseRuleMutationDto,
+  type UpdateHouseRuleCommand,
+} from "../use-cases/rules";
 import type { MemberSlot } from "../../shared/domain/household/member-slot";
 import type { PushSubscriptionRecord } from "../../shared/domain/notifications/notification-event";
 import { DomainError, type DomainErrorCode } from "../../shared/domain/shared/errors";
@@ -199,6 +225,63 @@ export class HouseholdDurableObject extends DurableObject<Env> {
   public rejectQuest(command: RejectQuestCommand): DoResult<QuestActionResult> {
     return this.#runMutation(
       (nowMs) => rejectQuest(this.#uow, command, nowMs),
+      (data) => (data.replayed ? null : data.household.version),
+    );
+  }
+
+  public listHouseRules(): DoResult<HouseRuleListDto> {
+    return this.#runAction(() => listHouseRules(this.#uow));
+  }
+
+  public createHouseRule(command: CreateHouseRuleCommand): DoResult<HouseRuleMutationDto> {
+    return this.#runMutation(
+      (nowMs) => createHouseRule(this.#uow, command, nowMs),
+      (data) => data.version,
+    );
+  }
+
+  public updateHouseRule(command: UpdateHouseRuleCommand): DoResult<HouseRuleMutationDto> {
+    return this.#runMutation(
+      (nowMs) => updateHouseRule(this.#uow, command, nowMs),
+      (data) => data.version,
+    );
+  }
+
+  public deleteHouseRule(command: DeleteHouseRuleCommand): DoResult<DeleteHouseRuleDto> {
+    return this.#runMutation(
+      (nowMs) => deleteHouseRule(this.#uow, command, nowMs),
+      (data) => data.version,
+    );
+  }
+
+  public listMakeups(includeCleared?: boolean): DoResult<MakeupListDto> {
+    return this.#runAction(() => listMakeups(this.#uow, includeCleared));
+  }
+
+  public createMakeup(command: CreateMakeupCommand): DoResult<MakeupMutationDto> {
+    return this.#runMutation(
+      (nowMs) => createMakeup(this.#uow, command, nowMs),
+      (data) => data.version,
+    );
+  }
+
+  public submitMakeupDone(command: SubmitMakeupDoneCommand): DoResult<MakeupActionResult> {
+    return this.#runMutation(
+      (nowMs) => submitMakeupDone(this.#uow, command, nowMs),
+      (data) => (data.replayed ? null : data.household.version),
+    );
+  }
+
+  public signOffMakeup(command: SignOffMakeupCommand): DoResult<MakeupActionResult> {
+    return this.#runMutation(
+      (nowMs) => signOffMakeup(this.#uow, command, nowMs),
+      (data) => (data.replayed ? null : data.household.version),
+    );
+  }
+
+  public sendBackMakeup(command: SendBackMakeupCommand): DoResult<MakeupActionResult> {
+    return this.#runMutation(
+      (nowMs) => sendBackMakeup(this.#uow, command, nowMs),
       (data) => (data.replayed ? null : data.household.version),
     );
   }

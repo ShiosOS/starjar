@@ -42,15 +42,19 @@ import {
   type NotificationEventType,
   type PushSubscriptionRecord,
 } from "../../../src/shared/domain/notifications/notification-event";
+import type { MakeupSnapshot } from "../../../src/shared/domain/makeups/makeup";
 import type { QuestSnapshot } from "../../../src/shared/domain/quests/quest";
 import type { RedemptionSnapshot } from "../../../src/shared/domain/rewards/redemption";
 import type { RewardSnapshot } from "../../../src/shared/domain/rewards/reward";
+import type { HouseRuleSnapshot } from "../../../src/shared/domain/rules/house-rule";
 
 interface FakeBackend {
   member: AuthenticatedMember;
   household: HouseholdSnapshot | null;
   activity: ActivityEntry[];
   quests: QuestSnapshot[];
+  rules: HouseRuleSnapshot[];
+  makeups: MakeupSnapshot[];
   rewards: RewardSnapshot[];
   redemptions: RedemptionSnapshot[];
   pushSubscriptions: PushSubscriptionRecord[];
@@ -79,6 +83,8 @@ function createTestHarness() {
     household: null,
     activity: [],
     quests: [],
+    rules: [],
+    makeups: [],
     rewards: [],
     redemptions: [],
     pushSubscriptions: [],
@@ -249,6 +255,7 @@ function createTestHarness() {
         pendingSubmissionId: null,
         pendingNoteEnc: null,
         lastRejectionNoteEnc: null,
+        lastApprovalNoteEnc: null,
         sortOrder: backend.quests.length,
         createdAt: nowMs,
         updatedAt: nowMs,
@@ -281,7 +288,12 @@ function createTestHarness() {
       if (existing === undefined) {
         throw new Error("Quest not found");
       }
-      const archived: QuestSnapshot = { ...existing, status: "archived", updatedAt: nowMs };
+      const archived: QuestSnapshot = {
+        ...existing,
+        status: "archived",
+        lastApprovalNoteEnc: null,
+        updatedAt: nowMs,
+      };
       backend.quests[idx] = archived;
       return Promise.resolve({ quest: archived, version: next.version });
     },
@@ -297,6 +309,7 @@ function createTestHarness() {
           status: "pending_approval",
           pendingSubmissionId: req.submissionId,
           pendingNoteEnc: req.encryptedNote,
+          lastApprovalNoteEnc: null,
           updatedAt: nowMs + 1000,
         };
         backend.quests[idx] = pending;
@@ -322,6 +335,7 @@ function createTestHarness() {
         status: "completed",
         streakCount: existing.streakCount + 1,
         lastCompletedCycle: existing.currentCycleKey,
+        lastApprovalNoteEnc: null,
         updatedAt: nowMs + 1000,
       };
       backend.quests[idx] = done;
@@ -354,6 +368,7 @@ function createTestHarness() {
         streakCount: existing.streakCount + 1,
         pendingSubmissionId: null,
         pendingNoteEnc: null,
+        lastApprovalNoteEnc: req.encryptedApprovalNote ?? null,
         updatedAt: nowMs + 1000,
       };
       backend.quests[idx] = done;
@@ -377,6 +392,132 @@ function createTestHarness() {
       backend.quests[idx] = rejected;
       const next = bumpHousehold(() => ({}));
       return Promise.resolve({ household: next, quest: rejected, entry: null });
+    },
+    listHouseRules() {
+      return Promise.resolve({ rules: [...backend.rules] });
+    },
+    createHouseRule(req) {
+      const next = bumpHousehold(() => ({}));
+      const rule: HouseRuleSnapshot = {
+        id: req.id,
+        encryptedPayload: req.encryptedPayload,
+        defaultBonusPoints: req.defaultBonusPoints,
+        defaultDeductionPoints: req.defaultDeductionPoints,
+        sortOrder: backend.rules.length + 1,
+        createdAt: nowMs,
+        updatedAt: nowMs,
+      };
+      backend.rules.push(rule);
+      return Promise.resolve({ rule, version: next.version });
+    },
+    updateHouseRule(ruleId, req) {
+      const next = bumpHousehold(() => ({}));
+      const idx = backend.rules.findIndex((r) => r.id === ruleId);
+      const existing = backend.rules[idx];
+      if (existing === undefined) {
+        throw new Error("House rule not found");
+      }
+      const updated: HouseRuleSnapshot = {
+        ...existing,
+        encryptedPayload: req.encryptedPayload,
+        defaultBonusPoints: req.defaultBonusPoints,
+        defaultDeductionPoints: req.defaultDeductionPoints,
+        updatedAt: nowMs,
+      };
+      backend.rules[idx] = updated;
+      return Promise.resolve({ rule: updated, version: next.version });
+    },
+    deleteHouseRule(ruleId) {
+      const next = bumpHousehold(() => ({}));
+      backend.rules = backend.rules.filter((r) => r.id !== ruleId);
+      return Promise.resolve({ deleted: true, version: next.version });
+    },
+    listMakeups(includeCleared = false) {
+      const makeups = includeCleared
+        ? backend.makeups
+        : backend.makeups.filter((m) => m.status !== "cleared");
+      return Promise.resolve({ makeups: [...makeups] });
+    },
+    createMakeup(req) {
+      const next = bumpHousehold(() => ({}));
+      const makeup: MakeupSnapshot = {
+        id: req.id,
+        ruleId: req.ruleId,
+        encryptedPayload: req.encryptedPayload,
+        pointsRestored: req.pointsRestored,
+        status: "open",
+        pendingNoteEnc: null,
+        lastFeedbackNoteEnc: null,
+        createdAt: nowMs,
+        updatedAt: nowMs,
+      };
+      backend.makeups.push(makeup);
+      return Promise.resolve({ makeup, version: next.version });
+    },
+    submitMakeupDone(makeupId, req) {
+      const idx = backend.makeups.findIndex((m) => m.id === makeupId);
+      const existing = backend.makeups[idx];
+      if (existing === undefined) {
+        throw new Error("Make-up not found");
+      }
+      const submitted: MakeupSnapshot = {
+        ...existing,
+        status: "pending_signoff",
+        pendingNoteEnc: req.encryptedNote,
+        lastFeedbackNoteEnc: null,
+        updatedAt: nowMs + 1000,
+      };
+      backend.makeups[idx] = submitted;
+      const next = bumpHousehold(() => ({}));
+      return Promise.resolve({ household: next, makeup: submitted, entry: null });
+    },
+    signOffMakeup(makeupId, req) {
+      const idx = backend.makeups.findIndex((m) => m.id === makeupId);
+      const existing = backend.makeups[idx];
+      if (existing === undefined || backend.household === null) {
+        throw new Error("Make-up not found");
+      }
+      const nextBalance = backend.household.balance + existing.pointsRestored;
+      seqCounter += 1;
+      const entry: ActivityEntry = {
+        seq: seqCounter,
+        id: req.entryId,
+        entryType: "makeup_cleared",
+        delta: existing.pointsRestored,
+        balanceAfter: nextBalance,
+        actorSlot: backend.member.slot,
+        refId: makeupId,
+        encryptedMeta: req.encryptedActivityMeta,
+        createdAt: nowMs + 1000,
+      };
+      backend.activity.unshift(entry);
+      const cleared: MakeupSnapshot = {
+        ...existing,
+        status: "cleared",
+        pendingNoteEnc: null,
+        lastFeedbackNoteEnc: null,
+        updatedAt: nowMs + 1000,
+      };
+      backend.makeups[idx] = cleared;
+      const next = bumpHousehold(() => ({ balance: nextBalance }));
+      return Promise.resolve({ household: next, makeup: cleared, entry });
+    },
+    sendBackMakeup(makeupId, req) {
+      const idx = backend.makeups.findIndex((m) => m.id === makeupId);
+      const existing = backend.makeups[idx];
+      if (existing === undefined) {
+        throw new Error("Make-up not found");
+      }
+      const sentBack: MakeupSnapshot = {
+        ...existing,
+        status: "open",
+        pendingNoteEnc: null,
+        lastFeedbackNoteEnc: req.encryptedFeedbackNote,
+        updatedAt: nowMs + 1000,
+      };
+      backend.makeups[idx] = sentBack;
+      const next = bumpHousehold(() => ({}));
+      return Promise.resolve({ household: next, makeup: sentBack, entry: null });
     },
     listShop(includeInactive = false) {
       const rewards = includeInactive ? backend.rewards : backend.rewards.filter((r) => r.active);
@@ -1026,6 +1167,239 @@ describe("AppController headless client workflows", () => {
     expect(h.controller.getState().isLocked).toBe(false);
 
     h.controller.clearError();
+    h.controller.dispose();
+  });
+
+  it("supports 1-tap task approval, approval with an encrypted encouraging note, and Quick Notes presets", async () => {
+    const h = createTestHarness();
+    await h.controller.start();
+    await h.controller.initializeHousehold("member_a");
+
+    // Save custom Quick Notes presets and verify they survive profile label edits and sync to member_b
+    const customPresets = [
+      { id: "p-1", kind: "bonus" as const, amount: 10, label: "Unloaded dishwasher" },
+      { id: "p-2", kind: "deduction" as const, amount: 5, label: "Left shoes out" },
+    ];
+    expect(await h.controller.saveQuickNotes(customPresets)).toBe(true);
+    const afterPresets = h.controller.getState().session;
+    expect(afterPresets?.kind).toBe("ready");
+    if (afterPresets?.kind === "ready") {
+      expect(afterPresets.profile.quickNotes).toEqual(customPresets);
+    }
+
+    expect(
+      await h.controller.updateProfile({
+        memberAName: "Parent",
+        memberBName: "Kid",
+        assignerRoleLabel: "Parent",
+        earnerRoleLabel: "Kid",
+        currencyName: "Stars",
+        currencyEmoji: "⭐",
+      }),
+    ).toBe(true);
+    const afterProfileUpdate = h.controller.getState().session;
+    expect(afterProfileUpdate?.kind).toBe("ready");
+    if (afterProfileUpdate?.kind === "ready") {
+      expect(afterProfileUpdate.profile.quickNotes).toEqual(customPresets);
+    }
+
+    // Create two approval-gated tasks: one for 1-tap approve, one for approve-with-note
+    expect(
+      await h.controller.saveQuest(null, {
+        title: "Feed the dog",
+        description: "",
+        points: 10,
+        requiresApproval: true,
+        recurrence: { type: "daily" },
+      }),
+    ).toBe(true);
+    expect(
+      await h.controller.saveQuest(null, {
+        title: "Tidy playroom",
+        description: "",
+        points: 15,
+        requiresApproval: true,
+        recurrence: { type: "daily" },
+      }),
+    ).toBe(true);
+
+    // Pair member_b and submit both tasks
+    const pairingKey = h.controller.getRecoveryKey() ?? "";
+    await h.controller.switchDevMember("member_b");
+    expect(await h.controller.pairWithKeyInput(pairingKey)).toBe(true);
+
+    const earnerSession = h.controller.getState().session;
+    expect(earnerSession?.kind).toBe("ready");
+    if (earnerSession?.kind === "ready") {
+      expect(earnerSession.profile.quickNotes).toEqual(customPresets);
+    }
+
+    const [firstQuest, secondQuest] = h.controller.getState().questItems;
+    expect(firstQuest).toBeDefined();
+    expect(secondQuest).toBeDefined();
+    if (firstQuest !== undefined && secondQuest !== undefined) {
+      expect(await h.controller.completeQuest(firstQuest, "")).toBe(true);
+      expect(await h.controller.completeQuest(secondQuest, "All put away!")).toBe(true);
+    }
+
+    // Switch back to Organizer: 1-tap approve first, approve-with-note second
+    await h.controller.switchDevMember("member_a");
+    const pendingList = h.controller.getState().questItems;
+    const pendingFirst = pendingList.find((q) => q.payload.title === "Feed the dog");
+    const pendingSecond = pendingList.find((q) => q.payload.title === "Tidy playroom");
+    expect(pendingFirst).toBeDefined();
+    expect(pendingSecond).toBeDefined();
+
+    if (pendingFirst !== undefined) {
+      expect(await h.controller.approveQuest(pendingFirst)).toBe(true);
+    }
+    if (pendingSecond !== undefined) {
+      expect(await h.controller.approveQuest(pendingSecond, "Great job cleaning up!")).toBe(true);
+    }
+
+    // Verify Earner sees warm approval note on completed task and in History
+    await h.controller.switchDevMember("member_b");
+    const earnerQuests = h.controller.getState().questItems;
+    expect(
+      earnerQuests.find((q) => q.payload.title === "Feed the dog")?.lastApprovalNote,
+    ).toBeNull();
+    expect(earnerQuests.find((q) => q.payload.title === "Tidy playroom")?.lastApprovalNote).toBe(
+      "Great job cleaning up!",
+    );
+    expect(h.controller.getState().activityItems[0]?.note).toBe(
+      "Tidy playroom — Great job cleaning up!",
+    );
+
+    h.controller.dispose();
+  });
+
+  it("manages House Rules, quick Bonus/Slip adjustments, and Make-Up follow-up sign-off end-to-end", async () => {
+    const h = createTestHarness();
+    await h.controller.start();
+    await h.controller.initializeHousehold("member_a");
+    const key = h.controller.getRecoveryKey() ?? "";
+
+    // Organizer creates and edits a House Rule
+    expect(
+      await h.controller.saveHouseRule(null, {
+        title: "Shoes off at door",
+        detail: "Put them neatly on the mat",
+        defaultBonusPoints: 5,
+        defaultDeductionPoints: 10,
+      }),
+    ).toBe(true);
+    const createdRule = h.controller.getState().ruleItems[0];
+    expect(createdRule?.payload.title).toBe("Shoes off at door");
+
+    if (createdRule !== undefined) {
+      expect(
+        await h.controller.saveHouseRule(createdRule.rule.id, {
+          title: "Shoes off at the door",
+          detail: "Leave them neatly on the entry mat",
+          defaultBonusPoints: 5,
+          defaultDeductionPoints: 10,
+        }),
+      ).toBe(true);
+    }
+
+    const updatedRule = h.controller.getState().ruleItems[0];
+    expect(updatedRule?.payload.title).toBe("Shoes off at the door");
+
+    // Organizer triggers quick Bonus (+5) and Slip (-10) with an attached Make-Up restoring 5 points
+    if (updatedRule !== undefined) {
+      expect(await h.controller.recordRuleBonus(updatedRule)).toBe(true);
+      expect(
+        await h.controller.recordRuleSlip(updatedRule, {
+          amount: 10,
+          note: "Muddy sneakers in hallway",
+          createMakeup: true,
+          makeupTitle: "Sweep hallway",
+          makeupDetail: "Put shoes on mat too",
+          makeupPointsRestored: 5,
+        }),
+      ).toBe(true);
+    }
+    // Balance is +5 - 10 = -5 and 1 active make-up is pinned
+    const afterSlip = h.controller.getState().session;
+    expect(afterSlip?.kind).toBe("ready");
+    if (afterSlip?.kind === "ready") {
+      expect(afterSlip.household.balance).toBe(-5);
+    }
+    expect(h.controller.getState().makeupItems).toHaveLength(1);
+
+    // Organizer also creates a standalone 0-point Make-Up
+    expect(
+      await h.controller.createMakeup({
+        title: "Put coat on hook",
+        detail: "",
+        pointsRestored: 0,
+      }),
+    ).toBe(true);
+    expect(h.controller.getState().makeupItems).toHaveLength(2);
+
+    // Pair Earner: sees decrypted rules and both active Make-Ups
+    await h.controller.switchDevMember("member_b");
+    expect(await h.controller.pairWithKeyInput(key)).toBe(true);
+    expect(h.controller.getState().ruleItems[0]?.payload.title).toBe("Shoes off at the door");
+
+    const sweepMakeup = h.controller
+      .getState()
+      .makeupItems.find((m) => m.payload.title === "Sweep hallway");
+    const coatMakeup = h.controller
+      .getState()
+      .makeupItems.find((m) => m.payload.title === "Put coat on hook");
+    expect(sweepMakeup).toBeDefined();
+    expect(coatMakeup).toBeDefined();
+
+    // Earner submits both Make-Ups done (one with note, one 1-tap)
+    if (sweepMakeup !== undefined && coatMakeup !== undefined) {
+      expect(await h.controller.submitMakeupDone(sweepMakeup, "All swept!")).toBe(true);
+      expect(await h.controller.submitMakeupDone(coatMakeup)).toBe(true);
+    }
+
+    // Organizer sends back sweepMakeup with feedback -> Earner resubmits -> Organizer signs off both
+    await h.controller.switchDevMember("member_a");
+    const pendingSweep = h.controller
+      .getState()
+      .makeupItems.find((m) => m.payload.title === "Sweep hallway");
+    if (pendingSweep !== undefined) {
+      expect(await h.controller.sendBackMakeup(pendingSweep, "Check behind the door")).toBe(true);
+    }
+
+    await h.controller.switchDevMember("member_b");
+    const reopenedSweep = h.controller
+      .getState()
+      .makeupItems.find((m) => m.payload.title === "Sweep hallway");
+    expect(reopenedSweep?.lastFeedbackNote).toBe("Check behind the door");
+    if (reopenedSweep !== undefined) {
+      expect(await h.controller.submitMakeupDone(reopenedSweep, "Done behind door too")).toBe(true);
+    }
+
+    await h.controller.switchDevMember("member_a");
+    for (const item of h.controller.getState().makeupItems) {
+      expect(await h.controller.signOffMakeup(item)).toBe(true);
+    }
+
+    // All make-ups cleared (hidden!), balance restored from -5 to 0, History logged makeup_cleared
+    expect(h.controller.getState().makeupItems).toHaveLength(0);
+    const finalSession = h.controller.getState().session;
+    if (finalSession?.kind === "ready") {
+      expect(finalSession.household.balance).toBe(0);
+    }
+    expect(h.controller.getState().activityItems[0]?.entry.entryType).toBe("makeup_cleared");
+
+    // Verify client-side JSON export includes decrypted household state
+    const exported = h.controller.exportHouseholdJson();
+    expect(exported).not.toBeNull();
+    expect(exported ?? "").toContain('"app": "Starjar"');
+    expect(exported ?? "").toContain("Shoes off at the door");
+
+    // Organizer deletes rule
+    if (updatedRule !== undefined) {
+      expect(await h.controller.deleteHouseRule(updatedRule.rule.id)).toBe(true);
+    }
+    expect(h.controller.getState().ruleItems).toHaveLength(0);
+
     h.controller.dispose();
   });
 });

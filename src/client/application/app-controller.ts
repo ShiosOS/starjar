@@ -12,11 +12,19 @@ import {
 import {
   DEFAULT_HOUSEHOLD_PROFILE,
   validateHouseholdProfile,
+  validateQuickNotePresets,
   type HouseholdProfile,
   type HouseholdSnapshot,
+  type QuickNotePreset,
   type RoleSwapBalanceMode,
 } from "../../shared/domain/household/household";
 import type { AuthenticatedMember, MemberSlot } from "../../shared/domain/household/member-slot";
+import {
+  validateMakeupPayload,
+  validatePointsRestored,
+  type MakeupPayload,
+  type MakeupSnapshot,
+} from "../../shared/domain/makeups/makeup";
 import {
   SUBSCRIBABLE_NOTIFICATION_EVENTS,
   validateDiscreetConfig,
@@ -42,17 +50,26 @@ import {
   type RewardPayload,
   type RewardSnapshot,
 } from "../../shared/domain/rewards/reward";
+import {
+  validateHouseRulePayload,
+  type HouseRulePayload,
+  type HouseRuleSnapshot,
+} from "../../shared/domain/rules/house-rule";
 import { DomainError } from "../../shared/domain/shared/errors";
 import type {
   CipherPort,
   ClientApiPort,
   DecryptedActivityItem,
+  DecryptedHouseRuleItem,
+  DecryptedMakeupItem,
   DecryptedQuestItem,
   DecryptedRedemptionItem,
   DecryptedRewardItem,
   DiscreetPreferencesPort,
+  HouseRuleDraftInput,
   KeyStorePort,
   LiveSyncPort,
+  MakeupDraftInput,
   OfflineCachePort,
   OnlineStatusPort,
   PlatformInfoPort,
@@ -61,6 +78,7 @@ import type {
   QrCodeGeneratorPort,
   QuestDraftInput,
   RewardDraftInput,
+  RuleSlipInput,
   ThemePreferencesPort,
 } from "./ports";
 import type { PrivacyLockService } from "./privacy-lock-service";
@@ -88,6 +106,10 @@ export interface AppStateSnapshot {
   readonly loadingActivity: boolean;
   readonly questItems: readonly DecryptedQuestItem[];
   readonly loadingQuests: boolean;
+  readonly ruleItems: readonly DecryptedHouseRuleItem[];
+  readonly loadingRules: boolean;
+  readonly makeupItems: readonly DecryptedMakeupItem[];
+  readonly loadingMakeups: boolean;
   readonly rewardItems: readonly DecryptedRewardItem[];
   readonly redemptionItems: readonly DecryptedRedemptionItem[];
   readonly loadingShop: boolean;
@@ -116,10 +138,12 @@ export interface AppController {
   clearError(): void;
   getRecoveryKey(): string | null;
   generatePairingQr(): Promise<string | null>;
+  exportHouseholdJson(): string | null;
   switchDevMember(slot: MemberSlot): Promise<void>;
   initializeHousehold(assignerSlot: MemberSlot, profile?: HouseholdProfile): Promise<boolean>;
   pairWithKeyInput(rawInput: string): Promise<boolean>;
   updateProfile(profile: HouseholdProfile): Promise<boolean>;
+  saveQuickNotes(presets: readonly QuickNotePreset[]): Promise<boolean>;
   adjustPoints(input: {
     readonly kind: PointAdjustmentKind;
     readonly amount: number;
@@ -131,8 +155,16 @@ export interface AppController {
   saveQuest(questId: string | null, draft: QuestDraftInput): Promise<boolean>;
   archiveQuest(questId: string): Promise<boolean>;
   completeQuest(item: DecryptedQuestItem, note: string): Promise<boolean>;
-  approveQuest(item: DecryptedQuestItem): Promise<boolean>;
+  approveQuest(item: DecryptedQuestItem, approvalNote?: string): Promise<boolean>;
   rejectQuest(item: DecryptedQuestItem, note: string): Promise<boolean>;
+  saveHouseRule(ruleId: string | null, draft: HouseRuleDraftInput): Promise<boolean>;
+  deleteHouseRule(ruleId: string): Promise<boolean>;
+  recordRuleBonus(item: DecryptedHouseRuleItem): Promise<boolean>;
+  recordRuleSlip(item: DecryptedHouseRuleItem, input: RuleSlipInput): Promise<boolean>;
+  createMakeup(draft: MakeupDraftInput): Promise<boolean>;
+  submitMakeupDone(item: DecryptedMakeupItem, note?: string): Promise<boolean>;
+  signOffMakeup(item: DecryptedMakeupItem): Promise<boolean>;
+  sendBackMakeup(item: DecryptedMakeupItem, feedbackNote: string): Promise<boolean>;
   saveReward(rewardId: string | null, draft: RewardDraftInput): Promise<boolean>;
   redeemReward(item: DecryptedRewardItem): Promise<boolean>;
   fulfillRedemption(item: DecryptedRedemptionItem, note: string): Promise<boolean>;
@@ -187,6 +219,34 @@ function errorText(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
 
+function parseRawQuickNotes(raw: unknown): readonly QuickNotePreset[] | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  if (!Array.isArray(raw)) {
+    return undefined;
+  }
+  const presets: QuickNotePreset[] = [];
+  for (const item of raw) {
+    if (!isRecord(item)) {
+      continue;
+    }
+    const id = item["id"];
+    const kind = item["kind"];
+    const amount = item["amount"];
+    const label = item["label"];
+    if (
+      typeof id === "string" &&
+      (kind === "bonus" || kind === "deduction") &&
+      typeof amount === "number" &&
+      typeof label === "string"
+    ) {
+      presets.push({ id, kind, amount, label });
+    }
+  }
+  return validateQuickNotePresets(presets);
+}
+
 function parseDecryptedProfile(raw: unknown): HouseholdProfile {
   if (!isRecord(raw)) {
     throw new DomainError("INVALID_INPUT", "Decrypted household profile has an invalid shape.");
@@ -207,6 +267,7 @@ function parseDecryptedProfile(raw: unknown): HouseholdProfile {
   ) {
     throw new DomainError("INVALID_INPUT", "Decrypted household profile is missing fields.");
   }
+  const quickNotes = parseRawQuickNotes(raw["quickNotes"]);
   return validateHouseholdProfile({
     memberAName,
     memberBName,
@@ -214,6 +275,7 @@ function parseDecryptedProfile(raw: unknown): HouseholdProfile {
     earnerRoleLabel,
     currencyName,
     currencyEmoji,
+    ...(quickNotes !== undefined ? { quickNotes } : {}),
   });
 }
 
@@ -263,12 +325,57 @@ function questPayloadAad(questId: string): AadContext {
   return { entity: "quest", id: questId, field: "payload" };
 }
 
-function questNoteAad(questId: string, field: "pending_note" | "rejection_note"): AadContext {
+function questNoteAad(
+  questId: string,
+  field: "pending_note" | "rejection_note" | "approval_note",
+): AadContext {
   return { entity: "quest", id: questId, field };
 }
 
 function rewardPayloadAad(rewardId: string): AadContext {
   return { entity: "reward", id: rewardId, field: "payload" };
+}
+
+function parseHouseRulePayload(raw: unknown): HouseRulePayload {
+  if (!isRecord(raw)) {
+    return { title: "Encrypted Rule", detail: "" };
+  }
+  const title = raw["title"];
+  const detail = raw["detail"];
+  if (typeof title !== "string" || title.trim().length === 0) {
+    return { title: "Encrypted Rule", detail: "" };
+  }
+  return {
+    title,
+    detail: typeof detail === "string" ? detail : "",
+  };
+}
+
+function parseMakeupPayload(raw: unknown): MakeupPayload {
+  if (!isRecord(raw)) {
+    return { title: "Encrypted Make-Up", detail: "" };
+  }
+  const title = raw["title"];
+  const detail = raw["detail"];
+  if (typeof title !== "string" || title.trim().length === 0) {
+    return { title: "Encrypted Make-Up", detail: "" };
+  }
+  return {
+    title,
+    detail: typeof detail === "string" ? detail : "",
+  };
+}
+
+function rulePayloadAad(ruleId: string): AadContext {
+  return { entity: "rule", id: ruleId, field: "payload" };
+}
+
+function makeupPayloadAad(makeupId: string): AadContext {
+  return { entity: "makeup", id: makeupId, field: "payload" };
+}
+
+function makeupNoteAad(makeupId: string, field: "pending_note" | "feedback_note"): AadContext {
+  return { entity: "makeup", id: makeupId, field };
 }
 
 function redemptionAad(redemptionId: string, field: "snapshot" | "resolved_note"): AadContext {
@@ -296,6 +403,10 @@ export function createAppController(deps: AppControllerDeps): AppController {
     loadingActivity: false,
     questItems: [],
     loadingQuests: false,
+    ruleItems: [],
+    loadingRules: false,
+    makeupItems: [],
+    loadingMakeups: false,
     rewardItems: [],
     redemptionItems: [],
     loadingShop: false,
@@ -401,7 +512,22 @@ export function createAppController(deps: AppControllerDeps): AppController {
         }
       }
 
-      items.push({ quest, payload, pendingNote, lastRejectionNote });
+      let lastApprovalNote: string | null = null;
+      if (quest.lastApprovalNoteEnc !== null) {
+        try {
+          lastApprovalNote = extractOptionalNote(
+            await deps.cipher.decryptJson(
+              rawKey,
+              questNoteAad(quest.id, "approval_note"),
+              quest.lastApprovalNoteEnc,
+            ),
+          );
+        } catch (_error) {
+          lastApprovalNote = null;
+        }
+      }
+
+      items.push({ quest, payload, pendingNote, lastRejectionNote, lastApprovalNote });
     }
     return items;
   }
@@ -468,6 +594,79 @@ export function createAppController(deps: AppControllerDeps): AppController {
     return items;
   }
 
+  async function decryptHouseRules(
+    rawKey: Uint8Array,
+    rules: readonly HouseRuleSnapshot[],
+  ): Promise<readonly DecryptedHouseRuleItem[]> {
+    const items: DecryptedHouseRuleItem[] = [];
+    for (const rule of rules) {
+      let payload: HouseRulePayload;
+      try {
+        payload = parseHouseRulePayload(
+          await deps.cipher.decryptJson(rawKey, rulePayloadAad(rule.id), rule.encryptedPayload),
+        );
+      } catch (_error) {
+        payload = { title: "Encrypted Rule", detail: "" };
+      }
+      items.push({ rule, payload });
+    }
+    return items;
+  }
+
+  async function decryptMakeups(
+    rawKey: Uint8Array,
+    makeups: readonly MakeupSnapshot[],
+  ): Promise<readonly DecryptedMakeupItem[]> {
+    const items: DecryptedMakeupItem[] = [];
+    for (const makeup of makeups) {
+      let payload: MakeupPayload;
+      try {
+        payload = parseMakeupPayload(
+          await deps.cipher.decryptJson(
+            rawKey,
+            makeupPayloadAad(makeup.id),
+            makeup.encryptedPayload,
+          ),
+        );
+      } catch (_error) {
+        payload = { title: "Encrypted Make-Up", detail: "" };
+      }
+
+      let pendingNote: string | null = null;
+      if (makeup.pendingNoteEnc !== null) {
+        try {
+          pendingNote = extractOptionalNote(
+            await deps.cipher.decryptJson(
+              rawKey,
+              makeupNoteAad(makeup.id, "pending_note"),
+              makeup.pendingNoteEnc,
+            ),
+          );
+        } catch (_error) {
+          pendingNote = null;
+        }
+      }
+
+      let lastFeedbackNote: string | null = null;
+      if (makeup.lastFeedbackNoteEnc !== null) {
+        try {
+          lastFeedbackNote = extractOptionalNote(
+            await deps.cipher.decryptJson(
+              rawKey,
+              makeupNoteAad(makeup.id, "feedback_note"),
+              makeup.lastFeedbackNoteEnc,
+            ),
+          );
+        } catch (_error) {
+          lastFeedbackNote = null;
+        }
+      }
+
+      items.push({ makeup, payload, pendingNote, lastFeedbackNote });
+    }
+    return items;
+  }
+
   async function resolveSession(member: AuthenticatedMember): Promise<{
     readonly view: SessionView;
     readonly rawKey: Uint8Array | null;
@@ -514,6 +713,8 @@ export function createAppController(deps: AppControllerDeps): AppController {
         household: state.session.household,
         profile: state.session.profile,
         quests: state.questItems,
+        rules: state.ruleItems,
+        makeups: state.makeupItems,
         rewards: state.rewardItems,
         redemptions: state.redemptionItems,
         activity: state.activityItems,
@@ -547,6 +748,8 @@ export function createAppController(deps: AppControllerDeps): AppController {
         profile: snapshot.profile,
       },
       questItems: snapshot.quests,
+      ruleItems: snapshot.rules ?? [],
+      makeupItems: snapshot.makeups ?? [],
       rewardItems: snapshot.rewards,
       redemptionItems: snapshot.redemptions,
       activityItems: snapshot.activity,
@@ -563,15 +766,25 @@ export function createAppController(deps: AppControllerDeps): AppController {
     includeInactiveRewards: boolean,
     epoch: number,
   ): Promise<boolean> {
-    setState({ loadingQuests: true, loadingShop: true, loadingActivity: true });
+    setState({
+      loadingQuests: true,
+      loadingRules: true,
+      loadingMakeups: true,
+      loadingShop: true,
+      loadingActivity: true,
+    });
     try {
-      const [questsDto, shopDto, activityDto] = await Promise.all([
+      const [questsDto, rulesDto, makeupsDto, shopDto, activityDto] = await Promise.all([
         deps.api.listQuests(false),
+        deps.api.listHouseRules(),
+        deps.api.listMakeups(false),
         deps.api.listShop(includeInactiveRewards),
         deps.api.listActivity(30),
       ]);
-      const [quests, rewards, redemptions, activity] = await Promise.all([
+      const [quests, rules, makeups, rewards, redemptions, activity] = await Promise.all([
         decryptQuests(rawKey, questsDto.quests),
+        decryptHouseRules(rawKey, rulesDto.rules),
+        decryptMakeups(rawKey, makeupsDto.makeups),
         decryptRewards(rawKey, shopDto.rewards),
         decryptRedemptions(rawKey, shopDto.redemptions),
         decryptActivityEntries(rawKey, activityDto.entries),
@@ -581,6 +794,8 @@ export function createAppController(deps: AppControllerDeps): AppController {
       }
       setState({
         questItems: quests,
+        ruleItems: rules,
+        makeupItems: makeups,
         rewardItems: rewards,
         redemptionItems: redemptions,
         activityItems: activity,
@@ -590,7 +805,13 @@ export function createAppController(deps: AppControllerDeps): AppController {
       return true;
     } finally {
       if (epoch === requestEpoch) {
-        setState({ loadingQuests: false, loadingShop: false, loadingActivity: false });
+        setState({
+          loadingQuests: false,
+          loadingRules: false,
+          loadingMakeups: false,
+          loadingShop: false,
+          loadingActivity: false,
+        });
       }
     }
   }
@@ -689,6 +910,8 @@ export function createAppController(deps: AppControllerDeps): AppController {
           activityItems: [],
           activityHasMore: false,
           questItems: [],
+          ruleItems: [],
+          makeupItems: [],
           rewardItems: [],
           redemptionItems: [],
         });
@@ -798,6 +1021,85 @@ export function createAppController(deps: AppControllerDeps): AppController {
       return deps.qrGenerator.toDataUrl(formatQrPayload(currentRawKey));
     },
 
+    exportHouseholdJson(): string | null {
+      if (state.session?.kind !== "ready") {
+        return null;
+      }
+      const { household, profile } = state.session;
+      const exportPayload = {
+        app: "Starjar",
+        exportedAt: new Date(nowFn()).toISOString(),
+        household: {
+          assignerSlot: household.assignerSlot,
+          balance: household.balance,
+          timezone: household.timezone,
+          version: household.version,
+          updatedAt: household.updatedAt,
+        },
+        profile,
+        tasks: state.questItems.map((item) => ({
+          id: item.quest.id,
+          title: item.payload.title,
+          description: item.payload.description,
+          points: item.quest.points,
+          requiresApproval: item.quest.requiresApproval,
+          recurrence: item.quest.recurrence,
+          status: item.quest.status,
+          streakCount: item.quest.streakCount,
+          pendingNote: item.pendingNote,
+          lastRejectionNote: item.lastRejectionNote,
+          lastApprovalNote: item.lastApprovalNote,
+        })),
+        rules: state.ruleItems.map((item) => ({
+          id: item.rule.id,
+          title: item.payload.title,
+          detail: item.payload.detail,
+          defaultBonusPoints: item.rule.defaultBonusPoints,
+          defaultDeductionPoints: item.rule.defaultDeductionPoints,
+        })),
+        makeups: state.makeupItems.map((item) => ({
+          id: item.makeup.id,
+          ruleId: item.makeup.ruleId,
+          title: item.payload.title,
+          detail: item.payload.detail,
+          pointsRestored: item.makeup.pointsRestored,
+          status: item.makeup.status,
+          pendingNote: item.pendingNote,
+          lastFeedbackNote: item.lastFeedbackNote,
+        })),
+        rewards: state.rewardItems.map((item) => ({
+          id: item.reward.id,
+          title: item.payload.title,
+          description: item.payload.description,
+          cost: item.reward.cost,
+          stockRemaining: item.reward.stockRemaining,
+          cooldownHours: item.reward.cooldownHours,
+          active: item.reward.active,
+        })),
+        redemptions: state.redemptionItems.map((item) => ({
+          id: item.redemption.id,
+          rewardTitle: item.snapshot.title,
+          cost: item.redemption.cost,
+          status: item.redemption.status,
+          redeemedBy: item.redemption.redeemedBy,
+          resolvedNote: item.resolvedNote,
+          createdAt: item.redemption.createdAt,
+          resolvedAt: item.redemption.resolvedAt,
+        })),
+        history: state.activityItems.map((item) => ({
+          seq: item.entry.seq,
+          id: item.entry.id,
+          entryType: item.entry.entryType,
+          delta: item.entry.delta,
+          balanceAfter: item.entry.balanceAfter,
+          actorSlot: item.entry.actorSlot,
+          note: item.note,
+          createdAt: item.entry.createdAt,
+        })),
+      };
+      return JSON.stringify(exportPayload, null, 2);
+    },
+
     async switchDevMember(slot: MemberSlot): Promise<void> {
       setState({ justInitialized: false });
       deps.api.setDevMemberOverride(slot);
@@ -895,7 +1197,11 @@ export function createAppController(deps: AppControllerDeps): AppController {
       nextEpoch();
       setState({ busy: true, errorMessage: null, savedNotice: null });
       try {
-        const validated = validateHouseholdProfile(profile);
+        const mergedQuickNotes = profile.quickNotes ?? state.session.profile.quickNotes;
+        const validated = validateHouseholdProfile({
+          ...profile,
+          ...(mergedQuickNotes !== undefined ? { quickNotes: mergedQuickNotes } : {}),
+        });
         const encryptedProfile = await deps.cipher.encryptJson(
           currentRawKey,
           PROFILE_AAD,
@@ -907,12 +1213,46 @@ export function createAppController(deps: AppControllerDeps): AppController {
         }
         setState({
           session: { kind: "ready", household: dto.household, profile: validated },
-          savedNotice: "Encrypted labels saved.",
+          savedNotice: "Household labels saved.",
         });
         await persistOfflineCache();
         return true;
       } catch (error) {
         setState({ errorMessage: errorText(error, "Failed to save labels.") });
+        return false;
+      } finally {
+        setState({ busy: false });
+      }
+    },
+
+    async saveQuickNotes(presets: readonly QuickNotePreset[]): Promise<boolean> {
+      if (state.session?.kind !== "ready" || currentRawKey === null) {
+        return false;
+      }
+      nextEpoch();
+      setState({ busy: true, errorMessage: null });
+      try {
+        const validatedPresets = validateQuickNotePresets(presets);
+        const nextProfile = validateHouseholdProfile({
+          ...state.session.profile,
+          quickNotes: validatedPresets,
+        });
+        const encryptedProfile = await deps.cipher.encryptJson(
+          currentRawKey,
+          PROFILE_AAD,
+          nextProfile,
+        );
+        const dto = await deps.api.updateHouseholdProfile({ encryptedProfile });
+        if (!dto.initialized) {
+          throw new DomainError("INVALID_STATE_TRANSITION", "Household is not initialized.");
+        }
+        setState({
+          session: { kind: "ready", household: dto.household, profile: nextProfile },
+        });
+        await persistOfflineCache();
+        return true;
+      } catch (error) {
+        setState({ errorMessage: errorText(error, "Failed to save quick notes.") });
         return false;
       } finally {
         setState({ busy: false });
@@ -1216,7 +1556,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       }
     },
 
-    async approveQuest(item: DecryptedQuestItem): Promise<boolean> {
+    async approveQuest(item: DecryptedQuestItem, rawApprovalNote = ""): Promise<boolean> {
       if (state.session?.kind !== "ready" || currentRawKey === null) {
         return false;
       }
@@ -1226,10 +1566,17 @@ export function createAppController(deps: AppControllerDeps): AppController {
       setState({ busy: true, errorMessage: null });
       try {
         const entryId = deps.createId();
+        const { note: approvalNote, envelope: encryptedApprovalNote } = await encryptOptionalNote(
+          rawKey,
+          questNoteAad(item.quest.id, "approval_note"),
+          rawApprovalNote,
+        );
         const activityNote =
-          item.pendingNote !== null
-            ? `${item.payload.title} — ${item.pendingNote}`
-            : item.payload.title;
+          approvalNote !== null
+            ? `${item.payload.title} — ${approvalNote}`
+            : item.pendingNote !== null
+              ? `${item.payload.title} — ${item.pendingNote}`
+              : item.payload.title;
         const encryptedActivityMeta = await deps.cipher.encryptJson(
           rawKey,
           activityMetaAad(entryId),
@@ -1237,6 +1584,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         );
         const response = await deps.api.approveQuest(item.quest.id, {
           entryId,
+          encryptedApprovalNote,
           encryptedActivityMeta,
           idempotencyKey: deps.createId(),
         });
@@ -1245,7 +1593,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         });
         sendEncryptedEventBestEffort(rawKey, "quest_approved", {
           title: `${profile.currencyEmoji} +${item.quest.points} ${profile.currencyName}`,
-          body: `Approved: ${item.payload.title}`,
+          body: approvalNote ?? `Approved: ${item.payload.title}`,
           url: "/",
         });
         await fetchWorkspaceData(
@@ -1295,6 +1643,347 @@ export function createAppController(deps: AppControllerDeps): AppController {
         return true;
       } catch (error) {
         setState({ errorMessage: errorText(error, "Failed to send quest back.") });
+        return false;
+      } finally {
+        setState({ busy: false });
+      }
+    },
+
+    async saveHouseRule(ruleId: string | null, draft: HouseRuleDraftInput): Promise<boolean> {
+      if (state.session?.kind !== "ready" || currentRawKey === null) {
+        return false;
+      }
+      const epoch = nextEpoch();
+      const rawKey = currentRawKey;
+      const household = state.session.household;
+      const profile = state.session.profile;
+      setState({ busy: true, errorMessage: null });
+      try {
+        const payload = validateHouseRulePayload({
+          title: draft.title,
+          detail: draft.detail,
+        });
+        const defaultBonusPoints =
+          draft.defaultBonusPoints === null
+            ? null
+            : validatePositivePointAmount(draft.defaultBonusPoints);
+        const defaultDeductionPoints =
+          draft.defaultDeductionPoints === null
+            ? null
+            : validatePositivePointAmount(draft.defaultDeductionPoints);
+        const targetId = ruleId ?? deps.createId();
+        const encryptedPayload = await deps.cipher.encryptJson(
+          rawKey,
+          rulePayloadAad(targetId),
+          payload,
+        );
+        const result =
+          ruleId === null
+            ? await deps.api.createHouseRule({
+                id: targetId,
+                encryptedPayload,
+                defaultBonusPoints,
+                defaultDeductionPoints,
+              })
+            : await deps.api.updateHouseRule(ruleId, {
+                encryptedPayload,
+                defaultBonusPoints,
+                defaultDeductionPoints,
+              });
+        setState({
+          session: {
+            kind: "ready",
+            household: { ...household, version: result.version },
+            profile,
+          },
+        });
+        const rulesDto = await deps.api.listHouseRules();
+        const rules = await decryptHouseRules(rawKey, rulesDto.rules);
+        if (epoch === requestEpoch) {
+          setState({ ruleItems: rules });
+          await persistOfflineCache();
+        }
+        return true;
+      } catch (error) {
+        setState({ errorMessage: errorText(error, "Failed to save house rule.") });
+        return false;
+      } finally {
+        setState({ busy: false });
+      }
+    },
+
+    async deleteHouseRule(ruleId: string): Promise<boolean> {
+      if (state.session?.kind !== "ready" || currentRawKey === null) {
+        return false;
+      }
+      nextEpoch();
+      const household = state.session.household;
+      const profile = state.session.profile;
+      setState({ busy: true, errorMessage: null });
+      try {
+        const result = await deps.api.deleteHouseRule(ruleId);
+        setState({
+          session: {
+            kind: "ready",
+            household: { ...household, version: result.version },
+            profile,
+          },
+          ruleItems: state.ruleItems.filter((item) => item.rule.id !== ruleId),
+        });
+        await persistOfflineCache();
+        return true;
+      } catch (error) {
+        setState({ errorMessage: errorText(error, "Failed to delete house rule.") });
+        return false;
+      } finally {
+        setState({ busy: false });
+      }
+    },
+
+    async recordRuleBonus(item: DecryptedHouseRuleItem): Promise<boolean> {
+      const amount = item.rule.defaultBonusPoints ?? 5;
+      return this.adjustPoints({
+        kind: "bonus",
+        amount,
+        note: item.payload.title,
+      });
+    },
+
+    async recordRuleSlip(item: DecryptedHouseRuleItem, input: RuleSlipInput): Promise<boolean> {
+      if (state.session?.kind !== "ready" || currentRawKey === null) {
+        return false;
+      }
+      const epoch = nextEpoch();
+      const rawKey = currentRawKey;
+      const profile = state.session.profile;
+      setState({ busy: true, errorMessage: null });
+      try {
+        const amount = validatePositivePointAmount(input.amount);
+        const validatedNote = validateOptionalNote(input.note);
+        const makeupPayload = input.createMakeup
+          ? validateMakeupPayload({ title: input.makeupTitle, detail: input.makeupDetail })
+          : null;
+        const makeupPointsRestored = input.createMakeup
+          ? validatePointsRestored(input.makeupPointsRestored)
+          : 0;
+
+        const entryId = deps.createId();
+        const combinedNote =
+          validatedNote !== null ? `${item.payload.title} — ${validatedNote}` : item.payload.title;
+        const encryptedMeta = await deps.cipher.encryptJson(rawKey, activityMetaAad(entryId), {
+          note: combinedNote,
+        });
+        const adjustResponse = await deps.api.adjustPoints({
+          kind: "deduction",
+          amount,
+          entryId,
+          encryptedMeta,
+          idempotencyKey: deps.createId(),
+        });
+
+        let latestVersion = adjustResponse.household.version;
+        if (makeupPayload !== null) {
+          const makeupId = deps.createId();
+          const encryptedMakeupPayload = await deps.cipher.encryptJson(
+            rawKey,
+            makeupPayloadAad(makeupId),
+            makeupPayload,
+          );
+          const created = await deps.api.createMakeup({
+            id: makeupId,
+            ruleId: item.rule.id,
+            encryptedPayload: encryptedMakeupPayload,
+            pointsRestored: makeupPointsRestored,
+          });
+          latestVersion = created.version;
+        }
+
+        const nextHousehold = { ...adjustResponse.household, version: latestVersion };
+        setState({
+          session: { kind: "ready", household: nextHousehold, profile },
+        });
+        sendEncryptedEventBestEffort(rawKey, "points_adjusted", {
+          title: `-${amount} ${profile.currencyEmoji} ${profile.currencyName}`,
+          body: combinedNote,
+          url: "/",
+        });
+        await fetchWorkspaceData(
+          rawKey,
+          currentMemberIsAssigner(nextHousehold.assignerSlot),
+          epoch,
+        );
+        return true;
+      } catch (error) {
+        setState({ errorMessage: errorText(error, "Failed to record rule slip.") });
+        return false;
+      } finally {
+        setState({ busy: false });
+      }
+    },
+
+    async createMakeup(draft: MakeupDraftInput): Promise<boolean> {
+      if (state.session?.kind !== "ready" || currentRawKey === null) {
+        return false;
+      }
+      const epoch = nextEpoch();
+      const rawKey = currentRawKey;
+      const household = state.session.household;
+      const profile = state.session.profile;
+      setState({ busy: true, errorMessage: null });
+      try {
+        const payload = validateMakeupPayload({ title: draft.title, detail: draft.detail });
+        const pointsRestored = validatePointsRestored(draft.pointsRestored);
+        const makeupId = deps.createId();
+        const encryptedPayload = await deps.cipher.encryptJson(
+          rawKey,
+          makeupPayloadAad(makeupId),
+          payload,
+        );
+        const result = await deps.api.createMakeup({
+          id: makeupId,
+          ruleId: draft.ruleId ?? null,
+          encryptedPayload,
+          pointsRestored,
+        });
+        setState({
+          session: {
+            kind: "ready",
+            household: { ...household, version: result.version },
+            profile,
+          },
+        });
+        const makeupsDto = await deps.api.listMakeups(false);
+        const makeups = await decryptMakeups(rawKey, makeupsDto.makeups);
+        if (epoch === requestEpoch) {
+          setState({ makeupItems: makeups });
+          await persistOfflineCache();
+        }
+        return true;
+      } catch (error) {
+        setState({ errorMessage: errorText(error, "Failed to assign make-up task.") });
+        return false;
+      } finally {
+        setState({ busy: false });
+      }
+    },
+
+    async submitMakeupDone(item: DecryptedMakeupItem, rawNote = ""): Promise<boolean> {
+      if (state.session?.kind !== "ready" || currentRawKey === null) {
+        return false;
+      }
+      const epoch = nextEpoch();
+      const rawKey = currentRawKey;
+      const profile = state.session.profile;
+      setState({ busy: true, errorMessage: null });
+      try {
+        const { note, envelope } = await encryptOptionalNote(
+          rawKey,
+          makeupNoteAad(item.makeup.id, "pending_note"),
+          rawNote,
+        );
+        const response = await deps.api.submitMakeupDone(item.makeup.id, {
+          encryptedNote: envelope,
+        });
+        setState({
+          session: { kind: "ready", household: response.household, profile },
+        });
+        sendEncryptedEventBestEffort(rawKey, "quest_submitted", {
+          title: "Make-Up Ready for Sign-Off",
+          body: note !== null ? `${item.payload.title} — ${note}` : item.payload.title,
+          url: "/",
+        });
+        await fetchWorkspaceData(
+          rawKey,
+          currentMemberIsAssigner(response.household.assignerSlot),
+          epoch,
+        );
+        return true;
+      } catch (error) {
+        setState({ errorMessage: errorText(error, "Failed to submit make-up task.") });
+        return false;
+      } finally {
+        setState({ busy: false });
+      }
+    },
+
+    async signOffMakeup(item: DecryptedMakeupItem): Promise<boolean> {
+      if (state.session?.kind !== "ready" || currentRawKey === null) {
+        return false;
+      }
+      const epoch = nextEpoch();
+      const rawKey = currentRawKey;
+      const profile = state.session.profile;
+      setState({ busy: true, errorMessage: null });
+      try {
+        const entryId = deps.createId();
+        const encryptedActivityMeta = await deps.cipher.encryptJson(
+          rawKey,
+          activityMetaAad(entryId),
+          { note: item.payload.title },
+        );
+        const response = await deps.api.signOffMakeup(item.makeup.id, {
+          entryId,
+          encryptedActivityMeta,
+          idempotencyKey: deps.createId(),
+        });
+        setState({
+          session: { kind: "ready", household: response.household, profile },
+        });
+        sendEncryptedEventBestEffort(rawKey, "quest_approved", {
+          title:
+            item.makeup.pointsRestored > 0
+              ? `Make-Up Cleared (+${item.makeup.pointsRestored} ${profile.currencyEmoji})`
+              : "Make-Up Cleared",
+          body: item.payload.title,
+          url: "/",
+        });
+        await fetchWorkspaceData(
+          rawKey,
+          currentMemberIsAssigner(response.household.assignerSlot),
+          epoch,
+        );
+        return true;
+      } catch (error) {
+        setState({ errorMessage: errorText(error, "Failed to sign off on make-up task.") });
+        return false;
+      } finally {
+        setState({ busy: false });
+      }
+    },
+
+    async sendBackMakeup(item: DecryptedMakeupItem, rawNote: string): Promise<boolean> {
+      if (state.session?.kind !== "ready" || currentRawKey === null) {
+        return false;
+      }
+      const epoch = nextEpoch();
+      const rawKey = currentRawKey;
+      const profile = state.session.profile;
+      setState({ busy: true, errorMessage: null });
+      try {
+        const { note, envelope } = await encryptOptionalNote(
+          rawKey,
+          makeupNoteAad(item.makeup.id, "feedback_note"),
+          rawNote,
+        );
+        const response = await deps.api.sendBackMakeup(item.makeup.id, {
+          encryptedFeedbackNote: envelope,
+        });
+        setState({
+          session: { kind: "ready", household: response.household, profile },
+        });
+        sendEncryptedEventBestEffort(rawKey, "quest_rejected", {
+          title: "Make-Up Sent Back",
+          body: note ?? item.payload.title,
+          url: "/",
+        });
+        await fetchWorkspaceData(
+          rawKey,
+          currentMemberIsAssigner(response.household.assignerSlot),
+          epoch,
+        );
+        return true;
+      } catch (error) {
+        setState({ errorMessage: errorText(error, "Failed to send make-up task back.") });
         return false;
       } finally {
         setState({ busy: false });
