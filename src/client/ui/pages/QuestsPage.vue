@@ -9,6 +9,7 @@ import {
   Heart,
   ListChecks,
   MessageSquare,
+  Pause,
   Pencil,
   Plus,
   Repeat,
@@ -53,6 +54,7 @@ const emit = defineEmits<{
 }>();
 
 const isAssigner = computed(() => props.currentSlot === props.household.assignerSlot);
+const isPaused = computed(() => props.household.pausedAt !== null);
 
 const activeMakeups = computed(() =>
   props.makeups.filter((item) => item.makeup.status !== "cleared"),
@@ -68,6 +70,14 @@ const completedItems = computed(() =>
 
 <template>
   <div class="space-y-4">
+    <div
+      v-if="isPaused"
+      data-testid="quests-paused-notice"
+      class="flex items-center gap-2 rounded-2xl border border-warning-border/40 bg-warning-soft px-3.5 py-2.5 text-xs text-warning"
+    >
+      <Pause class="h-3.5 w-3.5 shrink-0" />
+      <span>Pause Mode is on &middot; Recurring task streaks are protected</span>
+    </div>
     <AppCard
       v-if="activeMakeups.length > 0"
       data-testid="makeups-pinned-section"
@@ -366,10 +376,15 @@ const completedItems = computed(() =>
               </span>
               <span
                 v-if="item.quest.streakCount > 0"
-                class="inline-flex items-center gap-1 rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent tabular-nums"
+                data-testid="quest-streak-pill"
+                :class="[
+                  'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums',
+                  isPaused ? 'bg-warning-soft text-warning' : 'bg-accent-soft text-accent',
+                ]"
               >
                 <Flame class="h-3 w-3" />
                 {{ item.quest.streakCount }}
+                <span v-if="isPaused" class="font-medium">&middot; Frozen</span>
               </span>
             </div>
 
@@ -439,10 +454,15 @@ const completedItems = computed(() =>
             <div class="flex shrink-0 items-center gap-2">
               <span
                 v-if="item.quest.streakCount > 0"
-                class="inline-flex items-center gap-1 rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent tabular-nums"
+                data-testid="quest-streak-pill"
+                :class="[
+                  'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums',
+                  isPaused ? 'bg-warning-soft text-warning' : 'bg-accent-soft text-accent',
+                ]"
               >
                 <Flame class="h-3 w-3" />
                 {{ item.quest.streakCount }}
+                <span v-if="isPaused" class="font-medium">&middot; Frozen</span>
               </span>
               <span class="text-xs font-semibold text-positive tabular-nums">
                 +{{ item.quest.points }} {{ profile.currencyEmoji }}

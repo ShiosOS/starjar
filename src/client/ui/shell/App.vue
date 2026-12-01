@@ -549,6 +549,7 @@ onUnmounted(() => {
           :error-message="state.errorMessage"
           :saved-notice="state.savedNotice"
           @save-profile="controller.updateProfile($event)"
+          @toggle-pause="controller.setPauseMode($event)"
           @open-role-swap="openSheet({ kind: 'role_swap' })"
           @export-data="handleExportData"
           @update-theme="controller.updateTheme($event)"

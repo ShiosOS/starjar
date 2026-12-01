@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowLeftRight, Download, KeyRound, SlidersHorizontal, Wrench } from "@lucide/vue";
+import { ArrowLeftRight, Download, KeyRound, Pause, SlidersHorizontal, Wrench } from "@lucide/vue";
 import { computed, ref } from "vue";
 import type {
   PrivacyLockConfig,
@@ -35,6 +35,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   saveProfile: [profile: HouseholdProfile];
+  togglePause: [paused: boolean];
   openRoleSwap: [];
   exportData: [];
   updateTheme: [preference: ThemePreference];
@@ -49,6 +50,7 @@ const showPairing = ref(props.initiallyShowPairing);
 const profileDraft = ref<HouseholdProfile>({ ...props.profile });
 
 const isAssigner = computed(() => props.currentSlot === props.household.assignerSlot);
+const isPaused = computed(() => props.household.pausedAt !== null);
 const currentAssignerName = computed(() =>
   assignerDisplayName(props.profile, props.household.assignerSlot),
 );
@@ -88,6 +90,48 @@ function submitProfile(): void {
         <ArrowLeftRight class="mr-1.5 h-3.5 w-3.5" />
         Swap Roles
       </AppButton>
+    </AppCard>
+
+    <AppCard v-if="isAssigner" data-testid="pause-mode-card" class="space-y-3">
+      <div class="flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2">
+          <Pause class="h-4 w-4 text-warning" />
+          <div>
+            <h2 class="text-sm font-semibold text-ink">Pause Mode</h2>
+            <p class="text-xs text-ink-subtle">
+              {{
+                isPaused
+                  ? "Streaks are protected while paused"
+                  : "Protect streaks on trips or sick days"
+              }}
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          data-testid="pause-mode-toggle"
+          aria-label="Toggle Pause Mode"
+          :aria-checked="isPaused"
+          :disabled="busy"
+          :class="[
+            'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-50',
+            isPaused ? 'bg-accent' : 'bg-border',
+          ]"
+          @click="emit('togglePause', !isPaused)"
+        >
+          <span
+            :class="[
+              'inline-block h-4 w-4 rounded-full bg-white transition-transform',
+              isPaused ? 'translate-x-6' : 'translate-x-1',
+            ]"
+          />
+        </button>
+      </div>
+      <p class="text-xs leading-relaxed text-ink-subtle">
+        Turn Pause Mode on during trips, holidays, or sick days so recurring task streaks stay safe
+        until you are back.
+      </p>
     </AppCard>
 
     <AppCard class="space-y-3">

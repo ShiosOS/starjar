@@ -22,8 +22,10 @@ import { validateMakeupPayload, validatePointsRestored } from "../../shared/doma
 import {
   SUBSCRIBABLE_NOTIFICATION_EVENTS,
   validateDiscreetConfig,
+  validateQuietHours,
   type DiscreetModeConfig,
   type NotificationEventType,
+  type QuietHoursConfig,
 } from "../../shared/domain/notifications/notification-event";
 import {
   encodeRecoveryKey,
@@ -89,6 +91,11 @@ import {
 } from "./workspace-codec";
 
 const DEFAULT_ACTIVITY_LIMIT = 30;
+const DEFAULT_QUIET_HOURS: QuietHoursConfig = {
+  quietStartMinutes: null,
+  quietEndMinutes: null,
+  timezone: null,
+};
 
 type SessionView =
   | { readonly kind: "uninitialized" }
@@ -151,6 +158,7 @@ export interface AppController {
   initializeHousehold(assignerSlot: MemberSlot, profile?: HouseholdProfile): Promise<boolean>;
   pairWithKeyInput(rawInput: string): Promise<boolean>;
   updateProfile(profile: HouseholdProfile): Promise<boolean>;
+  setPauseMode(paused: boolean): Promise<boolean>;
   saveQuickNotes(presets: readonly QuickNotePreset[]): Promise<boolean>;
   adjustPoints(input: {
     readonly kind: PointAdjustmentKind;
@@ -177,15 +185,20 @@ export interface AppController {
   redeemReward(item: DecryptedRewardItem): Promise<boolean>;
   fulfillRedemption(item: DecryptedRedemptionItem, note: string): Promise<boolean>;
   refundRedemption(item: DecryptedRedemptionItem, note: string): Promise<boolean>;
+  detectTimezone(): string;
   getPushConfig(): Promise<PushConfigDto>;
   loadDiscreetConfig(): Promise<DiscreetModeConfig>;
   saveDiscreetConfig(config: DiscreetModeConfig): Promise<DiscreetModeConfig>;
-  getActivePushEvents(endpoint: string | null): Promise<readonly NotificationEventType[]>;
+  getActivePushPreferences(endpoint: string | null): Promise<{
+    readonly enabledEvents: readonly NotificationEventType[];
+    readonly quietHours: QuietHoursConfig;
+  }>;
   savePushSubscription(input: {
     readonly endpoint: string;
     readonly p256dh: string;
     readonly auth: string;
     readonly enabledEvents: readonly NotificationEventType[];
+    readonly quietHours?: QuietHoursConfig;
   }): Promise<void>;
   removePushSubscription(endpoint: string): Promise<void>;
   sendTestPush(): Promise<PushDispatchResult>;
@@ -1055,6 +1068,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
           assignerSlot: household.assignerSlot,
           balance: household.balance,
           timezone: household.timezone,
+          pausedAt: household.pausedAt,
           version: household.version,
           updatedAt: household.updatedAt,
         },
@@ -1238,6 +1252,44 @@ export function createAppController(deps: AppControllerDeps): AppController {
         return true;
       } catch (error) {
         setState({ errorMessage: errorText(error, "Failed to save labels.") });
+        return false;
+      } finally {
+        setState({ busy: false });
+      }
+    },
+
+    async setPauseMode(paused: boolean): Promise<boolean> {
+      if (state.session?.kind !== "ready" || currentRawKey === null) {
+        return false;
+      }
+      const epoch = nextEpoch();
+      const rawKey = currentRawKey;
+      const profile = state.session.profile;
+      setState({ busy: true, errorMessage: null, savedNotice: null });
+      try {
+        const dto = await deps.api.setPauseMode(paused);
+        if (!dto.initialized) {
+          throw new DomainError("INVALID_STATE_TRANSITION", "Household is not initialized.");
+        }
+        setState({
+          session: { kind: "ready", household: dto.household, profile },
+          savedNotice: paused
+            ? "Pause Mode enabled — streaks are protected."
+            : "Pause Mode turned off.",
+        });
+        if (!paused) {
+          const questsDto = await deps.api.listQuests(false);
+          const quests = await codec.decryptQuests(rawKey, questsDto.quests);
+          if (epoch === requestEpoch) {
+            setState({ questItems: quests });
+          }
+        }
+        if (epoch === requestEpoch) {
+          await persistOfflineCache();
+        }
+        return true;
+      } catch (error) {
+        setState({ errorMessage: errorText(error, "Failed to update pause mode.") });
         return false;
       } finally {
         setState({ busy: false });
@@ -2289,6 +2341,10 @@ export function createAppController(deps: AppControllerDeps): AppController {
       }
     },
 
+    detectTimezone(): string {
+      return deps.platform.detectTimezone();
+    },
+
     getPushConfig(): Promise<PushConfigDto> {
       return deps.api.getPushConfig();
     },
@@ -2303,13 +2359,32 @@ export function createAppController(deps: AppControllerDeps): AppController {
       return validated;
     },
 
-    async getActivePushEvents(endpoint: string | null): Promise<readonly NotificationEventType[]> {
+    async getActivePushPreferences(endpoint: string | null): Promise<{
+      readonly enabledEvents: readonly NotificationEventType[];
+      readonly quietHours: QuietHoursConfig;
+    }> {
       if (endpoint === null) {
-        return SUBSCRIBABLE_NOTIFICATION_EVENTS;
+        return {
+          enabledEvents: SUBSCRIBABLE_NOTIFICATION_EVENTS,
+          quietHours: DEFAULT_QUIET_HOURS,
+        };
       }
       const subs = await deps.api.listPushSubscriptions();
       const match = subs.find((s) => s.endpoint === endpoint);
-      return match?.enabledEvents ?? SUBSCRIBABLE_NOTIFICATION_EVENTS;
+      if (match === undefined) {
+        return {
+          enabledEvents: SUBSCRIBABLE_NOTIFICATION_EVENTS,
+          quietHours: DEFAULT_QUIET_HOURS,
+        };
+      }
+      return {
+        enabledEvents: match.enabledEvents,
+        quietHours: {
+          quietStartMinutes: match.quietStartMinutes,
+          quietEndMinutes: match.quietEndMinutes,
+          timezone: match.timezone,
+        },
+      };
     },
 
     async savePushSubscription(input: {
@@ -2317,8 +2392,18 @@ export function createAppController(deps: AppControllerDeps): AppController {
       readonly p256dh: string;
       readonly auth: string;
       readonly enabledEvents: readonly NotificationEventType[];
+      readonly quietHours?: QuietHoursConfig;
     }): Promise<void> {
-      await deps.api.savePushSubscription(input);
+      const quietHours = validateQuietHours(input.quietHours ?? DEFAULT_QUIET_HOURS);
+      await deps.api.savePushSubscription({
+        endpoint: input.endpoint,
+        p256dh: input.p256dh,
+        auth: input.auth,
+        enabledEvents: input.enabledEvents,
+        quietStartMinutes: quietHours.quietStartMinutes,
+        quietEndMinutes: quietHours.quietEndMinutes,
+        timezone: quietHours.timezone,
+      });
     },
 
     async removePushSubscription(endpoint: string): Promise<void> {

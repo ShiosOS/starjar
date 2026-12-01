@@ -18,6 +18,7 @@ import type {
   DiscreetModeConfig,
   NotificationEventType,
   PushSubscriptionRecord,
+  QuietHoursConfig,
 } from "../../shared/domain/notifications/notification-event";
 import type { AadContext, CipherEnvelope } from "../../shared/domain/privacy/cipher-envelope";
 import type { QuestPayload, QuestSnapshot } from "../../shared/domain/quests/quest";
@@ -126,6 +127,13 @@ export interface AdjustPointsResponseDto {
   readonly entry: ActivityEntry;
 }
 
+export interface SavePushSubscriptionRequest extends QuietHoursConfig {
+  readonly endpoint: string;
+  readonly p256dh: string;
+  readonly auth: string;
+  readonly enabledEvents: readonly NotificationEventType[];
+}
+
 export interface ClientApiPort {
   getDevMemberOverride(): MemberSlot;
   setDevMemberOverride(slot: MemberSlot): void;
@@ -141,6 +149,7 @@ export interface ClientApiPort {
     readonly encryptedProfile: CipherEnvelope;
     readonly timezone?: string;
   }): Promise<HouseholdStateDto>;
+  setPauseMode(paused: boolean): Promise<HouseholdStateDto>;
   swapRoles(request: {
     readonly balanceMode: RoleSwapBalanceMode;
     readonly resetEntryId: string;
@@ -281,12 +290,7 @@ export interface ClientApiPort {
   ): Promise<RedemptionActionResponseDto>;
   getPushConfig(): Promise<PushConfigDto>;
   listPushSubscriptions(): Promise<readonly PushSubscriptionRecord[]>;
-  savePushSubscription(request: {
-    readonly endpoint: string;
-    readonly p256dh: string;
-    readonly auth: string;
-    readonly enabledEvents: readonly NotificationEventType[];
-  }): Promise<PushSubscriptionRecord>;
+  savePushSubscription(request: SavePushSubscriptionRequest): Promise<PushSubscriptionRecord>;
   deletePushSubscription(endpoint: string): Promise<void>;
   notifyPush(request: {
     readonly eventId: string;
