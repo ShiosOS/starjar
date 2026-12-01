@@ -1,7 +1,7 @@
 import * as v from "valibot";
 import type { ThemePreferencesPort } from "../application/ports";
 import {
-  DEFAULT_THEME_PREFERENCE,
+  defaultThemePreferenceForSystem,
   parseThemeMode,
   parseThemePreset,
   resolveThemeColorMeta,
@@ -15,8 +15,15 @@ const storedThemeSchema = v.object({
   mode: v.string(),
 });
 
+function detectSystemTheme(): ThemePreference {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return defaultThemePreferenceForSystem(true);
+  }
+  return defaultThemePreferenceForSystem(window.matchMedia("(prefers-color-scheme: dark)").matches);
+}
+
 export function createLocalThemeStore(): ThemePreferencesPort {
-  let memoryFallback: ThemePreference = DEFAULT_THEME_PREFERENCE;
+  let memoryFallback: ThemePreference = detectSystemTheme();
 
   return {
     load(): ThemePreference {
@@ -26,16 +33,19 @@ export function createLocalThemeStore(): ThemePreferencesPort {
       try {
         const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
         if (raw === null) {
-          return DEFAULT_THEME_PREFERENCE;
+          memoryFallback = detectSystemTheme();
+          return memoryFallback;
         }
         const parsed = v.safeParse(storedThemeSchema, JSON.parse(raw));
         if (!parsed.success) {
-          return DEFAULT_THEME_PREFERENCE;
+          memoryFallback = detectSystemTheme();
+          return memoryFallback;
         }
         const preset = parseThemePreset(parsed.output.preset);
         const mode = parseThemeMode(parsed.output.mode);
         if (preset === null || mode === null) {
-          return DEFAULT_THEME_PREFERENCE;
+          memoryFallback = detectSystemTheme();
+          return memoryFallback;
         }
         memoryFallback = { preset, mode };
         return memoryFallback;

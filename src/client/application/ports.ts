@@ -440,6 +440,8 @@ export interface BrowserPushPort {
   isSupported(): boolean;
   getPermission(): BrowserNotificationPermission;
   registerServiceWorker(): Promise<void>;
+  subscribeToUpdates(onUpdateAvailable: () => void): () => void;
+  applyUpdate(): Promise<void>;
   getCurrentSubscription(): Promise<BrowserPushSubscriptionKeys | null>;
   subscribe(vapidPublicKey: string): Promise<BrowserPushSubscriptionKeys>;
   unsubscribe(): Promise<string | null>;

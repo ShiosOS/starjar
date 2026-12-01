@@ -1,13 +1,13 @@
 {
   "name": "Starjar",
   "short_name": "Starjar",
-  "description": "Shared household tasks, rules, and rewards",
+  "description": "Private household tasks, rules, and rewards",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#181825",
-  "theme_color": "#312e81",
+  "background_color": "#141413",
+  "theme_color": "#0f766e",
   "icons": [
     {
       "src": "/icons/icon-192.png",

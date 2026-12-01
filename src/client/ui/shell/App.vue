@@ -371,6 +371,28 @@ async function handleResolveRedemption(payload: {
   }
 }
 
+const updateAvailable = ref(false);
+let unsubscribeUpdates: (() => void) | null = null;
+
+function handleExportData(): void {
+  const json = controller.exportHouseholdJson();
+  if (json === null) {
+    return;
+  }
+  const dateStamp = new Date().toISOString().slice(0, 10);
+  const blob = new Blob([json], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = `starjar-backup-${dateStamp}.json`;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
+function handleApplyUpdate(): void {
+  void props.browserPush.applyUpdate();
+}
+
 function handleVisibilityChange(): void {
   if (document.hidden) {
     controller.lockOnBackground();
@@ -383,12 +405,19 @@ function handleWindowBlur(): void {
 
 onMounted(() => {
   void controller.start();
+  unsubscribeUpdates = props.browserPush.subscribeToUpdates(() => {
+    updateAvailable.value = true;
+  });
   document.addEventListener("visibilitychange", handleVisibilityChange);
   window.addEventListener("blur", handleWindowBlur);
 });
 
 onUnmounted(() => {
   controller.dispose();
+  if (unsubscribeUpdates !== null) {
+    unsubscribeUpdates();
+    unsubscribeUpdates = null;
+  }
   document.removeEventListener("visibilitychange", handleVisibilityChange);
   window.removeEventListener("blur", handleWindowBlur);
 });
@@ -439,6 +468,22 @@ onUnmounted(() => {
         />
 
         <OfflineBanner v-if="state.isOffline" :cached-at="state.cachedAt" />
+
+        <div
+          v-if="updateAvailable"
+          data-testid="sw-update-banner"
+          role="status"
+          class="flex items-center justify-between gap-3 rounded-2xl border border-accent/40 bg-accent-soft px-3.5 py-2.5 text-xs text-ink"
+        >
+          <span class="font-medium">Update ready</span>
+          <button
+            type="button"
+            class="rounded-xl bg-accent px-3 py-1 font-semibold text-accent-ink transition hover:opacity-90"
+            @click="handleApplyUpdate"
+          >
+            Reload
+          </button>
+        </div>
       </header>
 
       <AppCard v-if="state.loading">
@@ -562,6 +607,7 @@ onUnmounted(() => {
           :saved-notice="state.savedNotice"
           @save-profile="controller.updateProfile($event)"
           @open-role-swap="openRoleSwapSheet"
+          @export-data="handleExportData"
           @update-theme="controller.updateTheme($event)"
           @enable-pin="controller.enablePin($event.pin, $event.blurOnBackground)"
           @disable-pin="controller.disablePin()"

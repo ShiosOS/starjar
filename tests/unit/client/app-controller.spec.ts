@@ -1388,6 +1388,12 @@ describe("AppController headless client workflows", () => {
     }
     expect(h.controller.getState().activityItems[0]?.entry.entryType).toBe("makeup_cleared");
 
+    // Verify client-side JSON export includes decrypted household state
+    const exported = h.controller.exportHouseholdJson();
+    expect(exported).not.toBeNull();
+    expect(exported ?? "").toContain('"app": "Starjar"');
+    expect(exported ?? "").toContain("Shoes off at the door");
+
     // Organizer deletes rule
     if (updatedRule !== undefined) {
       expect(await h.controller.deleteHouseRule(updatedRule.rule.id)).toBe(true);

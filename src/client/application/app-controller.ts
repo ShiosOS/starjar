@@ -138,6 +138,7 @@ export interface AppController {
   clearError(): void;
   getRecoveryKey(): string | null;
   generatePairingQr(): Promise<string | null>;
+  exportHouseholdJson(): string | null;
   switchDevMember(slot: MemberSlot): Promise<void>;
   initializeHousehold(assignerSlot: MemberSlot, profile?: HouseholdProfile): Promise<boolean>;
   pairWithKeyInput(rawInput: string): Promise<boolean>;
@@ -1018,6 +1019,85 @@ export function createAppController(deps: AppControllerDeps): AppController {
         return null;
       }
       return deps.qrGenerator.toDataUrl(formatQrPayload(currentRawKey));
+    },
+
+    exportHouseholdJson(): string | null {
+      if (state.session?.kind !== "ready") {
+        return null;
+      }
+      const { household, profile } = state.session;
+      const exportPayload = {
+        app: "Starjar",
+        exportedAt: new Date(nowFn()).toISOString(),
+        household: {
+          assignerSlot: household.assignerSlot,
+          balance: household.balance,
+          timezone: household.timezone,
+          version: household.version,
+          updatedAt: household.updatedAt,
+        },
+        profile,
+        tasks: state.questItems.map((item) => ({
+          id: item.quest.id,
+          title: item.payload.title,
+          description: item.payload.description,
+          points: item.quest.points,
+          requiresApproval: item.quest.requiresApproval,
+          recurrence: item.quest.recurrence,
+          status: item.quest.status,
+          streakCount: item.quest.streakCount,
+          pendingNote: item.pendingNote,
+          lastRejectionNote: item.lastRejectionNote,
+          lastApprovalNote: item.lastApprovalNote,
+        })),
+        rules: state.ruleItems.map((item) => ({
+          id: item.rule.id,
+          title: item.payload.title,
+          detail: item.payload.detail,
+          defaultBonusPoints: item.rule.defaultBonusPoints,
+          defaultDeductionPoints: item.rule.defaultDeductionPoints,
+        })),
+        makeups: state.makeupItems.map((item) => ({
+          id: item.makeup.id,
+          ruleId: item.makeup.ruleId,
+          title: item.payload.title,
+          detail: item.payload.detail,
+          pointsRestored: item.makeup.pointsRestored,
+          status: item.makeup.status,
+          pendingNote: item.pendingNote,
+          lastFeedbackNote: item.lastFeedbackNote,
+        })),
+        rewards: state.rewardItems.map((item) => ({
+          id: item.reward.id,
+          title: item.payload.title,
+          description: item.payload.description,
+          cost: item.reward.cost,
+          stockRemaining: item.reward.stockRemaining,
+          cooldownHours: item.reward.cooldownHours,
+          active: item.reward.active,
+        })),
+        redemptions: state.redemptionItems.map((item) => ({
+          id: item.redemption.id,
+          rewardTitle: item.snapshot.title,
+          cost: item.redemption.cost,
+          status: item.redemption.status,
+          redeemedBy: item.redemption.redeemedBy,
+          resolvedNote: item.resolvedNote,
+          createdAt: item.redemption.createdAt,
+          resolvedAt: item.redemption.resolvedAt,
+        })),
+        history: state.activityItems.map((item) => ({
+          seq: item.entry.seq,
+          id: item.entry.id,
+          entryType: item.entry.entryType,
+          delta: item.entry.delta,
+          balanceAfter: item.entry.balanceAfter,
+          actorSlot: item.entry.actorSlot,
+          note: item.note,
+          createdAt: item.entry.createdAt,
+        })),
+      };
+      return JSON.stringify(exportPayload, null, 2);
     },
 
     async switchDevMember(slot: MemberSlot): Promise<void> {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   constantTimeEqualHex,
+  defaultThemePreferenceForSystem,
   parseThemeMode,
   parseThemePreset,
   resolveThemeColorMeta,
@@ -9,6 +10,11 @@ import {
 
 describe("Device preferences domain rules", () => {
   it("resolves distinct surface theme-color meta hex values for all 4 theme combinations", () => {
+    expect(defaultThemePreferenceForSystem(true)).toEqual({ preset: "minimal", mode: "dark" });
+    expect(defaultThemePreferenceForSystem(false)).toEqual({ preset: "minimal", mode: "light" });
+    expect(resolveThemeColorMeta({ preset: "minimal", mode: "dark" })).toBe("#141413");
+    expect(resolveThemeColorMeta({ preset: "minimal", mode: "light" })).toBe("#faf9f7");
+
     const colors = new Set([
       resolveThemeColorMeta({ preset: "minimal", mode: "dark" }),
       resolveThemeColorMeta({ preset: "minimal", mode: "light" }),

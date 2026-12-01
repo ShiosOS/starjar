@@ -305,6 +305,153 @@ function mapPushSubscriptionRow(row: PushSubscriptionRow): PushSubscriptionRecor
   };
 }
 
+interface SchemaVersionRow extends Record<string, SqlStorageValue> {
+  version: number;
+}
+
+interface TableSqlRow extends Record<string, SqlStorageValue> {
+  sql: string | null;
+}
+
+interface SqliteMigration {
+  readonly version: number;
+  readonly up: (sql: SqlStorage) => void;
+}
+
+const MIGRATIONS: readonly SqliteMigration[] = [
+  {
+    version: 1,
+    up(sql: SqlStorage): void {
+      sql.exec(`
+        CREATE TABLE IF NOT EXISTS household_state (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          assigner_slot TEXT NOT NULL,
+          balance INTEGER NOT NULL,
+          key_fingerprint TEXT NOT NULL,
+          encrypted_profile TEXT NOT NULL,
+          timezone TEXT NOT NULL,
+          version INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS quests (
+          id TEXT PRIMARY KEY,
+          encrypted_payload TEXT NOT NULL,
+          points INTEGER NOT NULL CHECK (points > 0),
+          requires_approval INTEGER NOT NULL DEFAULT 0,
+          recurrence_type TEXT NOT NULL,
+          recurrence_config TEXT NOT NULL,
+          status TEXT NOT NULL,
+          current_cycle_key TEXT NOT NULL,
+          streak_count INTEGER NOT NULL DEFAULT 0,
+          last_completed_cycle TEXT,
+          pending_submission_id TEXT,
+          pending_note_enc TEXT,
+          last_rejection_note_enc TEXT,
+          last_approval_note_enc TEXT,
+          sort_order INTEGER NOT NULL DEFAULT 0,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS rewards (
+          id TEXT PRIMARY KEY,
+          encrypted_payload TEXT NOT NULL,
+          cost INTEGER NOT NULL CHECK (cost > 0),
+          stock_remaining INTEGER,
+          cooldown_hours INTEGER,
+          last_redeemed_at INTEGER,
+          active INTEGER NOT NULL DEFAULT 1,
+          sort_order INTEGER NOT NULL DEFAULT 0,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS redemptions (
+          id TEXT PRIMARY KEY,
+          reward_id TEXT NOT NULL,
+          encrypted_snapshot TEXT NOT NULL,
+          cost INTEGER NOT NULL CHECK (cost > 0),
+          status TEXT NOT NULL,
+          redeemed_by TEXT NOT NULL,
+          resolved_note_enc TEXT,
+          created_at INTEGER NOT NULL,
+          resolved_at INTEGER
+        );
+
+        CREATE TABLE IF NOT EXISTS activity_entries (
+          seq INTEGER PRIMARY KEY AUTOINCREMENT,
+          id TEXT NOT NULL UNIQUE,
+          entry_type TEXT NOT NULL,
+          delta INTEGER NOT NULL,
+          balance_after INTEGER NOT NULL,
+          actor_slot TEXT NOT NULL,
+          ref_id TEXT,
+          encrypted_meta TEXT,
+          created_at INTEGER NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS idempotency_keys (
+          key TEXT PRIMARY KEY,
+          member_slot TEXT NOT NULL,
+          status_code INTEGER NOT NULL,
+          response_json TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS push_subscriptions (
+          id TEXT PRIMARY KEY,
+          member_slot TEXT NOT NULL,
+          endpoint TEXT NOT NULL UNIQUE,
+          p256dh TEXT NOT NULL,
+          auth TEXT NOT NULL,
+          enabled_events TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          last_seen_at INTEGER NOT NULL
+        );
+      `);
+    },
+  },
+  {
+    version: 2,
+    up(sql: SqlStorage): void {
+      const questsTable = sql
+        .exec<TableSqlRow>("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'quests'")
+        .toArray()[0];
+      const createSql = questsTable?.sql ?? "";
+      if (createSql.length > 0 && !createSql.includes("last_approval_note_enc")) {
+        sql.exec("ALTER TABLE quests ADD COLUMN last_approval_note_enc TEXT");
+      }
+
+      sql.exec(`
+        CREATE TABLE IF NOT EXISTS house_rules (
+          id TEXT PRIMARY KEY,
+          encrypted_payload TEXT NOT NULL,
+          default_bonus_points INTEGER,
+          default_deduction_points INTEGER,
+          sort_order INTEGER NOT NULL DEFAULT 0,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS makeups (
+          id TEXT PRIMARY KEY,
+          rule_id TEXT,
+          encrypted_payload TEXT NOT NULL,
+          points_restored INTEGER NOT NULL DEFAULT 0 CHECK (points_restored >= 0),
+          status TEXT NOT NULL,
+          pending_note_enc TEXT,
+          last_feedback_note_enc TEXT,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+      `);
+    },
+  },
+];
+
+export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;
+
 export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
   readonly #storage: DurableObjectStorage;
   #schemaReady = false;
@@ -317,116 +464,32 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
     if (this.#schemaReady) {
       return;
     }
-    this.#storage.sql.exec(`
-      CREATE TABLE IF NOT EXISTS household_state (
-        id INTEGER PRIMARY KEY CHECK (id = 1),
-        assigner_slot TEXT NOT NULL,
-        balance INTEGER NOT NULL,
-        key_fingerprint TEXT NOT NULL,
-        encrypted_profile TEXT NOT NULL,
-        timezone TEXT NOT NULL,
-        version INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
-      );
-
-      CREATE TABLE IF NOT EXISTS quests (
-        id TEXT PRIMARY KEY,
-        encrypted_payload TEXT NOT NULL,
-        points INTEGER NOT NULL CHECK (points > 0),
-        requires_approval INTEGER NOT NULL DEFAULT 0,
-        recurrence_type TEXT NOT NULL,
-        recurrence_config TEXT NOT NULL,
-        status TEXT NOT NULL,
-        current_cycle_key TEXT NOT NULL,
-        streak_count INTEGER NOT NULL DEFAULT 0,
-        last_completed_cycle TEXT,
-        pending_submission_id TEXT,
-        pending_note_enc TEXT,
-        last_rejection_note_enc TEXT,
-        last_approval_note_enc TEXT,
-        sort_order INTEGER NOT NULL DEFAULT 0,
-        created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
-      );
-
-      CREATE TABLE IF NOT EXISTS house_rules (
-        id TEXT PRIMARY KEY,
-        encrypted_payload TEXT NOT NULL,
-        default_bonus_points INTEGER,
-        default_deduction_points INTEGER,
-        sort_order INTEGER NOT NULL DEFAULT 0,
-        created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
-      );
-
-      CREATE TABLE IF NOT EXISTS makeups (
-        id TEXT PRIMARY KEY,
-        rule_id TEXT,
-        encrypted_payload TEXT NOT NULL,
-        points_restored INTEGER NOT NULL DEFAULT 0 CHECK (points_restored >= 0),
-        status TEXT NOT NULL,
-        pending_note_enc TEXT,
-        last_feedback_note_enc TEXT,
-        created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
-      );
-
-      CREATE TABLE IF NOT EXISTS rewards (
-        id TEXT PRIMARY KEY,
-        encrypted_payload TEXT NOT NULL,
-        cost INTEGER NOT NULL CHECK (cost > 0),
-        stock_remaining INTEGER,
-        cooldown_hours INTEGER,
-        last_redeemed_at INTEGER,
-        active INTEGER NOT NULL DEFAULT 1,
-        sort_order INTEGER NOT NULL DEFAULT 0,
-        created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
-      );
-
-      CREATE TABLE IF NOT EXISTS redemptions (
-        id TEXT PRIMARY KEY,
-        reward_id TEXT NOT NULL,
-        encrypted_snapshot TEXT NOT NULL,
-        cost INTEGER NOT NULL CHECK (cost > 0),
-        status TEXT NOT NULL,
-        redeemed_by TEXT NOT NULL,
-        resolved_note_enc TEXT,
-        created_at INTEGER NOT NULL,
-        resolved_at INTEGER
-      );
-
-      CREATE TABLE IF NOT EXISTS activity_entries (
-        seq INTEGER PRIMARY KEY AUTOINCREMENT,
-        id TEXT NOT NULL UNIQUE,
-        entry_type TEXT NOT NULL,
-        delta INTEGER NOT NULL,
-        balance_after INTEGER NOT NULL,
-        actor_slot TEXT NOT NULL,
-        ref_id TEXT,
-        encrypted_meta TEXT,
-        created_at INTEGER NOT NULL
-      );
-
-      CREATE TABLE IF NOT EXISTS idempotency_keys (
-        key TEXT PRIMARY KEY,
-        member_slot TEXT NOT NULL,
-        status_code INTEGER NOT NULL,
-        response_json TEXT NOT NULL,
-        created_at INTEGER NOT NULL
-      );
-
-      CREATE TABLE IF NOT EXISTS push_subscriptions (
-        id TEXT PRIMARY KEY,
-        member_slot TEXT NOT NULL,
-        endpoint TEXT NOT NULL UNIQUE,
-        p256dh TEXT NOT NULL,
-        auth TEXT NOT NULL,
-        enabled_events TEXT NOT NULL,
-        created_at INTEGER NOT NULL,
-        last_seen_at INTEGER NOT NULL
+    const sql = this.#storage.sql;
+    sql.exec(`
+      CREATE TABLE IF NOT EXISTS schema_migrations (
+        version INTEGER PRIMARY KEY,
+        applied_at INTEGER NOT NULL
       );
     `);
+
+    const versionRow = sql
+      .exec<SchemaVersionRow>("SELECT COALESCE(MAX(version), 0) AS version FROM schema_migrations")
+      .one();
+    let currentVersion = versionRow.version;
+
+    for (const migration of MIGRATIONS) {
+      if (migration.version > currentVersion) {
+        this.#storage.transactionSync(() => {
+          migration.up(sql);
+          sql.exec(
+            "INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)",
+            migration.version,
+            Date.now(),
+          );
+        });
+        currentVersion = migration.version;
+      }
+    }
     this.#schemaReady = true;
   }
 

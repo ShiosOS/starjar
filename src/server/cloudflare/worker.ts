@@ -144,10 +144,42 @@ function respondDoResult<T>(
   return c.json(mapData !== undefined ? mapData(result.data) : result.data, successStatus);
 }
 
+const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self'",
+  "connect-src 'self' ws: wss:",
+  "manifest-src 'self'",
+  "worker-src 'self'",
+  "frame-ancestors 'none'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+].join("; ");
+
+export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
+  "Content-Security-Policy": CONTENT_SECURITY_POLICY,
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "no-referrer",
+  "X-Frame-Options": "DENY",
+  "Permissions-Policy": "camera=(self), microphone=(), geolocation=(), payment=(), usb=()",
+};
+
 function buildWorkerApp(authOptions: AccessAuthenticatorOptions = {}) {
   const authenticator = new AccessJwtAuthenticator(authOptions);
 
   return new Hono<{ Bindings: WorkerEnv; Variables: RouteVariables }>()
+    .use("*", async (c, next) => {
+      await next();
+      if (c.res.status === 101) {
+        return;
+      }
+      for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+        c.res.headers.set(name, value);
+      }
+    })
     .get("/api/health", async (c) => {
       const stub = resolveHouseholdStub(c.env);
       if (stub === null) {

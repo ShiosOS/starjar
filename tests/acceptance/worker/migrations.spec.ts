@@ -1,0 +1,173 @@
+import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { describe, expect, it } from "vitest";
+import {
+  LATEST_SCHEMA_VERSION,
+  SqliteHouseholdUnitOfWork,
+} from "../../../src/server/cloudflare/sqlite-household-repository";
+
+interface SchemaVersionRow extends Record<string, SqlStorageValue> {
+  version: number;
+}
+
+interface NameRow extends Record<string, SqlStorageValue> {
+  name: string;
+}
+
+interface TableSqlRow extends Record<string, SqlStorageValue> {
+  sql: string | null;
+}
+
+interface QuestIdRow extends Record<string, SqlStorageValue> {
+  id: string;
+}
+
+describe("Durable Object SQLite schema_migrations", () => {
+  it("upgrades a fresh database from version 0 to latest and stays idempotent on repeated runs", async () => {
+    const stub = env.HOUSEHOLD_DO.get(env.HOUSEHOLD_DO.idFromName("migrations-fresh"));
+    const result = await runInDurableObject(stub, (_instance, state) => {
+      const beforeTableCount = state.storage.sql
+        .exec<NameRow>(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'",
+        )
+        .toArray().length;
+
+      const uow = new SqliteHouseholdUnitOfWork(state.storage);
+      uow.ensureSchema();
+      const afterFirst = state.storage.sql
+        .exec<SchemaVersionRow>(
+          "SELECT COALESCE(MAX(version), 0) AS version FROM schema_migrations",
+        )
+        .one();
+
+      // Re-instantiate unit of work to simulate cold Durable Object wake-up
+      const uowReloaded = new SqliteHouseholdUnitOfWork(state.storage);
+      uowReloaded.ensureSchema();
+      const afterSecond = state.storage.sql
+        .exec<SchemaVersionRow>(
+          "SELECT COALESCE(MAX(version), 0) AS version FROM schema_migrations",
+        )
+        .one();
+      const appliedCount = state.storage.sql
+        .exec<SchemaVersionRow>("SELECT version FROM schema_migrations ORDER BY version ASC")
+        .toArray()
+        .map((row) => row.version);
+
+      const tables = state.storage.sql
+        .exec<NameRow>(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name ASC",
+        )
+        .toArray()
+        .map((r) => r.name);
+
+      return {
+        beforeTableCount,
+        afterFirst: afterFirst.version,
+        afterSecond: afterSecond.version,
+        appliedCount,
+        tables,
+      };
+    });
+
+    expect(result.beforeTableCount).toBe(0);
+    expect(result.afterFirst).toBe(LATEST_SCHEMA_VERSION);
+    expect(result.afterSecond).toBe(LATEST_SCHEMA_VERSION);
+    expect(result.appliedCount).toEqual([1, 2]);
+    expect(result.tables).toEqual(
+      expect.arrayContaining([
+        "activity_entries",
+        "house_rules",
+        "household_state",
+        "idempotency_keys",
+        "makeups",
+        "push_subscriptions",
+        "quests",
+        "redemptions",
+        "rewards",
+        "schema_migrations",
+      ]),
+    );
+  });
+
+  it("migrates a legacy v1 database (missing last_approval_note_enc, house_rules, makeups) without losing rows", async () => {
+    const stub = env.HOUSEHOLD_DO.get(env.HOUSEHOLD_DO.idFromName("migrations-v1-upgrade"));
+    const result = await runInDurableObject(stub, (_instance, state) => {
+      // Simulate pre-v2 schema at schema_migrations version = 1
+      state.storage.sql.exec(`
+        CREATE TABLE schema_migrations (
+          version INTEGER PRIMARY KEY,
+          applied_at INTEGER NOT NULL
+        );
+        INSERT INTO schema_migrations (version, applied_at) VALUES (1, 1000);
+        CREATE TABLE quests (
+          id TEXT PRIMARY KEY,
+          encrypted_payload TEXT NOT NULL,
+          points INTEGER NOT NULL CHECK (points > 0),
+          requires_approval INTEGER NOT NULL DEFAULT 0,
+          recurrence_type TEXT NOT NULL,
+          recurrence_config TEXT NOT NULL,
+          status TEXT NOT NULL,
+          current_cycle_key TEXT NOT NULL,
+          streak_count INTEGER NOT NULL DEFAULT 0,
+          last_completed_cycle TEXT,
+          pending_submission_id TEXT,
+          pending_note_enc TEXT,
+          last_rejection_note_enc TEXT,
+          sort_order INTEGER NOT NULL DEFAULT 0,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+        INSERT INTO quests (
+          id, encrypted_payload, points, requires_approval, recurrence_type, recurrence_config,
+          status, current_cycle_key, streak_count, sort_order, created_at, updated_at
+        ) VALUES (
+          'legacy-q1', '{"v":1,"iv":"a","ct":"b"}', 10, 0, 'daily', '{"type":"daily"}',
+          'open', '2026-11-30', 2, 1, 1000, 1000
+        );
+      `);
+
+      const uow = new SqliteHouseholdUnitOfWork(state.storage);
+      uow.ensureSchema();
+
+      const version = state.storage.sql
+        .exec<SchemaVersionRow>(
+          "SELECT COALESCE(MAX(version), 0) AS version FROM schema_migrations",
+        )
+        .one();
+      const questsTableSql =
+        state.storage.sql
+          .exec<TableSqlRow>(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'quests'",
+          )
+          .toArray()[0]?.sql ?? "";
+      const preservedIds = state.storage.sql
+        .exec<QuestIdRow>("SELECT id FROM quests")
+        .toArray()
+        .map((r) => r.id);
+      const hasRules =
+        state.storage.sql
+          .exec<NameRow>(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'house_rules'",
+          )
+          .toArray().length === 1;
+      const hasMakeups =
+        state.storage.sql
+          .exec<NameRow>("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'makeups'")
+          .toArray().length === 1;
+
+      return {
+        version: version.version,
+        hasApprovalNoteCol: questsTableSql.includes("last_approval_note_enc"),
+        preservedIds,
+        hasRules,
+        hasMakeups,
+      };
+    });
+
+    expect(result.version).toBe(LATEST_SCHEMA_VERSION);
+    expect(result.hasApprovalNoteCol).toBe(true);
+    expect(result.preservedIds).toEqual(["legacy-q1"]);
+    expect(result.hasRules).toBe(true);
+    expect(result.hasMakeups).toBe(true);
+  });
+});

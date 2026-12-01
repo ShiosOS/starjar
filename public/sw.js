@@ -112,10 +112,16 @@ async function tryDecryptPushPayload(rawKey, eventId, envelope) {
   }
 }
 
-const APP_SHELL_CACHE = "starjar-shell-v1";
+const APP_SHELL_CACHE = "starjar-shell-v2";
 
 self.addEventListener("install", () => {
-  self.skipWaiting();
+  // Wait for user reload prompt when replacing an active Service Worker.
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") {
+    void self.skipWaiting();
+  }
 });
 
 self.addEventListener("activate", (event) => {

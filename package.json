@@ -1,12 +1,22 @@
 {
   "name": "starjar",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
+  "description": "Private, end-to-end encrypted household tasks, rules, and rewards app running on Cloudflare Workers and SQLite Durable Objects.",
+  "license": "MIT",
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ShiosOS/starjar.git"
+  },
   "packageManager": "pnpm@12.21.0",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "setup": "node scripts/setup.mjs",
     "deploy": "vite build && wrangler deploy",
     "typecheck": "tsc --noEmit -p tsconfig.worker.json && vue-tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.node.json",
     "lint": "eslint .",
