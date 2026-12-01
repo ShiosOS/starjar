@@ -1,5 +1,15 @@
 <script setup lang="ts">
-import { Check, Clock, Gift, Package, Pencil, Plus, RotateCcw, ShoppingBag } from "@lucide/vue";
+import {
+  Check,
+  Clock,
+  Gift,
+  Package,
+  Pencil,
+  Pin,
+  Plus,
+  RotateCcw,
+  ShoppingBag,
+} from "@lucide/vue";
 import { computed } from "vue";
 import type { DecryptedRedemptionItem, DecryptedRewardItem } from "../../application/ports";
 import type {
@@ -26,6 +36,7 @@ const emit = defineEmits<{
   openCreateReward: [];
   openEditReward: [item: DecryptedRewardItem];
   redeemReward: [item: DecryptedRewardItem];
+  pinGoal: [rewardId: string | null];
   openResolveRedemption: [payload: { mode: "fulfill" | "refund"; item: DecryptedRedemptionItem }];
 }>();
 
@@ -36,6 +47,10 @@ const pendingRedemptions = computed(() =>
 const resolvedRedemptions = computed(() =>
   props.redemptions.filter((item) => item.redemption.status !== "pending").slice(0, 6),
 );
+
+function isPinnedGoal(rewardId: string): boolean {
+  return props.household.pinnedRewardId === rewardId;
+}
 
 function redeemBlockReason(item: DecryptedRewardItem): string | null {
   if (!item.reward.active) {
@@ -155,9 +170,11 @@ function redeemBlockReason(item: DecryptedRewardItem): string | null {
           data-testid="reward-item"
           :class="[
             'space-y-3 rounded-2xl border p-3.5',
-            item.reward.active
-              ? 'border-border bg-surface'
-              : 'border-border/60 bg-surface/50 opacity-75',
+            !item.reward.active
+              ? 'border-border/60 bg-surface/50 opacity-75'
+              : isPinnedGoal(item.reward.id)
+                ? 'border-accent/50 bg-surface'
+                : 'border-border bg-surface',
           ]"
         >
           <div class="flex items-start justify-between gap-3">
@@ -203,29 +220,54 @@ function redeemBlockReason(item: DecryptedRewardItem): string | null {
               </span>
             </div>
 
-            <AppButton
-              v-if="isAssigner"
-              variant="ghost"
-              size="sm"
-              :aria-label="`Edit ${item.payload.title}`"
-              :disabled="busy || offline"
-              @click="emit('openEditReward', item)"
-            >
-              <Pencil class="h-3.5 w-3.5" />
-            </AppButton>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <AppButton
+                v-if="item.reward.active"
+                :variant="isPinnedGoal(item.reward.id) ? 'secondary' : 'ghost'"
+                size="sm"
+                data-testid="pin-goal-button"
+                :aria-pressed="isPinnedGoal(item.reward.id)"
+                :aria-label="
+                  isPinnedGoal(item.reward.id)
+                    ? `Unpin ${item.payload.title} goal`
+                    : `Pin ${item.payload.title} as goal`
+                "
+                :disabled="busy || offline"
+                @click="emit('pinGoal', isPinnedGoal(item.reward.id) ? null : item.reward.id)"
+              >
+                <Pin
+                  :class="[
+                    'mr-1 h-3.5 w-3.5',
+                    isPinnedGoal(item.reward.id) ? 'text-accent' : 'text-ink-subtle',
+                  ]"
+                />
+                {{ isPinnedGoal(item.reward.id) ? "Pinned Goal" : "Pin Goal" }}
+              </AppButton>
 
-            <AppButton
-              v-else
-              variant="primary"
-              size="sm"
-              :aria-label="`Redeem ${item.payload.title}`"
-              :disabled="busy || redeemBlockReason(item) !== null"
-              @click="emit('redeemReward', item)"
-            >
-              {{
-                redeemBlockReason(item) ?? `Redeem (${item.reward.cost} ${profile.currencyEmoji})`
-              }}
-            </AppButton>
+              <AppButton
+                v-if="isAssigner"
+                variant="ghost"
+                size="sm"
+                :aria-label="`Edit ${item.payload.title}`"
+                :disabled="busy || offline"
+                @click="emit('openEditReward', item)"
+              >
+                <Pencil class="h-3.5 w-3.5" />
+              </AppButton>
+
+              <AppButton
+                v-else
+                variant="primary"
+                size="sm"
+                :aria-label="`Redeem ${item.payload.title}`"
+                :disabled="busy || redeemBlockReason(item) !== null"
+                @click="emit('redeemReward', item)"
+              >
+                {{
+                  redeemBlockReason(item) ?? `Redeem (${item.reward.cost} ${profile.currencyEmoji})`
+                }}
+              </AppButton>
+            </div>
           </div>
         </li>
       </ul>

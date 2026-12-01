@@ -68,6 +68,7 @@ export function applyOptimisticMutation(
         refId: null,
         encryptedMeta: payload.encryptedMeta,
         createdAt: nowMs,
+        reactions: [],
       };
       return {
         ...workspace,
@@ -120,6 +121,7 @@ export function applyOptimisticMutation(
         refId: payload.questId,
         encryptedMeta: payload.encryptedActivityMeta,
         createdAt: nowMs,
+        reactions: [],
       };
       return {
         ...workspace,
@@ -168,6 +170,7 @@ export function applyOptimisticMutation(
         refId: payload.questId,
         encryptedMeta: payload.encryptedActivityMeta,
         createdAt: nowMs,
+        reactions: [],
       };
       return {
         ...workspace,
@@ -216,6 +219,7 @@ export function applyOptimisticMutation(
         refId: payload.redemptionId,
         encryptedMeta: payload.encryptedActivityMeta,
         createdAt: nowMs,
+        reactions: [],
       };
       const optimisticRedemption: DecryptedRedemptionItem = {
         redemption: {
@@ -237,6 +241,10 @@ export function applyOptimisticMutation(
         household: {
           ...workspace.household,
           balance: nextBalance,
+          pinnedRewardId:
+            workspace.household.pinnedRewardId === payload.rewardId
+              ? null
+              : workspace.household.pinnedRewardId,
           updatedAt: nowMs,
         },
         rewardItems: workspace.rewardItems.map((item) =>

@@ -20,10 +20,12 @@ import {
   questMutationDtoSchema,
   redemptionActionResponseSchema,
   rewardMutationDtoSchema,
+  setActivityReactionResponseSchema,
   shopDtoSchema,
   swapRolesResponseSchema,
   syncStateDtoSchema,
 } from "../../shared/contracts/wire-schemas";
+import type { ActivityReaction } from "../../shared/domain/activity/activity-entry";
 import {
   parseMemberSlot,
   type AuthenticatedMember,
@@ -49,8 +51,10 @@ import {
   type QuestListDto,
   type QuestMutationDto,
   type RedemptionActionResponseDto,
+  type ReverseAdjustmentRequest,
   type RewardMutationDto,
   type SavePushSubscriptionRequest,
+  type SetActivityReactionResponseDto,
   type ShopDto,
   type SwapRolesResponseDto,
   type SyncStateDto,
@@ -116,7 +120,7 @@ export function createHttpApiClient(options: HttpApiClientOptions = {}): ClientA
   }
 
   async function requestJson<T>(input: {
-    readonly method: "GET" | "POST" | "PATCH" | "DELETE";
+    readonly method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
     readonly path: string;
     readonly schema: v.GenericSchema<T>;
     readonly fallbackError: string;
@@ -260,6 +264,16 @@ export function createHttpApiClient(options: HttpApiClientOptions = {}): ClientA
       });
     },
 
+    setPinnedReward(rewardId: string | null): Promise<HouseholdStateDto> {
+      return requestJson({
+        method: "PATCH",
+        path: "/api/household/pinned-reward",
+        schema: householdStateDtoSchema,
+        fallbackError: "Failed to update pinned goal.",
+        body: { rewardId },
+      });
+    },
+
     swapRoles(request): Promise<SwapRolesResponseDto> {
       return requestJson({
         method: "POST",
@@ -288,6 +302,36 @@ export function createHttpApiClient(options: HttpApiClientOptions = {}): ClientA
           entryId: request.entryId,
           encryptedMeta: request.encryptedMeta,
         },
+      });
+    },
+
+    reversePointAdjustment(
+      targetEntryId: string,
+      request: ReverseAdjustmentRequest,
+    ): Promise<AdjustPointsResponseDto> {
+      return requestJson({
+        method: "POST",
+        path: `/api/activity/${encodeURIComponent(targetEntryId)}/reverse`,
+        schema: adjustPointsResponseSchema,
+        fallbackError: "Failed to reverse adjustment.",
+        idempotencyKey: request.idempotencyKey,
+        body: {
+          entryId: request.entryId,
+          encryptedMeta: request.encryptedMeta,
+        },
+      });
+    },
+
+    setActivityReaction(
+      entryId: string,
+      reaction: ActivityReaction | null,
+    ): Promise<SetActivityReactionResponseDto> {
+      return requestJson({
+        method: "PUT",
+        path: `/api/activity/${encodeURIComponent(entryId)}/reaction`,
+        schema: setActivityReactionResponseSchema,
+        fallbackError: "Failed to save reaction.",
+        body: { reaction },
       });
     },
 

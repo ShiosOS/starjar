@@ -148,3 +148,17 @@
 @utility safe-bottom {
   padding-bottom: max(1rem, env(safe-area-inset-bottom));
 }
+
+@keyframes undo-toast-countdown {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@utility animate-undo-countdown {
+  transform-origin: left;
+  animation: undo-toast-countdown 10s linear forwards;
+}

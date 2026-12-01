@@ -17,10 +17,20 @@ import {
   ShieldCheck,
 } from "@lucide/vue";
 import { computed } from "vue";
-import type { DecryptedMakeupItem, DecryptedQuestItem } from "../../application/ports";
 import type {
-  HouseholdProfile,
-  HouseholdSnapshot,
+  DecryptedActivityItem,
+  DecryptedMakeupItem,
+  DecryptedQuestItem,
+} from "../../application/ports";
+import {
+  ACTIVITY_REACTIONS,
+  type ActivityEntry,
+  type ActivityReaction,
+} from "../../../shared/domain/activity/activity-entry";
+import {
+  memberDisplayName,
+  type HouseholdProfile,
+  type HouseholdSnapshot,
 } from "../../../shared/domain/household/household";
 import type { MemberSlot } from "../../../shared/domain/household/member-slot";
 import { formatRecurrenceSummary } from "../../../shared/domain/quests/recurrence";
@@ -33,6 +43,7 @@ const props = defineProps<{
   profile: HouseholdProfile;
   items: readonly DecryptedQuestItem[];
   makeups: readonly DecryptedMakeupItem[];
+  activityItems: readonly DecryptedActivityItem[];
   loading: boolean;
   busy: boolean;
   offline: boolean;
@@ -51,6 +62,7 @@ const emit = defineEmits<{
   openMakeupDoneNote: [item: DecryptedMakeupItem];
   signOffMakeup: [item: DecryptedMakeupItem];
   openSendBackMakeup: [item: DecryptedMakeupItem];
+  react: [payload: { entryId: string; reaction: ActivityReaction }];
 }>();
 
 const isAssigner = computed(() => props.currentSlot === props.household.assignerSlot);
@@ -66,6 +78,60 @@ const openItems = computed(() => props.items.filter((item) => item.quest.status 
 const completedItems = computed(() =>
   props.items.filter((item) => item.quest.status === "completed"),
 );
+
+const latestApprovalEntryByQuestId = computed(() => {
+  const map = new Map<string, ActivityEntry>();
+  for (const activity of props.activityItems) {
+    if (
+      activity.entry.entryType === "quest_approved" &&
+      activity.entry.refId !== null &&
+      !map.has(activity.entry.refId)
+    ) {
+      map.set(activity.entry.refId, activity.entry);
+    }
+  }
+  return map;
+});
+
+function approvalEntriesFor(questId: string): readonly ActivityEntry[] {
+  const entry = latestApprovalEntryByQuestId.value.get(questId);
+  return entry !== undefined ? [entry] : [];
+}
+
+function reactorsFor(entry: ActivityEntry, emoji: ActivityReaction): readonly MemberSlot[] {
+  return entry.reactions
+    .filter((record) => record.reaction === emoji)
+    .map((record) => record.memberSlot);
+}
+
+function hasMyReaction(entry: ActivityEntry, emoji: ActivityReaction): boolean {
+  return entry.reactions.some(
+    (record) => record.memberSlot === props.currentSlot && record.reaction === emoji,
+  );
+}
+
+function reactorSummary(entry: ActivityEntry, emoji: ActivityReaction): string {
+  const slots = reactorsFor(entry, emoji);
+  if (slots.length === 0) {
+    return "";
+  }
+  if (slots.length === 1 && slots[0] !== undefined) {
+    return memberDisplayName(props.profile, slots[0]);
+  }
+  return String(slots.length);
+}
+
+function reactionAriaLabel(entry: ActivityEntry, emoji: ActivityReaction): string {
+  const slots = reactorsFor(entry, emoji);
+  const active = hasMyReaction(entry, emoji);
+  if (slots.length === 0) {
+    return `React with ${emoji}`;
+  }
+  const names = slots.map((slot) => memberDisplayName(props.profile, slot)).join(", ");
+  return active
+    ? `Remove ${emoji} reaction (${names})`
+    : `React with ${emoji} (reacted by ${names})`;
+}
 </script>
 
 <template>
@@ -470,16 +536,50 @@ const completedItems = computed(() =>
             </div>
           </div>
 
-          <p
-            v-if="item.lastApprovalNote !== null"
-            data-testid="quest-approval-note"
-            class="flex items-start gap-1.5 rounded-xl border border-positive/30 bg-positive/10 px-3 py-2 text-xs text-positive"
-          >
-            <Heart class="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            <span class="break-words">
-              <strong>{{ profile.assignerRoleLabel }}:</strong> {{ item.lastApprovalNote }}
-            </span>
-          </p>
+          <div v-if="item.lastApprovalNote !== null" class="space-y-1.5">
+            <p
+              data-testid="quest-approval-note"
+              class="flex items-start gap-1.5 rounded-xl border border-positive/30 bg-positive/10 px-3 py-2 text-xs text-positive"
+            >
+              <Heart class="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span class="break-words">
+                <strong>{{ profile.assignerRoleLabel }}:</strong> {{ item.lastApprovalNote }}
+              </span>
+            </p>
+            <div
+              v-for="approvalEntry in approvalEntriesFor(item.quest.id)"
+              :key="approvalEntry.id"
+              class="flex flex-wrap items-center gap-1.5"
+            >
+              <button
+                v-for="emoji in ACTIVITY_REACTIONS"
+                :key="emoji"
+                type="button"
+                data-testid="activity-reaction-button"
+                :aria-pressed="hasMyReaction(approvalEntry, emoji)"
+                :aria-label="reactionAriaLabel(approvalEntry, emoji)"
+                :title="reactionAriaLabel(approvalEntry, emoji)"
+                :disabled="offline"
+                :class="[
+                  'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs transition disabled:opacity-50',
+                  hasMyReaction(approvalEntry, emoji)
+                    ? 'border-accent bg-accent-soft font-medium text-accent'
+                    : reactorsFor(approvalEntry, emoji).length > 0
+                      ? 'border-border bg-surface-muted text-ink'
+                      : 'border-border/70 bg-surface text-ink-subtle hover:border-border hover:text-ink',
+                ]"
+                @click="emit('react', { entryId: approvalEntry.id, reaction: emoji })"
+              >
+                <span>{{ emoji }}</span>
+                <span
+                  v-if="reactorsFor(approvalEntry, emoji).length > 0"
+                  class="text-[11px] leading-none"
+                >
+                  {{ reactorSummary(approvalEntry, emoji) }}
+                </span>
+              </button>
+            </div>
+          </div>
         </li>
       </ul>
     </AppCard>

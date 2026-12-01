@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { AlertTriangle, Settings, Sparkles } from "@lucide/vue";
-import { onMounted, onUnmounted, ref } from "vue";
+import { AlertTriangle, RotateCcw, Settings, Sparkles, X } from "@lucide/vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
 import type { PointAdjustmentKind } from "../../../shared/domain/activity/activity-entry";
 import type {
   HouseholdProfile,
@@ -60,6 +60,37 @@ const { controller, state } = provideAppController({
   browserPush: props.browserPush,
   qrDecoder: props.qrDecoder,
 });
+
+const pinnedGoal = computed<DecryptedRewardItem | null>(() => {
+  if (state.value.session?.kind !== "ready") {
+    return null;
+  }
+  const pinnedId = state.value.session.household.pinnedRewardId;
+  if (pinnedId === null) {
+    return null;
+  }
+  return (
+    state.value.rewardItems.find((item) => item.reward.id === pinnedId && item.reward.active) ??
+    null
+  );
+});
+
+const undoToastLabel = computed<string>(() => {
+  const adjustment = state.value.undoableAdjustment;
+  if (adjustment === null || state.value.session?.kind !== "ready") {
+    return "";
+  }
+  const currency = state.value.session.profile.currencyName;
+  return adjustment.kind === "bonus"
+    ? `Awarded +${adjustment.amount} ${currency}`
+    : `Deducted -${adjustment.amount} ${currency}`;
+});
+
+function handleUndoToastAnimationEnd(event: AnimationEvent): void {
+  if (event.elapsedTime >= 1) {
+    controller.dismissUndoToast();
+  }
+}
 
 type ActiveSheetInput =
   | { readonly kind: "adjust"; readonly initialKind: PointAdjustmentKind }
@@ -462,6 +493,7 @@ onUnmounted(() => {
           :profile="state.session.profile"
           :live-connected="state.liveConnected"
           :offline="state.isOffline"
+          :pinned-goal="pinnedGoal"
           @open-adjust="openSheet({ kind: 'adjust', initialKind: $event })"
         />
 
@@ -472,6 +504,7 @@ onUnmounted(() => {
           :profile="state.session.profile"
           :items="state.questItems"
           :makeups="state.makeupItems"
+          :activity-items="state.activityItems"
           :loading="state.loadingQuests || state.loadingMakeups"
           :busy="state.busy"
           :offline="state.isOffline"
@@ -489,6 +522,7 @@ onUnmounted(() => {
           @open-send-back-makeup="
             openSheet({ kind: 'makeup_action', mode: 'send_back', item: $event })
           "
+          @react="controller.reactToActivity($event.entryId, $event.reaction)"
         />
 
         <RulesPage
@@ -520,6 +554,7 @@ onUnmounted(() => {
           @open-create-reward="openSheet({ kind: 'reward_form', editing: null })"
           @open-edit-reward="openSheet({ kind: 'reward_form', editing: $event })"
           @redeem-reward="controller.redeemReward($event)"
+          @pin-goal="controller.pinGoalReward($event)"
           @open-resolve-redemption="
             openSheet({ kind: 'redemption_resolve', mode: $event.mode, item: $event.item })
           "
@@ -527,12 +562,19 @@ onUnmounted(() => {
 
         <ActivityPage
           v-else-if="activeTab === 'history'"
+          :current-slot="state.member.slot"
+          :household="state.session.household"
           :items="state.activityItems"
           :has-more="state.activityHasMore && !state.isOffline"
           :loading="state.loadingActivity"
+          :busy="state.busy"
+          :offline="state.isOffline"
           :profile="state.session.profile"
+          :weekly-recap="state.weeklyRecap"
           @refresh="controller.refreshActivity()"
           @load-more="controller.loadMoreActivity()"
+          @reverse-adjustment="controller.reverseAdjustment($event)"
+          @react="controller.reactToActivity($event.entryId, $event.reaction)"
         />
 
         <ProfileSettingsPage
@@ -704,6 +746,52 @@ onUnmounted(() => {
           @confirm="handleResolveRedemption"
         />
       </template>
+    </div>
+
+    <div
+      v-if="state.session?.kind === 'ready' && state.undoableAdjustment !== null"
+      :key="state.undoableAdjustment.entryId"
+      data-testid="undo-adjustment-toast"
+      role="status"
+      aria-live="polite"
+      class="pointer-events-none fixed inset-x-0 bottom-20 z-30 mx-auto max-w-md px-5"
+    >
+      <div
+        class="pointer-events-auto overflow-hidden rounded-2xl border border-border bg-surface-card shadow-lg"
+      >
+        <div class="flex items-center justify-between gap-2 px-3.5 py-2.5">
+          <p class="min-w-0 truncate text-xs font-medium text-ink">
+            {{ undoToastLabel }}
+          </p>
+          <div class="flex shrink-0 items-center gap-1.5">
+            <AppButton
+              variant="secondary"
+              size="sm"
+              data-testid="undo-adjustment-button"
+              :disabled="state.busy || state.isOffline"
+              @click="controller.undoLastAdjustment()"
+            >
+              <RotateCcw class="mr-1 h-3.5 w-3.5" />
+              Undo
+            </AppButton>
+            <button
+              type="button"
+              aria-label="Dismiss undo notice"
+              data-testid="dismiss-undo-toast-button"
+              class="flex h-8 w-8 items-center justify-center rounded-xl text-ink-subtle transition hover:bg-surface-muted hover:text-ink"
+              @click="controller.dismissUndoToast()"
+            >
+              <X class="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+        <div class="h-1 w-full bg-surface-muted">
+          <div
+            class="h-full w-full animate-undo-countdown bg-accent"
+            @animationend="handleUndoToastAnimationEnd"
+          />
+        </div>
+      </div>
     </div>
 
     <BottomTabBar
