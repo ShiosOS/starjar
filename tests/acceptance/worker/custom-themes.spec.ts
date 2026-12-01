@@ -5,7 +5,6 @@ import { createWorkerApp, type WorkerEnv } from "../../../src/server/cloudflare/
 import {
   customThemeListDtoSchema,
   customThemeMutationDtoSchema,
-  customThemeSnapshotSchema,
   deleteCustomThemeDtoSchema,
   householdStateDtoSchema,
   syncStateDtoSchema,
@@ -73,7 +72,6 @@ describe("Worker + SQLite DO encrypted household custom themes acceptance", () =
     const app = createWorkerApp();
     const testEnv = createDevEnv();
 
-    // Uninitialized household returns 409 on GET /api/themes
     const uninitListRes = await app.request(
       "http://example.com/api/themes",
       { headers: { "X-Dev-Member": "member_a" } },
@@ -83,7 +81,6 @@ describe("Worker + SQLite DO encrypted household custom themes acceptance", () =
 
     await ensureHouseholdInitialized(app, testEnv);
 
-    // Connect WebSocket to verify state_updated broadcasts fire on mutations and NOT on replays
     const wsRes = await app.request(
       "http://example.com/api/ws?devMember=member_b",
       { headers: { Upgrade: "websocket" } },
@@ -109,7 +106,6 @@ describe("Worker + SQLite DO encrypted household custom themes acceptance", () =
       }
     });
 
-    // Missing Idempotency-Key returns 400
     const missingIdemRes = await app.request(
       "http://example.com/api/themes",
       {
@@ -121,7 +117,6 @@ describe("Worker + SQLite DO encrypted household custom themes acceptance", () =
     );
     expect(missingIdemRes.status).toBe(400);
 
-    // member_a (Organizer) creates theme-a
     const createARes = await app.request(
       "http://example.com/api/themes",
       {
@@ -137,14 +132,13 @@ describe("Worker + SQLite DO encrypted household custom themes acceptance", () =
     );
     expect(createARes.status).toBe(201);
     const createdA = v.parse(customThemeMutationDtoSchema, await createARes.json());
-    expect(v.parse(customThemeSnapshotSchema, createdA.theme)).toMatchObject({
+    expect(createdA.theme).toMatchObject({
       id: "theme-a",
       encryptedPayload: PAYLOAD_A,
       createdBy: "member_a",
     });
     expect(createdA.version).toBe(2);
 
-    // Idempotent replay by member_a returns identical result without bumping version
     const replayCreateARes = await app.request(
       "http://example.com/api/themes",
       {
@@ -161,7 +155,6 @@ describe("Worker + SQLite DO encrypted household custom themes acceptance", () =
     expect(replayCreateARes.status).toBe(201);
     expect(v.parse(customThemeMutationDtoSchema, await replayCreateARes.json())).toEqual(createdA);
 
-    // Duplicate ID with a new Idempotency-Key returns 409
     const dupRes = await app.request(
       "http://example.com/api/themes",
       {
@@ -177,7 +170,6 @@ describe("Worker + SQLite DO encrypted household custom themes acceptance", () =
     );
     expect(dupRes.status).toBe(409);
 
-    // member_b (Earner) creates theme-b
     const createBRes = await app.request(
       "http://example.com/api/themes",
       {
@@ -200,7 +192,6 @@ describe("Worker + SQLite DO encrypted household custom themes acceptance", () =
     });
     expect(createdB.version).toBe(3);
 
-    // member_b (Earner) updates member_a's theme-a (preserves createdBy: member_a)
     const updateARes = await app.request(
       "http://example.com/api/themes/theme-a",
       {
@@ -223,7 +214,6 @@ describe("Worker + SQLite DO encrypted household custom themes acceptance", () =
     expect(updatedA.theme.updatedAt).toBeGreaterThanOrEqual(createdA.theme.updatedAt);
     expect(updatedA.version).toBe(4);
 
-    // Replay PUT /api/themes/theme-a returns identical snapshot & version
     const replayUpdateARes = await app.request(
       "http://example.com/api/themes/theme-a",
       {
@@ -240,7 +230,6 @@ describe("Worker + SQLite DO encrypted household custom themes acceptance", () =
     expect(replayUpdateARes.status).toBe(200);
     expect(v.parse(customThemeMutationDtoSchema, await replayUpdateARes.json())).toEqual(updatedA);
 
-    // Both GET /api/themes and GET /api/sync return both themes
     const listRes = await app.request(
       "http://example.com/api/themes",
       { headers: { "X-Dev-Member": "member_b" } },
@@ -264,7 +253,6 @@ describe("Worker + SQLite DO encrypted household custom themes acceptance", () =
       expect(syncState.themes).toEqual(listed.themes);
     }
 
-    // member_b deletes theme-a, member_a deletes theme-b
     const deleteARes = await app.request(
       "http://example.com/api/themes/theme-a",
       {
@@ -280,7 +268,6 @@ describe("Worker + SQLite DO encrypted household custom themes acceptance", () =
     const deletedA = v.parse(deleteCustomThemeDtoSchema, await deleteARes.json());
     expect(deletedA).toEqual({ deleted: true, version: 5 });
 
-    // Idempotent replay of DELETE succeeds with identical version
     const replayDeleteARes = await app.request(
       "http://example.com/api/themes/theme-a",
       {
@@ -295,7 +282,6 @@ describe("Worker + SQLite DO encrypted household custom themes acceptance", () =
     expect(replayDeleteARes.status).toBe(200);
     expect(v.parse(deleteCustomThemeDtoSchema, await replayDeleteARes.json())).toEqual(deletedA);
 
-    // Deleting a non-existent theme with a fresh key returns 409
     const missingDeleteRes = await app.request(
       "http://example.com/api/themes/theme-a",
       {
@@ -329,7 +315,6 @@ describe("Worker + SQLite DO encrypted household custom themes acceptance", () =
     await new Promise((resolve) => setTimeout(resolve, 30));
     ws.close(1000, "done");
 
-    // Non-replayed mutations broadcast exact versions 2, 3, 4, 5, 6 (no duplicates from replays!)
     expect(wsVersions).toEqual([2, 3, 4, 5, 6]);
   });
 

@@ -448,7 +448,7 @@ export const sendBackMakeupBodySchema = v.object({
   encryptedFeedbackNote: v.nullable(cipherEnvelopeSchema),
 });
 
-export const customThemeSnapshotSchema: v.GenericSchema<CustomThemeSnapshot> = v.object({
+const customThemeSnapshotSchema: v.GenericSchema<CustomThemeSnapshot> = v.object({
   id: v.string(),
   encryptedPayload: cipherEnvelopeSchema,
   createdBy: memberSlotSchema,

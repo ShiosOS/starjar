@@ -1513,7 +1513,7 @@ describe("AppController headless client workflows", () => {
     expect((await h.controller.loadDiscreetConfig()).coverTitle).toBe("Calendar");
 
     // Theme update
-    h.controller.updateTheme({ preset: "warm", mode: "light" });
+    h.controller.selectBuiltInTheme({ preset: "warm", mode: "light" });
     expect(h.controller.getState().theme).toEqual({ preset: "warm", mode: "light" });
 
     // Privacy lock: enable PIN, lock, reject wrong PIN, unlock with right PIN, toggle blur, disable

@@ -231,7 +231,6 @@ export interface AppController {
   }): Promise<void>;
   removePushSubscription(endpoint: string): Promise<void>;
   sendTestPush(): Promise<PushDispatchResult>;
-  updateTheme(preference: ThemePreference): void;
   selectBuiltInTheme(preference: ThemePreference): void;
   selectCustomTheme(scope: CustomThemeScope, themeId: string): void;
   saveCustomTheme(input: SaveCustomThemeInput): Promise<boolean>;
@@ -2833,10 +2832,6 @@ export function createAppController(deps: AppControllerDeps): AppController {
         throw new DomainError("INVALID_STATE_TRANSITION", "Household is not ready.");
       }
       return push.sendTestPush(currentRawKey, state.session.profile);
-    },
-
-    updateTheme(preference: ThemePreference): void {
-      applyBuiltInTheme(preference);
     },
 
     selectBuiltInTheme(preference: ThemePreference): void {

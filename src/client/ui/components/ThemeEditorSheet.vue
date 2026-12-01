@@ -204,8 +204,6 @@ const hasInvalidHexInput = computed<boolean>(() =>
 );
 
 const contrastSummary = computed<{
-  readonly ratio: number;
-  readonly formatted: string;
   readonly passes: boolean;
   readonly detail: string;
 }>(() => {
@@ -213,14 +211,13 @@ const contrastSummary = computed<{
   const textRatio = contrastRatio(ink, surfaceCard);
   const buttonRatio = contrastRatio(accentInk, accent);
   const lowest = Math.min(textRatio, buttonRatio);
-  const formatted = `${lowest.toFixed(1)}:1`;
   const passes = textRatio >= 4.5 && buttonRatio >= 4.5;
   const detail = passes
-    ? `${formatted} AA`
+    ? `${lowest.toFixed(1)}:1 AA`
     : textRatio < buttonRatio
       ? `Text contrast ${textRatio.toFixed(1)}:1 (AA is 4.5:1)`
       : `Button contrast ${buttonRatio.toFixed(1)}:1 (AA is 4.5:1)`;
-  return { ratio: lowest, formatted, passes, detail };
+  return { passes, detail };
 });
 
 const previewHeadingFont = computed<string>(() => {
@@ -383,14 +380,7 @@ function updateSingleToken(key: EditableTokenKey, rawValue: string): void {
   }
 }
 
-function handleTokenColorInput(key: EditableTokenKey, event: Event): void {
-  const target = event.target;
-  if (target instanceof HTMLInputElement) {
-    updateSingleToken(key, target.value);
-  }
-}
-
-function handleTokenTextInput(key: EditableTokenKey, event: Event): void {
+function handleTokenInput(key: EditableTokenKey, event: Event): void {
   const target = event.target;
   if (target instanceof HTMLInputElement) {
     updateSingleToken(key, target.value);
@@ -786,7 +776,7 @@ function submitForm(): void {
                   :disabled="busy"
                   :aria-label="`${field.label} color picker`"
                   class="h-7 w-7 cursor-pointer rounded-lg border border-border bg-transparent p-0.5"
-                  @input="handleTokenColorInput(field.key, $event)"
+                  @input="handleTokenInput(field.key, $event)"
                 />
                 <input
                   :id="`token-${field.key}`"
@@ -800,7 +790,7 @@ function submitForm(): void {
                       ? 'border-border'
                       : 'border-danger text-danger',
                   ]"
-                  @input="handleTokenTextInput(field.key, $event)"
+                  @input="handleTokenInput(field.key, $event)"
                 />
               </div>
             </div>
