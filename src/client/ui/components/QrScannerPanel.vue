@@ -54,37 +54,40 @@ async function scanNextFrame(): Promise<void> {
     return;
   }
   const video = videoRef.value;
-  if (video !== null && video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) {
-    canvas ??= document.createElement("canvas");
-    if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
+  if (video === null || video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0) {
+    scheduleNextFrame();
+    return;
+  }
+  canvas ??= document.createElement("canvas");
+  if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+  }
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (ctx === null) {
+    scheduleNextFrame();
+    return;
+  }
+  ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+  const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  try {
+    const decoded = await props.qrDecoder.decodeRgbaFrame(
+      imageData.data,
+      imageData.width,
+      imageData.height,
+    );
+    if (!isScanning()) {
+      return;
     }
-    const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    if (ctx !== null) {
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      try {
-        const decoded = await props.qrDecoder.decodeRgbaFrame(
-          imageData.data,
-          imageData.width,
-          imageData.height,
-        );
-        if (!isScanning()) {
-          return;
-        }
-        if (decoded !== null) {
-          stopCamera();
-          emit("scanned", decoded);
-          return;
-        }
-      } catch (_error) {
-        cameraError.value =
-          "QR scanner failed to load. You can paste the Recovery Key below instead.";
-        stopCamera();
-        return;
-      }
+    if (decoded !== null) {
+      stopCamera();
+      emit("scanned", decoded);
+      return;
     }
+  } catch (_error) {
+    cameraError.value = "QR scanner failed to load. You can paste the Backup Code below instead.";
+    stopCamera();
+    return;
   }
   scheduleNextFrame();
 }

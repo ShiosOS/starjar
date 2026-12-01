@@ -181,22 +181,6 @@ function parseTitledDetail(
   };
 }
 
-function parseQuestPayload(raw: unknown): QuestPayload {
-  return parseTitledDescription(raw, "Encrypted Quest");
-}
-
-function parseRewardPayload(raw: unknown): RewardPayload {
-  return parseTitledDescription(raw, "Encrypted Reward");
-}
-
-function parseHouseRulePayload(raw: unknown): HouseRulePayload {
-  return parseTitledDetail(raw, "Encrypted Rule");
-}
-
-function parseMakeupPayload(raw: unknown): MakeupPayload {
-  return parseTitledDetail(raw, "Encrypted Make-Up");
-}
-
 interface WorkspaceCodec {
   decryptProfile(rawKey: Uint8Array, envelope: CipherEnvelope): Promise<HouseholdProfile>;
   encryptOptionalNote(
@@ -246,6 +230,32 @@ export function createWorkspaceCodec(cipher: CipherPort): WorkspaceCodec {
     }
   }
 
+  async function decryptTitledDescription(
+    rawKey: Uint8Array,
+    aad: AadContext,
+    envelope: CipherEnvelope,
+    fallbackTitle: string,
+  ): Promise<QuestPayload> {
+    try {
+      return parseTitledDescription(await cipher.decryptJson(rawKey, aad, envelope), fallbackTitle);
+    } catch (_error) {
+      return { title: fallbackTitle, description: "" };
+    }
+  }
+
+  async function decryptTitledDetail(
+    rawKey: Uint8Array,
+    aad: AadContext,
+    envelope: CipherEnvelope,
+    fallbackTitle: string,
+  ): Promise<HouseRulePayload> {
+    try {
+      return parseTitledDetail(await cipher.decryptJson(rawKey, aad, envelope), fallbackTitle);
+    } catch (_error) {
+      return { title: fallbackTitle, detail: "" };
+    }
+  }
+
   return {
     async decryptProfile(rawKey: Uint8Array, envelope: CipherEnvelope): Promise<HouseholdProfile> {
       const decrypted = await cipher.decryptJson(rawKey, PROFILE_AAD, envelope);
@@ -287,14 +297,12 @@ export function createWorkspaceCodec(cipher: CipherPort): WorkspaceCodec {
     ): Promise<readonly DecryptedQuestItem[]> {
       const items: DecryptedQuestItem[] = [];
       for (const quest of quests) {
-        let payload: QuestPayload;
-        try {
-          payload = parseQuestPayload(
-            await cipher.decryptJson(rawKey, questPayloadAad(quest.id), quest.encryptedPayload),
-          );
-        } catch (_error) {
-          payload = { title: "Encrypted Quest", description: "" };
-        }
+        const payload = await decryptTitledDescription(
+          rawKey,
+          questPayloadAad(quest.id),
+          quest.encryptedPayload,
+          "Encrypted Quest",
+        );
 
         const [pendingNote, lastRejectionNote, lastApprovalNote] = await Promise.all([
           decryptOptionalNote(rawKey, questNoteAad(quest.id, "pending_note"), quest.pendingNoteEnc),
@@ -321,14 +329,12 @@ export function createWorkspaceCodec(cipher: CipherPort): WorkspaceCodec {
     ): Promise<readonly DecryptedRewardItem[]> {
       const items: DecryptedRewardItem[] = [];
       for (const reward of rewards) {
-        let payload: RewardPayload;
-        try {
-          payload = parseRewardPayload(
-            await cipher.decryptJson(rawKey, rewardPayloadAad(reward.id), reward.encryptedPayload),
-          );
-        } catch (_error) {
-          payload = { title: "Encrypted Reward", description: "" };
-        }
+        const payload: RewardPayload = await decryptTitledDescription(
+          rawKey,
+          rewardPayloadAad(reward.id),
+          reward.encryptedPayload,
+          "Encrypted Reward",
+        );
         items.push({ reward, payload });
       }
       return items;
@@ -340,18 +346,12 @@ export function createWorkspaceCodec(cipher: CipherPort): WorkspaceCodec {
     ): Promise<readonly DecryptedRedemptionItem[]> {
       const items: DecryptedRedemptionItem[] = [];
       for (const redemption of redemptions) {
-        let snapshot: RewardPayload;
-        try {
-          snapshot = parseRewardPayload(
-            await cipher.decryptJson(
-              rawKey,
-              redemptionAad(redemption.id, "snapshot"),
-              redemption.encryptedSnapshot,
-            ),
-          );
-        } catch (_error) {
-          snapshot = { title: "Encrypted Reward", description: "" };
-        }
+        const snapshot: RewardPayload = await decryptTitledDescription(
+          rawKey,
+          redemptionAad(redemption.id, "snapshot"),
+          redemption.encryptedSnapshot,
+          "Encrypted Reward",
+        );
 
         const resolvedNote = await decryptOptionalNote(
           rawKey,
@@ -370,14 +370,12 @@ export function createWorkspaceCodec(cipher: CipherPort): WorkspaceCodec {
     ): Promise<readonly DecryptedHouseRuleItem[]> {
       const items: DecryptedHouseRuleItem[] = [];
       for (const rule of rules) {
-        let payload: HouseRulePayload;
-        try {
-          payload = parseHouseRulePayload(
-            await cipher.decryptJson(rawKey, rulePayloadAad(rule.id), rule.encryptedPayload),
-          );
-        } catch (_error) {
-          payload = { title: "Encrypted Rule", detail: "" };
-        }
+        const payload = await decryptTitledDetail(
+          rawKey,
+          rulePayloadAad(rule.id),
+          rule.encryptedPayload,
+          "Encrypted Rule",
+        );
         items.push({ rule, payload });
       }
       return items;
@@ -389,14 +387,12 @@ export function createWorkspaceCodec(cipher: CipherPort): WorkspaceCodec {
     ): Promise<readonly DecryptedMakeupItem[]> {
       const items: DecryptedMakeupItem[] = [];
       for (const makeup of makeups) {
-        let payload: MakeupPayload;
-        try {
-          payload = parseMakeupPayload(
-            await cipher.decryptJson(rawKey, makeupPayloadAad(makeup.id), makeup.encryptedPayload),
-          );
-        } catch (_error) {
-          payload = { title: "Encrypted Make-Up", detail: "" };
-        }
+        const payload: MakeupPayload = await decryptTitledDetail(
+          rawKey,
+          makeupPayloadAad(makeup.id),
+          makeup.encryptedPayload,
+          "Encrypted Make-Up",
+        );
 
         const [pendingNote, lastFeedbackNote] = await Promise.all([
           decryptOptionalNote(

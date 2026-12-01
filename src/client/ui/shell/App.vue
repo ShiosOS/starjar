@@ -59,50 +59,31 @@ const { controller, state } = provideAppController({
   qrDecoder: props.qrDecoder,
 });
 
-type ActiveSheet =
-  | { readonly kind: "adjust"; readonly initialKind: PointAdjustmentKind; readonly key: number }
-  | { readonly kind: "role_swap"; readonly key: number }
-  | {
-      readonly kind: "quest_form";
-      readonly editing: DecryptedQuestItem | null;
-      readonly key: number;
-    }
+type ActiveSheetInput =
+  | { readonly kind: "adjust"; readonly initialKind: PointAdjustmentKind }
+  | { readonly kind: "role_swap" }
+  | { readonly kind: "quest_form"; readonly editing: DecryptedQuestItem | null }
   | {
       readonly kind: "quest_action";
       readonly mode: "complete" | "approve" | "reject";
       readonly item: DecryptedQuestItem;
-      readonly key: number;
     }
-  | {
-      readonly kind: "rule_form";
-      readonly editing: DecryptedHouseRuleItem | null;
-      readonly key: number;
-    }
-  | { readonly kind: "rule_slip"; readonly item: DecryptedHouseRuleItem; readonly key: number }
-  | { readonly kind: "makeup_form"; readonly key: number }
+  | { readonly kind: "rule_form"; readonly editing: DecryptedHouseRuleItem | null }
+  | { readonly kind: "rule_slip"; readonly item: DecryptedHouseRuleItem }
+  | { readonly kind: "makeup_form" }
   | {
       readonly kind: "makeup_action";
       readonly mode: "done" | "send_back";
       readonly item: DecryptedMakeupItem;
-      readonly key: number;
     }
-  | {
-      readonly kind: "reward_form";
-      readonly editing: DecryptedRewardItem | null;
-      readonly key: number;
-    }
+  | { readonly kind: "reward_form"; readonly editing: DecryptedRewardItem | null }
   | {
       readonly kind: "redemption_resolve";
       readonly mode: "fulfill" | "refund";
       readonly item: DecryptedRedemptionItem;
-      readonly key: number;
     };
 
-type ActiveSheetInput = ActiveSheet extends infer Variant
-  ? Variant extends ActiveSheet
-    ? Omit<Variant, "key">
-    : never
-  : never;
+type ActiveSheet = ActiveSheetInput & { readonly key: number };
 
 const activeTab = ref<AppTab>("tasks");
 const activeSheet = ref<ActiveSheet | null>(null);

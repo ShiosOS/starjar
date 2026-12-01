@@ -1486,11 +1486,9 @@ describe("AppController headless client workflows", () => {
       ).toBe(true);
     }
 
-    // Pair member_b so both devices have keys stored
     await h.controller.switchDevMember("member_b");
     expect(await h.controller.pairWithKeyInput(recoveryKey)).toBe(true);
 
-    // Reset all request counters before simulating a fresh boot as earner (member_b)
     h.backend.syncWorkspaceCalls = 0;
     h.backend.listQuestsCalls = 0;
     h.backend.listHouseRulesCalls = 0;
@@ -1510,7 +1508,6 @@ describe("AppController headless client workflows", () => {
       "Active Reward",
     ]);
 
-    // Simulate WebSocket state_updated with a newer version
     if (h.backend.household !== null) {
       h.backend.household = {
         ...h.backend.household,
@@ -1527,7 +1524,6 @@ describe("AppController headless client workflows", () => {
     expect(h.backend.listShopCalls).toBe(0);
     expect(h.backend.listActivityCalls).toBe(0);
 
-    // Assigner (member_a) boot also issues 1 syncWorkspace call and sees inactive rewards
     h.backend.member = { slot: "member_a", devMode: true };
     h.backend.syncWorkspaceCalls = 0;
     await h.controller.start();
