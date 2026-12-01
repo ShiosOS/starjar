@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { createHttpApiClient } from "../../../src/client/adapters/http-api-client";
+import {
+  ApiHttpError,
+  ApiResponseParseError,
+  isNetworkError,
+} from "../../../src/client/application/ports";
 
 describe("Unified HttpApiClient", () => {
   it("injects X-Dev-Member and Idempotency-Key headers and validates responses via shared Valibot schemas", async () => {
@@ -77,7 +82,7 @@ describe("Unified HttpApiClient", () => {
     expect(captured[1]?.headers.get("Idempotency-Key")).toBe("idem-123");
   });
 
-  it("extracts API error messages and rejects malformed wire payloads", async () => {
+  it("throws ApiHttpError on 4xx/5xx, ApiResponseParseError on malformed payloads, and propagates network errors", async () => {
     const errorClient = createHttpApiClient({
       storage: null,
       fetchFn: () =>
@@ -88,7 +93,36 @@ describe("Unified HttpApiClient", () => {
         ),
     });
 
-    await expect(errorClient.syncWorkspace()).rejects.toThrow("Assigner only.");
+    let caughtHttp: unknown = null;
+    try {
+      await errorClient.syncWorkspace();
+    } catch (error) {
+      caughtHttp = error;
+    }
+    expect(caughtHttp).toBeInstanceOf(ApiHttpError);
+    if (caughtHttp instanceof ApiHttpError) {
+      expect(caughtHttp.message).toBe("Assigner only.");
+      expect(caughtHttp.status).toBe(403);
+      expect(caughtHttp.code).toBe("UNAUTHORIZED_ROLE");
+    }
+    expect(isNetworkError(caughtHttp)).toBe(false);
+
+    const serverErrorClient = createHttpApiClient({
+      storage: null,
+      fetchFn: () => Promise.resolve(new Response("Service Unavailable", { status: 503 })),
+    });
+    let caught503: unknown = null;
+    try {
+      await serverErrorClient.deletePushSubscription("https://push.example.test/1");
+    } catch (error) {
+      caught503 = error;
+    }
+    expect(caught503).toBeInstanceOf(ApiHttpError);
+    if (caught503 instanceof ApiHttpError) {
+      expect(caught503.status).toBe(503);
+      expect(caught503.code).toBeNull();
+    }
+    expect(isNetworkError(caught503)).toBe(false);
 
     const corruptClient = createHttpApiClient({
       storage: null,
@@ -96,7 +130,28 @@ describe("Unified HttpApiClient", () => {
         Promise.resolve(new Response(JSON.stringify({ slot: "member_c" }), { status: 200 })),
     });
 
-    await expect(corruptClient.getCurrentMember()).rejects.toThrow(/Unexpected response format/);
+    let caughtParse: unknown = null;
+    try {
+      await corruptClient.getCurrentMember();
+    } catch (error) {
+      caughtParse = error;
+    }
+    expect(caughtParse).toBeInstanceOf(ApiResponseParseError);
+    expect(isNetworkError(caughtParse)).toBe(false);
+
+    const networkClient = createHttpApiClient({
+      storage: null,
+      fetchFn: () => Promise.reject(new TypeError("Failed to fetch")),
+    });
+
+    let caughtNetwork: unknown = null;
+    try {
+      await networkClient.syncWorkspace();
+    } catch (error) {
+      caughtNetwork = error;
+    }
+    expect(caughtNetwork).toBeInstanceOf(TypeError);
+    expect(isNetworkError(caughtNetwork)).toBe(true);
   });
 
   it("calls GET /api/sync with optional query params and validates syncStateDtoSchema", async () => {

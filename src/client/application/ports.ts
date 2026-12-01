@@ -465,7 +465,111 @@ export interface QrDecoderPort {
   decodeRgbaFrame(data: Uint8ClampedArray, width: number, height: number): Promise<string | null>;
 }
 
+export class ApiHttpError extends Error {
+  public readonly status: number;
+  public readonly code: string | null;
+
+  public constructor(message: string, status: number, code: string | null = null) {
+    super(message);
+    this.name = "ApiHttpError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export class ApiResponseParseError extends Error {
+  public constructor(message: string) {
+    super(message);
+    this.name = "ApiResponseParseError";
+  }
+}
+
+export function isNetworkError(error: unknown): boolean {
+  return !(error instanceof ApiHttpError) && !(error instanceof ApiResponseParseError);
+}
+
+export type OfflineMutationPayload =
+  | {
+      readonly kind: "adjust_points";
+      readonly idempotencyKey: string;
+      readonly adjustmentKind: PointAdjustmentKind;
+      readonly amount: number;
+      readonly entryId: string;
+      readonly encryptedMeta: CipherEnvelope | null;
+      readonly note: string | null;
+      readonly actorSlot: MemberSlot;
+    }
+  | {
+      readonly kind: "complete_quest";
+      readonly idempotencyKey: string;
+      readonly questId: string;
+      readonly questTitle: string;
+      readonly points: number;
+      readonly requiresApproval: boolean;
+      readonly entryId: string;
+      readonly submissionId: string;
+      readonly encryptedNote: CipherEnvelope | null;
+      readonly encryptedActivityMeta: CipherEnvelope | null;
+      readonly pendingNote: string | null;
+      readonly activityNote: string;
+      readonly actorSlot: MemberSlot;
+    }
+  | {
+      readonly kind: "approve_quest";
+      readonly idempotencyKey: string;
+      readonly questId: string;
+      readonly questTitle: string;
+      readonly points: number;
+      readonly entryId: string;
+      readonly encryptedApprovalNote: CipherEnvelope | null;
+      readonly encryptedActivityMeta: CipherEnvelope | null;
+      readonly approvalNote: string | null;
+      readonly activityNote: string;
+      readonly actorSlot: MemberSlot;
+    }
+  | {
+      readonly kind: "redeem_reward";
+      readonly idempotencyKey: string;
+      readonly rewardId: string;
+      readonly cost: number;
+      readonly redemptionId: string;
+      readonly entryId: string;
+      readonly encryptedSnapshot: CipherEnvelope;
+      readonly encryptedActivityMeta: CipherEnvelope | null;
+      readonly rewardSnapshot: RewardPayload;
+      readonly actorSlot: MemberSlot;
+    };
+
+type OfflineMutationStatus = "pending" | "failed";
+
+export interface QueuedOfflineMutation {
+  readonly id: string;
+  readonly createdAt: number;
+  readonly summary: string;
+  readonly payload: OfflineMutationPayload;
+  readonly status: OfflineMutationStatus;
+  readonly errorMessage: string | null;
+}
+
+export interface SyncConflictItem {
+  readonly id: string;
+  readonly summary: string;
+  readonly errorMessage: string;
+  readonly createdAt: number;
+}
+
+export interface OfflineQueuePort {
+  load(scope: string, rawKey: Uint8Array): Promise<readonly QueuedOfflineMutation[]>;
+  save(scope: string, rawKey: Uint8Array, items: readonly QueuedOfflineMutation[]): Promise<void>;
+  clear(scope: string): Promise<void>;
+}
+
+export interface CacheMaintenancePort {
+  clearAppCachesAndReload(scope: string): Promise<void>;
+}
+
 export interface PlatformInfoPort {
   isIosNonStandalone(): boolean;
   detectTimezone(): string;
+  getAppVersion(): string;
 }

@@ -30,28 +30,30 @@ import {
   type MemberSlot,
 } from "../../shared/domain/household/member-slot";
 import type { PushSubscriptionRecord } from "../../shared/domain/notifications/notification-event";
-import type {
-  ActivityPageDto,
-  AdjustPointsResponseDto,
-  ClientApiPort,
-  DeleteHouseRuleDto,
-  HouseRuleListDto,
-  HouseRuleMutationDto,
-  HouseholdStateDto,
-  MakeupActionResponseDto,
-  MakeupListDto,
-  MakeupMutationDto,
-  PushConfigDto,
-  PushDispatchResult,
-  QuestActionResponseDto,
-  QuestListDto,
-  QuestMutationDto,
-  RedemptionActionResponseDto,
-  RewardMutationDto,
-  ShopDto,
-  SwapRolesResponseDto,
-  SyncStateDto,
-  SyncWorkspaceOptions,
+import {
+  ApiHttpError,
+  ApiResponseParseError,
+  type ActivityPageDto,
+  type AdjustPointsResponseDto,
+  type ClientApiPort,
+  type DeleteHouseRuleDto,
+  type HouseRuleListDto,
+  type HouseRuleMutationDto,
+  type HouseholdStateDto,
+  type MakeupActionResponseDto,
+  type MakeupListDto,
+  type MakeupMutationDto,
+  type PushConfigDto,
+  type PushDispatchResult,
+  type QuestActionResponseDto,
+  type QuestListDto,
+  type QuestMutationDto,
+  type RedemptionActionResponseDto,
+  type RewardMutationDto,
+  type ShopDto,
+  type SwapRolesResponseDto,
+  type SyncStateDto,
+  type SyncWorkspaceOptions,
 } from "../application/ports";
 
 const DEV_MEMBER_STORAGE_KEY = "starjar:dev-member";
@@ -97,12 +99,18 @@ export function createHttpApiClient(options: HttpApiClientOptions = {}): ClientA
   const storage = options.storage !== undefined ? options.storage : defaultStorage();
   let devMember: MemberSlot = readStoredDevMember(storage);
 
-  async function readErrorMessage(response: Response, fallback: string): Promise<string> {
+  async function readErrorBody(
+    response: Response,
+    fallback: string,
+  ): Promise<{ readonly message: string; readonly code: string | null }> {
     try {
       const parsed = v.safeParse(apiErrorBodySchema, await response.json());
-      return parsed.success ? parsed.output.message : fallback;
+      if (parsed.success) {
+        return { message: parsed.output.message, code: parsed.output.error };
+      }
+      return { message: fallback, code: null };
     } catch (_error) {
-      return fallback;
+      return { message: fallback, code: null };
     }
   }
 
@@ -130,13 +138,19 @@ export function createHttpApiClient(options: HttpApiClientOptions = {}): ClientA
 
     const response = await fetchFn(input.path, init);
     if (!response.ok) {
-      throw new Error(await readErrorMessage(response, input.fallbackError));
+      const errorBody = await readErrorBody(response, input.fallbackError);
+      throw new ApiHttpError(errorBody.message, response.status, errorBody.code);
     }
 
-    const payload: unknown = await response.json();
+    let payload: unknown;
+    try {
+      payload = await response.json();
+    } catch (_error) {
+      throw new ApiResponseParseError(`Unexpected response format from ${input.path}.`);
+    }
     const parsed = v.safeParse(input.schema, payload);
     if (!parsed.success) {
-      throw new Error(`Unexpected response format from ${input.path}.`);
+      throw new ApiResponseParseError(`Unexpected response format from ${input.path}.`);
     }
     return parsed.output;
   }
@@ -160,7 +174,8 @@ export function createHttpApiClient(options: HttpApiClientOptions = {}): ClientA
 
     const response = await fetchFn(input.path, init);
     if (!response.ok) {
-      throw new Error(await readErrorMessage(response, input.fallbackError));
+      const errorBody = await readErrorBody(response, input.fallbackError);
+      throw new ApiHttpError(errorBody.message, response.status, errorBody.code);
     }
   }
 

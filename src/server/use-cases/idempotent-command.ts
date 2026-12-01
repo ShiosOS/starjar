@@ -4,7 +4,7 @@ import type { MemberSlot } from "../../shared/domain/household/member-slot";
 import { DomainError } from "../../shared/domain/shared/errors";
 import type { HouseholdRepository, HouseholdUnitOfWork } from "./household-repository";
 
-export const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
+export const IDEMPOTENCY_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 export function requireInitializedHousehold(repo: HouseholdRepository): Household {
   const household = repo.get();

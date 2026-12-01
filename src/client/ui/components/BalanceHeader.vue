@@ -84,21 +84,11 @@ const showConnectionPill = computed(() => props.offline || !props.liveConnected)
     </div>
 
     <div v-if="isAssigner" class="grid grid-cols-2 gap-2.5">
-      <AppButton
-        variant="primary"
-        size="md"
-        :disabled="offline === true"
-        @click="emit('openAdjust', 'bonus')"
-      >
+      <AppButton variant="primary" size="md" @click="emit('openAdjust', 'bonus')">
         <Plus class="mr-1.5 h-4 w-4" />
         Bonus
       </AppButton>
-      <AppButton
-        variant="secondary"
-        size="md"
-        :disabled="offline === true"
-        @click="emit('openAdjust', 'deduction')"
-      >
+      <AppButton variant="secondary" size="md" @click="emit('openAdjust', 'deduction')">
         <Minus class="mr-1.5 h-4 w-4" />
         Deduct
       </AppButton>

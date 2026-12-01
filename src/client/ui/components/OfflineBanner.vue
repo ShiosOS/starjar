@@ -4,17 +4,22 @@ import { computed } from "vue";
 
 const props = defineProps<{
   cachedAt: number | null;
+  pendingQueueCount: number;
 }>();
 
-const cachedLabel = computed(() => {
-  if (props.cachedAt === null) {
-    return "Showing local encrypted cache";
+const statusLabel = computed(() => {
+  if (props.pendingQueueCount > 0) {
+    const unit = props.pendingQueueCount === 1 ? "change" : "changes";
+    return `${props.pendingQueueCount} ${unit} queued · Syncs automatically when back online`;
   }
-  const time = new Date(props.cachedAt).toLocaleTimeString([], {
-    hour: "numeric",
-    minute: "2-digit",
-  });
-  return `Cached at ${time} · Read-only until back online`;
+  if (props.cachedAt !== null) {
+    const time = new Date(props.cachedAt).toLocaleTimeString([], {
+      hour: "numeric",
+      minute: "2-digit",
+    });
+    return `Saved at ${time} · Changes made offline will sync when back online`;
+  }
+  return "Changes made offline will sync when back online";
 });
 </script>
 
@@ -27,7 +32,7 @@ const cachedLabel = computed(() => {
     <WifiOff class="h-4 w-4 shrink-0 text-warning" />
     <div class="min-w-0">
       <p class="font-semibold">Offline Mode</p>
-      <p class="text-[11px] text-ink-muted">{{ cachedLabel }}</p>
+      <p class="text-[11px] text-ink-muted">{{ statusLabel }}</p>
     </div>
   </div>
 </template>

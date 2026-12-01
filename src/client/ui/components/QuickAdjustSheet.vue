@@ -20,6 +20,7 @@ const props = defineProps<{
   currentBalance: number;
   profile: HouseholdProfile;
   busy: boolean;
+  offline?: boolean;
   errorMessage: string | null;
 }>();
 
@@ -53,6 +54,7 @@ const parsedNewPresetAmount = computed(() => {
 const canAddPreset = computed(
   () =>
     !props.busy &&
+    !props.offline &&
     quickNotes.value.length < HOUSEHOLD_PROFILE_LIMITS.maxQuickNotes &&
     parsedNewPresetAmount.value !== null &&
     newPresetLabel.value.trim().length > 0,
@@ -147,8 +149,8 @@ function modeButtonClass(target: PointAdjustmentKind): string {
           <button
             type="button"
             data-testid="quick-notes-edit-toggle"
-            class="text-xs font-medium text-accent transition hover:underline"
-            :disabled="busy"
+            class="text-xs font-medium text-accent transition hover:underline disabled:opacity-50"
+            :disabled="busy || offline"
             @click="editingPresets = !editingPresets"
           >
             {{ editingPresets ? "Done" : "Edit" }}

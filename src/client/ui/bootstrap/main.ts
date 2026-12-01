@@ -1,8 +1,10 @@
 import { createApp } from "vue";
 import { createBrowserOnlineStatus } from "../../adapters/browser-online-status";
 import { createBrowserPushManager } from "../../adapters/browser-push-manager";
+import { createCacheMaintenance } from "../../adapters/cache-maintenance";
 import { createHttpApiClient } from "../../adapters/http-api-client";
 import { createIndexedDbKeyStore } from "../../adapters/indexeddb-keystore";
+import { createIndexedDbOfflineQueue } from "../../adapters/indexeddb-offline-queue";
 import { createWebSocketLiveSync } from "../../adapters/live-sync-client";
 import { createLocalDiscreetStore } from "../../adapters/local-discreet-store";
 import { createLocalOfflineCache } from "../../adapters/local-offline-cache";
@@ -23,13 +25,16 @@ const api = createHttpApiClient();
 const cipher = createWebCryptoCipher();
 const browserPush = createBrowserPushManager();
 const qrDecoder = createJsQrDecoder();
+const offlineCache = createLocalOfflineCache(cipher);
 
 const controller = createAppController({
   api,
   cipher,
   keyStore: createIndexedDbKeyStore(),
   liveSync: createWebSocketLiveSync(() => api.getDevMemberOverride()),
-  offlineCache: createLocalOfflineCache(cipher),
+  offlineCache,
+  offlineQueue: createIndexedDbOfflineQueue(cipher),
+  cacheMaintenance: createCacheMaintenance(offlineCache),
   onlineStatus: createBrowserOnlineStatus(),
   themeStore,
   privacyLockService: createPrivacyLockService(createLocalPrivacyLockStore()),
