@@ -8,15 +8,18 @@ import {
 } from "../use-cases/activity";
 import {
   getHouseholdState,
+  getSyncState,
   initializeHousehold,
   swapRoles,
   updateHouseholdProfile,
+  type GetSyncStateOptions,
   type HouseholdStateDto,
   type InitializeHouseholdCommand,
   type SwapRolesCommand,
   type SwapRolesResult,
   type UpdateHouseholdProfileCommand,
 } from "../use-cases/household";
+import type { SyncStateDto } from "../../shared/contracts/wire-schemas";
 import {
   createMakeup,
   listMakeups,
@@ -147,6 +150,10 @@ export class HouseholdDurableObject extends DurableObject<Env> {
 
   public getHousehold(): DoResult<HouseholdStateDto> {
     return this.#runAction(() => getHouseholdState(this.#uow));
+  }
+
+  public getSyncState(options?: GetSyncStateOptions): DoResult<SyncStateDto> {
+    return this.#runAction(() => getSyncState(this.#uow, Date.now(), options));
   }
 
   public initializeHousehold(command: InitializeHouseholdCommand): DoResult<HouseholdStateDto> {

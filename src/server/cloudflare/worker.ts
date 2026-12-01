@@ -218,6 +218,26 @@ function buildWorkerApp(authOptions: AccessAuthenticatorOptions = {}) {
       return;
     })
     .get("/api/ws", (c) => c.get("householdDo").fetch(c.req.raw))
+    .get("/api/sync", async (c) => {
+      const includeArchivedQuests = c.req.query("includeArchived") === "true";
+      const includeClearedMakeups = c.req.query("includeCleared") === "true";
+      const includeInactiveRewards = c.req.query("includeInactive") === "true";
+      const activityLimit = parseOptionalPositiveInt(c.req.query("activityLimit"));
+      const options =
+        activityLimit !== undefined
+          ? {
+              includeArchivedQuests,
+              includeClearedMakeups,
+              includeInactiveRewards,
+              activityLimit,
+            }
+          : {
+              includeArchivedQuests,
+              includeClearedMakeups,
+              includeInactiveRewards,
+            };
+      return respondDoResult(c, await c.get("householdDo").getSyncState(options));
+    })
     .get("/api/household", async (c) =>
       respondDoResult(c, await c.get("householdDo").getHousehold()),
     )

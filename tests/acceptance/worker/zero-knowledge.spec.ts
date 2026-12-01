@@ -403,6 +403,14 @@ describe("Zero-knowledge E2EE plaintext-leak acceptance guard", () => {
     expect((await sendJson("/api/activity", { method: "GET", member: "member_a" })).status).toBe(
       200,
     );
+    expect(
+      (
+        await sendJson("/api/sync?includeArchived=true&includeCleared=true&includeInactive=true", {
+          method: "GET",
+          member: "member_a",
+        })
+      ).status,
+    ).toBe(200);
 
     await new Promise((resolve) => setTimeout(resolve, 50));
     ws.close(1000, "done");

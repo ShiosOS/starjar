@@ -7,13 +7,24 @@ import {
 import type { MemberSlot } from "../../shared/domain/household/member-slot";
 import type { CipherEnvelope } from "../../shared/domain/privacy/cipher-envelope";
 import { DomainError } from "../../shared/domain/shared/errors";
-import { swapRolesResponseSchema } from "../../shared/contracts/wire-schemas";
+import { swapRolesResponseSchema, type SyncStateDto } from "../../shared/contracts/wire-schemas";
 import type { HouseholdUnitOfWork } from "./household-repository";
 import { requireInitializedHousehold, runIdempotentCommand } from "./idempotent-command";
+
+const DEFAULT_SYNC_ACTIVITY_LIMIT = 30;
+const MAX_SYNC_ACTIVITY_LIMIT = 100;
+const SYNC_REDEMPTIONS_LIMIT = 50;
 
 export type HouseholdStateDto =
   | { readonly initialized: false }
   | { readonly initialized: true; readonly household: HouseholdSnapshot };
+
+export interface GetSyncStateOptions {
+  readonly includeArchivedQuests?: boolean;
+  readonly includeClearedMakeups?: boolean;
+  readonly includeInactiveRewards?: boolean;
+  readonly activityLimit?: number;
+}
 
 export interface InitializeHouseholdCommand {
   readonly assignerSlot: MemberSlot;
@@ -49,6 +60,57 @@ export function getHouseholdState(uow: HouseholdUnitOfWork): HouseholdStateDto {
       return { initialized: false };
     }
     return { initialized: true, household: household.toSnapshot() };
+  });
+}
+
+export function getSyncState(
+  uow: HouseholdUnitOfWork,
+  nowMs: number,
+  options: GetSyncStateOptions = {},
+): SyncStateDto {
+  const includeArchivedQuests = options.includeArchivedQuests ?? false;
+  const includeClearedMakeups = options.includeClearedMakeups ?? false;
+  const includeInactiveRewards = options.includeInactiveRewards ?? false;
+  const rawLimit = options.activityLimit;
+  const normalizedLimit =
+    rawLimit !== undefined && Number.isFinite(rawLimit) ? rawLimit : DEFAULT_SYNC_ACTIVITY_LIMIT;
+  const clampedActivityLimit = Math.max(
+    1,
+    Math.min(MAX_SYNC_ACTIVITY_LIMIT, Math.trunc(normalizedLimit)),
+  );
+
+  return uow.run((repo) => {
+    const household = repo.get();
+    if (household === null) {
+      return { initialized: false };
+    }
+
+    const snapshot = household.toSnapshot();
+    const quests = repo.listQuests(includeArchivedQuests);
+    for (const quest of quests) {
+      if (quest.syncCycle(nowMs, snapshot.timezone)) {
+        repo.saveQuest(quest);
+      }
+    }
+
+    const activityRows = repo.listActivity(clampedActivityLimit + 1);
+    const hasMore = activityRows.length > clampedActivityLimit;
+
+    return {
+      initialized: true,
+      household: snapshot,
+      quests: quests.map((quest) => quest.toSnapshot()),
+      rules: repo.listHouseRules().map((rule) => rule.toSnapshot()),
+      makeups: repo.listMakeups(includeClearedMakeups).map((makeup) => makeup.toSnapshot()),
+      rewards: repo.listRewards(includeInactiveRewards).map((reward) => reward.toSnapshot()),
+      redemptions: repo
+        .listRedemptions(SYNC_REDEMPTIONS_LIMIT)
+        .map((redemption) => redemption.toSnapshot()),
+      activity: {
+        entries: activityRows.slice(0, clampedActivityLimit),
+        hasMore,
+      },
+    };
   });
 }
 
