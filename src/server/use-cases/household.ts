@@ -39,6 +39,11 @@ export interface UpdateHouseholdProfileCommand {
   readonly timezone?: string;
 }
 
+export interface SetPauseModeCommand {
+  readonly actor: MemberSlot;
+  readonly paused: boolean;
+}
+
 export interface SwapRolesCommand {
   readonly actor: MemberSlot;
   readonly balanceMode: RoleSwapBalanceMode;
@@ -86,9 +91,10 @@ export function getSyncState(
     }
 
     const snapshot = household.toSnapshot();
+    const paused = snapshot.pausedAt !== null;
     const quests = repo.listQuests(includeArchivedQuests);
     for (const quest of quests) {
-      if (quest.syncCycle(nowMs, snapshot.timezone)) {
+      if (quest.syncCycle(nowMs, snapshot.timezone, paused)) {
         repo.saveQuest(quest);
       }
     }
@@ -144,6 +150,30 @@ export function updateHouseholdProfile(
     const household = requireInitializedHousehold(repo);
     household.updateProfile(command.actor, command.encryptedProfile, command.timezone, nowMs);
     repo.save(household);
+    return { initialized: true, household: household.toSnapshot() };
+  });
+}
+
+export function setPauseMode(
+  uow: HouseholdUnitOfWork,
+  command: SetPauseModeCommand,
+  nowMs: number,
+): HouseholdStateDto {
+  return uow.run((repo) => {
+    const household = requireInitializedHousehold(repo);
+    const before = household.toSnapshot();
+    household.setPaused(command.actor, command.paused, nowMs);
+    repo.save(household);
+
+    if (before.pausedAt !== null && !command.paused) {
+      const quests = repo.listQuests(false);
+      for (const quest of quests) {
+        if (quest.resumeFromPause(before.pausedAt, nowMs, before.timezone)) {
+          repo.saveQuest(quest);
+        }
+      }
+    }
+
     return { initialized: true, household: household.toSnapshot() };
   });
 }

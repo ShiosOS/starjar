@@ -226,4 +226,119 @@ describe("Quest domain aggregate & RecurrenceSchedule", () => {
     expect(quest.toSnapshot().status).toBe("open");
     expect(quest.toSnapshot().lastApprovalNoteEnc).toBeNull();
   });
+
+  it("freezes recurring cycles during Pause Mode and bridges streaks cleanly on resume", () => {
+    const day1 = Date.UTC(2026, 10, 28, 18, 0, 0);
+    const day2 = Date.UTC(2026, 10, 29, 18, 0, 0);
+    const pauseStart = Date.UTC(2026, 10, 30, 9, 0, 0);
+    const midVacation = Date.UTC(2026, 11, 3, 18, 0, 0);
+    const resumeDay = Date.UTC(2026, 11, 6, 10, 0, 0);
+    const afterResumeMiss = Date.UTC(2026, 11, 7, 10, 0, 0);
+
+    const daily = Quest.create({
+      id: "quest-daily-pause",
+      encryptedPayload: SAMPLE_PAYLOAD,
+      points: 10,
+      requiresApproval: false,
+      recurrence: { type: "daily" },
+      sortOrder: 1,
+      timezone: "UTC",
+      nowMs: day1,
+    });
+    daily.completeDirect(day1);
+    daily.syncCycle(day2, "UTC");
+    daily.completeDirect(day2);
+    expect(daily.toSnapshot().streakCount).toBe(2);
+
+    // While paused, syncCycle is a no-op and streak stays frozen across skipped days
+    expect(daily.syncCycle(midVacation, "UTC", true)).toBe(false);
+    expect(daily.toSnapshot().streakCount).toBe(2);
+    expect(daily.toSnapshot().currentCycleKey).toBe("2026-11-29");
+    expect(daily.toSnapshot().status).toBe("completed");
+
+    // Resume on Dec 6 (pause started Nov 30, while streak from Nov 29 was still alive)
+    expect(daily.resumeFromPause(pauseStart, resumeDay, "UTC")).toBe(true);
+    expect(daily.toSnapshot().status).toBe("open");
+    expect(daily.toSnapshot().currentCycleKey).toBe("2026-12-06");
+    expect(daily.toSnapshot().streakCount).toBe(2);
+    expect(daily.toSnapshot().lastCompletedCycle).toBe("2026-12-05");
+
+    // Completing on resume day increments streak from 2 -> 3
+    daily.completeDirect(resumeDay);
+    expect(daily.toSnapshot().streakCount).toBe(3);
+
+    // Next day reopens normally with streak intact
+    expect(daily.syncCycle(afterResumeMiss, "UTC", false)).toBe(true);
+    expect(daily.toSnapshot().streakCount).toBe(3);
+  });
+
+  it("preserves weekday and weekly streaks across multi-week vacation and resets already-broken streaks", () => {
+    // 2026-11-30 is Monday (day 1)
+    const mon1 = Date.UTC(2026, 10, 30, 12, 0, 0);
+    const pauseAt = Date.UTC(2026, 10, 30, 20, 0, 0);
+    // Two weeks later: 2026-12-16 is Wednesday (day 3)
+    const wed3 = Date.UTC(2026, 11, 16, 12, 0, 0);
+
+    const weekdayQuest = Quest.create({
+      id: "quest-weekday-pause",
+      encryptedPayload: SAMPLE_PAYLOAD,
+      points: 15,
+      requiresApproval: false,
+      recurrence: { type: "weekdays", days: [1, 3, 5] },
+      sortOrder: 1,
+      timezone: "UTC",
+      nowMs: mon1,
+    });
+    weekdayQuest.completeDirect(mon1);
+    expect(weekdayQuest.toSnapshot().streakCount).toBe(1);
+
+    expect(weekdayQuest.syncCycle(wed3, "UTC", true)).toBe(false);
+    expect(weekdayQuest.resumeFromPause(pauseAt, wed3, "UTC")).toBe(true);
+    expect(weekdayQuest.toSnapshot().currentCycleKey).toBe("2026-12-16");
+    expect(weekdayQuest.toSnapshot().streakCount).toBe(1);
+    weekdayQuest.completeDirect(wed3);
+    expect(weekdayQuest.toSnapshot().streakCount).toBe(2);
+
+    const weeklyQuest = Quest.create({
+      id: "quest-weekly-pause",
+      encryptedPayload: SAMPLE_PAYLOAD,
+      points: 30,
+      requiresApproval: false,
+      recurrence: { type: "weekly", dayOfWeek: 1 },
+      sortOrder: 2,
+      timezone: "UTC",
+      nowMs: mon1,
+    });
+    weeklyQuest.completeDirect(mon1);
+    const mon4 = Date.UTC(2026, 11, 21, 12, 0, 0);
+    expect(weeklyQuest.resumeFromPause(pauseAt, mon4, "UTC")).toBe(true);
+    expect(weeklyQuest.toSnapshot().currentCycleKey).toBe("2026-12-21");
+    expect(weeklyQuest.toSnapshot().streakCount).toBe(1);
+    weeklyQuest.completeDirect(mon4);
+    expect(weeklyQuest.toSnapshot().streakCount).toBe(2);
+
+    // Already-broken streak before pause resets to 0 on resume
+    const brokenQuest = Quest.create({
+      id: "quest-broken-before-pause",
+      encryptedPayload: SAMPLE_PAYLOAD,
+      points: 10,
+      requiresApproval: false,
+      recurrence: { type: "daily" },
+      sortOrder: 3,
+      timezone: "UTC",
+      nowMs: Date.UTC(2026, 10, 20, 12, 0, 0),
+    });
+    brokenQuest.completeDirect(Date.UTC(2026, 10, 20, 12, 0, 0));
+    expect(brokenQuest.toSnapshot().streakCount).toBe(1);
+    // Pause did not start until Nov 25 (missed Nov 21-24 already!)
+    expect(
+      brokenQuest.resumeFromPause(
+        Date.UTC(2026, 10, 25, 12, 0, 0),
+        Date.UTC(2026, 11, 1, 12, 0, 0),
+        "UTC",
+      ),
+    ).toBe(true);
+    expect(brokenQuest.toSnapshot().streakCount).toBe(0);
+    expect(brokenQuest.toSnapshot().status).toBe("open");
+  });
 });

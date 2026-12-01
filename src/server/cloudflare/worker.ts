@@ -23,6 +23,7 @@ import {
   registerPushSubscriptionBodySchema,
   rejectQuestBodySchema,
   sendBackMakeupBodySchema,
+  setPauseModeBodySchema,
   signOffMakeupBodySchema,
   submitMakeupBodySchema,
   swapRolesBodySchema,
@@ -267,6 +268,19 @@ function buildWorkerApp(authOptions: AccessAuthenticatorOptions = {}) {
           ? { actor, encryptedProfile: body.data.encryptedProfile, timezone: body.data.timezone }
           : { actor, encryptedProfile: body.data.encryptedProfile };
       return respondDoResult(c, await c.get("householdDo").updateHouseholdProfile(command));
+    })
+    .patch("/api/household/pause", async (c) => {
+      const body = await parseJsonBody(c, setPauseModeBodySchema, "Invalid pause mode payload.");
+      if (!body.ok) {
+        return body.response;
+      }
+      return respondDoResult(
+        c,
+        await c.get("householdDo").setPauseMode({
+          actor: c.get("member").slot,
+          paused: body.data.paused,
+        }),
+      );
     })
     .post("/api/household/swap-roles", async (c) => {
       const idem = requireIdempotencyKey(c);
@@ -652,7 +666,13 @@ function buildWorkerApp(authOptions: AccessAuthenticatorOptions = {}) {
         await c.get("householdDo").registerPushSubscription({
           actor: c.get("member").slot,
           id: crypto.randomUUID(),
-          ...body.data,
+          endpoint: body.data.endpoint,
+          p256dh: body.data.p256dh,
+          auth: body.data.auth,
+          enabledEvents: body.data.enabledEvents,
+          quietStartMinutes: body.data.quietStartMinutes ?? null,
+          quietEndMinutes: body.data.quietEndMinutes ?? null,
+          timezone: body.data.timezone ?? null,
         }),
       );
     })

@@ -56,6 +56,7 @@ const householdSnapshotSchema: v.GenericSchema<HouseholdSnapshot> = v.object({
   keyFingerprint: v.string(),
   encryptedProfile: cipherEnvelopeSchema,
   timezone: v.string(),
+  pausedAt: v.nullable(v.number()),
   version: v.number(),
   updatedAt: v.number(),
 });
@@ -180,6 +181,9 @@ export const pushSubscriptionSchema: v.GenericSchema<PushSubscriptionRecord> = v
   p256dh: v.string(),
   auth: v.string(),
   enabledEvents: v.array(notificationEventSchema),
+  quietStartMinutes: v.nullable(v.number()),
+  quietEndMinutes: v.nullable(v.number()),
+  timezone: v.nullable(v.string()),
   createdAt: v.number(),
   lastSeenAt: v.number(),
 });
@@ -211,6 +215,10 @@ export const initializeHouseholdBodySchema = v.object({
 export const updateProfileBodySchema = v.object({
   encryptedProfile: cipherEnvelopeSchema,
   timezone: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(64))),
+});
+
+export const setPauseModeBodySchema = v.object({
+  paused: v.boolean(),
 });
 
 export const swapRolesBodySchema = v.object({
@@ -291,11 +299,18 @@ export const refundRedemptionBodySchema = v.object({
   encryptedActivityMeta: v.nullable(cipherEnvelopeSchema),
 });
 
+const quietMinutesSchema = v.nullable(
+  v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(1439)),
+);
+
 export const registerPushSubscriptionBodySchema = v.object({
   endpoint: v.pipe(v.string(), v.minLength(1), v.maxLength(2048)),
   p256dh: v.pipe(v.string(), v.minLength(1), v.maxLength(512)),
   auth: v.pipe(v.string(), v.minLength(1), v.maxLength(256)),
   enabledEvents: v.array(notificationEventSchema),
+  quietStartMinutes: v.optional(quietMinutesSchema),
+  quietEndMinutes: v.optional(quietMinutesSchema),
+  timezone: v.optional(v.nullable(v.pipe(v.string(), v.minLength(1), v.maxLength(64)))),
 });
 
 export const unregisterPushSubscriptionBodySchema = v.object({

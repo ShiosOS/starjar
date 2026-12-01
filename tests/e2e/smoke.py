@@ -58,6 +58,8 @@ def main() -> None:
             "127.0.0.1",
             "--persist-to",
             str(persist_dir),
+            "--var",
+            "DEV_AUTH_BYPASS:true",
         ],
         cwd=str(REPO_ROOT),
         stdout=subprocess.PIPE,

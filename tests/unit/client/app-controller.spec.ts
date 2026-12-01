@@ -197,6 +197,7 @@ function createTestHarness() {
         keyFingerprint: req.keyFingerprint,
         encryptedProfile: req.encryptedProfile,
         timezone: req.timezone,
+        pausedAt: null,
         version: 1,
         updatedAt: nowMs,
       };
@@ -750,6 +751,9 @@ function createTestHarness() {
         p256dh: req.p256dh,
         auth: req.auth,
         enabledEvents: [...req.enabledEvents],
+        quietStartMinutes: null,
+        quietEndMinutes: null,
+        timezone: null,
         createdAt: nowMs,
         lastSeenAt: nowMs,
       };

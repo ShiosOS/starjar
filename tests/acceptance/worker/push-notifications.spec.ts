@@ -6,6 +6,7 @@ import {
   registerPushSubscription,
   type PushDeliveryPort,
 } from "../../../src/server/use-cases/notifications";
+import type { PushSubscriptionRecord } from "../../../src/shared/domain/notifications/notification-event";
 import type { CipherEnvelope } from "../../../src/shared/domain/privacy/cipher-envelope";
 import { createWorkerApp, type WorkerEnv } from "../../../src/server/cloudflare/worker";
 import type { SqliteHouseholdUnitOfWork } from "../../../src/server/cloudflare/sqlite-household-repository";
@@ -15,11 +16,65 @@ const subscriptionListSchema = v.object({
     v.object({
       endpoint: v.string(),
       enabledEvents: v.array(v.string()),
+      quietStartMinutes: v.nullable(v.number()),
+      quietEndMinutes: v.nullable(v.number()),
+      timezone: v.nullable(v.string()),
     }),
   ),
 });
 
-describe("Story 4.1: Locally Decrypted VAPID Web Push & Per-Device Discreet Mode", () => {
+function createInMemoryPushUow(stored: Map<string, PushSubscriptionRecord>): {
+  run<T>(work: (repo: Parameters<Parameters<SqliteHouseholdUnitOfWork["run"]>[0]>[0]) => T): T;
+} {
+  return {
+    run<T>(work: (repo: Parameters<Parameters<SqliteHouseholdUnitOfWork["run"]>[0]>[0]) => T): T {
+      const repo: Parameters<Parameters<SqliteHouseholdUnitOfWork["run"]>[0]>[0] = {
+        get: () => null,
+        save: () => undefined,
+        appendActivity: () => {
+          throw new Error("unused");
+        },
+        listActivity: () => [],
+        listQuests: () => [],
+        getQuest: () => null,
+        saveQuest: () => undefined,
+        nextQuestSortOrder: () => 1,
+        listHouseRules: () => [],
+        getHouseRule: () => null,
+        saveHouseRule: () => undefined,
+        deleteHouseRule: () => false,
+        nextHouseRuleSortOrder: () => 1,
+        listMakeups: () => [],
+        getMakeup: () => null,
+        saveMakeup: () => undefined,
+        listRewards: () => [],
+        getReward: () => null,
+        saveReward: () => undefined,
+        nextRewardSortOrder: () => 1,
+        listRedemptions: () => [],
+        getRedemption: () => null,
+        saveRedemption: () => undefined,
+        listPushSubscriptions: (slot) =>
+          Array.from(stored.values()).filter((s) => slot === undefined || s.memberSlot === slot),
+        upsertPushSubscription: (sub) => {
+          stored.set(sub.endpoint, {
+            ...sub,
+            enabledEvents: [...sub.enabledEvents],
+          });
+        },
+        deletePushSubscription: (endpoint) => {
+          stored.delete(endpoint);
+        },
+        getIdempotentResult: () => null,
+        saveIdempotentResult: () => undefined,
+        pruneIdempotencyKeys: () => undefined,
+      };
+      return work(repo);
+    },
+  };
+}
+
+describe("Story 4.1: Locally Decrypted VAPID Web Push, Quiet Hours & Per-Device Discreet Mode", () => {
   const FINGERPRINT = "11223344556677889900aabbccddeeff";
   const PROFILE_ENV: CipherEnvelope = { v: 1, iv: "cHJvZl9pdg", ct: "cHJvZl9jdA" };
   const PUSH_ENV: CipherEnvelope = { v: 1, iv: "cHVzaF9pdg", ct: "cHVzaF9jdA" };
@@ -31,7 +86,7 @@ describe("Story 4.1: Locally Decrypted VAPID Web Push & Per-Device Discreet Mode
     };
   }
 
-  it("registers, updates enabled_events, and unregisters push subscriptions via Worker API", async () => {
+  it("registers, updates enabled_events and quiet hours, and unregisters push subscriptions via Worker API", async () => {
     const app = createWorkerApp();
     const testEnv = createDevEnv();
 
@@ -60,6 +115,9 @@ describe("Story 4.1: Locally Decrypted VAPID Web Push & Per-Device Discreet Mode
           p256dh: "test-p256dh-public-key-placeholder",
           auth: "test-auth-token-placeholder",
           enabledEvents: ["quest_approved", "points_adjusted"],
+          quietStartMinutes: 22 * 60,
+          quietEndMinutes: 7 * 60,
+          timezone: "America/Los_Angeles",
         }),
       },
       testEnv,
@@ -74,7 +132,32 @@ describe("Story 4.1: Locally Decrypted VAPID Web Push & Per-Device Discreet Mode
     expect(listRes.status).toBe(200);
     const listed = v.parse(subscriptionListSchema, await listRes.json());
     expect(listed.subscriptions).toHaveLength(1);
-    expect(listed.subscriptions[0]?.enabledEvents).toEqual(["quest_approved", "points_adjusted"]);
+    expect(listed.subscriptions[0]).toEqual({
+      endpoint: "https://web.push.apple.com/Q12345",
+      enabledEvents: ["quest_approved", "points_adjusted"],
+      quietStartMinutes: 1320,
+      quietEndMinutes: 420,
+      timezone: "America/Los_Angeles",
+    });
+
+    const invalidQuietRes = await app.request(
+      "http://example.com/api/push/subscriptions",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Dev-Member": "member_b" },
+        body: JSON.stringify({
+          endpoint: "https://web.push.apple.com/Q12345",
+          p256dh: "test-p256dh-public-key-placeholder",
+          auth: "test-auth-token-placeholder",
+          enabledEvents: ["quest_approved"],
+          quietStartMinutes: 1320,
+          quietEndMinutes: null,
+          timezone: "America/Los_Angeles",
+        }),
+      },
+      testEnv,
+    );
+    expect(invalidQuietRes.status).toBe(400);
 
     const delRes = await app.request(
       "http://example.com/api/push/subscriptions",
@@ -96,121 +179,23 @@ describe("Story 4.1: Locally Decrypted VAPID Web Push & Per-Device Discreet Mode
   });
 
   it("filters muted events server-side (preventing iOS silent push) and prunes 404/410 expired subscriptions", async () => {
-    // Exercise directly against a live Durable Object storage instance via SQLite UoW
     const stubId = env.HOUSEHOLD_DO.idFromName("push-filter-prune-test");
     const app = createWorkerApp();
     const testEnv = createDevEnv();
     expect(stubId).toBeDefined();
 
-    const subActive: {
-      id: string;
-      memberSlot: "member_a" | "member_b";
-      endpoint: string;
-      p256dh: string;
-      auth: string;
-      enabledEvents: ("quest_approved" | "role_swapped")[];
-    } = {
-      id: "sub-active",
-      memberSlot: "member_b",
-      endpoint: "https://push.example.com/active",
-      p256dh: "BActiveKey",
-      auth: "AuthActive",
-      enabledEvents: ["quest_approved"],
-    };
-    const subExpired: typeof subActive = {
-      id: "sub-expired",
-      memberSlot: "member_b",
-      endpoint: "https://push.example.com/expired",
-      p256dh: "BExpiredKey",
-      auth: "AuthExpired",
-      enabledEvents: ["quest_approved", "role_swapped"],
-    };
-
-    // Use in-memory repository stub implementing HouseholdUnitOfWork for deterministic delivery test
-    const stored = new Map<
-      string,
-      {
-        readonly id: string;
-        readonly memberSlot: "member_a" | "member_b";
-        readonly endpoint: string;
-        readonly p256dh: string;
-        readonly auth: string;
-        readonly enabledEvents: readonly (
-          | "quest_submitted"
-          | "quest_approved"
-          | "quest_rejected"
-          | "points_adjusted"
-          | "reward_redeemed"
-          | "reward_fulfilled"
-          | "role_swapped"
-          | "test_push"
-        )[];
-        readonly createdAt: number;
-        readonly lastSeenAt: number;
-      }
-    >();
-    const uow = {
-      run<T>(work: (repo: Parameters<Parameters<SqliteHouseholdUnitOfWork["run"]>[0]>[0]) => T): T {
-        const repo: Parameters<Parameters<SqliteHouseholdUnitOfWork["run"]>[0]>[0] = {
-          get: () => null,
-          save: () => undefined,
-          appendActivity: () => {
-            throw new Error("unused");
-          },
-          listActivity: () => [],
-          listQuests: () => [],
-          getQuest: () => null,
-          saveQuest: () => undefined,
-          nextQuestSortOrder: () => 1,
-          listHouseRules: () => [],
-          getHouseRule: () => null,
-          saveHouseRule: () => undefined,
-          deleteHouseRule: () => false,
-          nextHouseRuleSortOrder: () => 1,
-          listMakeups: () => [],
-          getMakeup: () => null,
-          saveMakeup: () => undefined,
-          listRewards: () => [],
-          getReward: () => null,
-          saveReward: () => undefined,
-          nextRewardSortOrder: () => 1,
-          listRedemptions: () => [],
-          getRedemption: () => null,
-          saveRedemption: () => undefined,
-          listPushSubscriptions: (slot) =>
-            Array.from(stored.values()).filter((s) => slot === undefined || s.memberSlot === slot),
-          upsertPushSubscription: (sub) => {
-            stored.set(sub.endpoint, {
-              id: sub.id,
-              memberSlot: sub.memberSlot,
-              endpoint: sub.endpoint,
-              p256dh: sub.p256dh,
-              auth: sub.auth,
-              enabledEvents: [...sub.enabledEvents],
-              createdAt: sub.createdAt,
-              lastSeenAt: sub.lastSeenAt,
-            });
-          },
-          deletePushSubscription: (endpoint) => {
-            stored.delete(endpoint);
-          },
-          getIdempotentResult: () => null,
-          saveIdempotentResult: () => undefined,
-          pruneIdempotencyKeys: () => undefined,
-        };
-        return work(repo);
-      },
-    };
+    const stored = new Map<string, PushSubscriptionRecord>();
+    const uow = createInMemoryPushUow(stored);
 
     registerPushSubscription(
       uow,
       {
         actor: "member_b",
-        id: subActive.id,
-        endpoint: subActive.endpoint,
-        p256dh: subActive.p256dh,
-        auth: subActive.auth,
-        enabledEvents: subActive.enabledEvents,
+        id: "sub-active",
+        endpoint: "https://push.example.com/active",
+        p256dh: "BActiveKey",
+        auth: "AuthActive",
+        enabledEvents: ["quest_approved"],
       },
       1000,
     );
@@ -218,11 +203,11 @@ describe("Story 4.1: Locally Decrypted VAPID Web Push & Per-Device Discreet Mode
       uow,
       {
         actor: "member_b",
-        id: subExpired.id,
-        endpoint: subExpired.endpoint,
-        p256dh: subExpired.p256dh,
-        auth: subExpired.auth,
-        enabledEvents: subExpired.enabledEvents,
+        id: "sub-expired",
+        endpoint: "https://push.example.com/expired",
+        p256dh: "BExpiredKey",
+        auth: "AuthExpired",
+        enabledEvents: ["quest_approved", "role_swapped"],
       },
       1000,
     );
@@ -231,40 +216,125 @@ describe("Story 4.1: Locally Decrypted VAPID Web Push & Per-Device Discreet Mode
     const delivery: PushDeliveryPort = {
       sendEncryptedPush(subscription) {
         deliveredTo.push(subscription.endpoint);
-        if (subscription.endpoint === subExpired.endpoint) {
+        if (subscription.endpoint === "https://push.example.com/expired") {
           return Promise.resolve("expired");
         }
         return Promise.resolve("delivered");
       },
     };
 
-    // Event 'reward_redeemed' is muted on BOTH subscriptions -> 0 pushes sent!
-    const mutedResult = await dispatchEncryptedPush(uow, delivery, {
-      targetSlot: "member_b",
-      eventId: "evt-muted",
-      eventType: "reward_redeemed",
-      encryptedEnvelope: PUSH_ENV,
-    });
+    const nowMs = Date.UTC(2026, 11, 1, 15, 0, 0);
+    const mutedResult = await dispatchEncryptedPush(
+      uow,
+      delivery,
+      {
+        targetSlot: "member_b",
+        eventId: "evt-muted",
+        eventType: "reward_redeemed",
+        encryptedEnvelope: PUSH_ENV,
+      },
+      nowMs,
+    );
     expect(mutedResult).toEqual({ sent: 0, pruned: 0, skipped: 2 });
     expect(deliveredTo).toHaveLength(0);
 
-    // Event 'quest_approved' is enabled on BOTH -> 1 delivered, 1 expired & automatically pruned!
-    const activeResult = await dispatchEncryptedPush(uow, delivery, {
-      targetSlot: "member_b",
-      eventId: "evt-approved",
-      eventType: "quest_approved",
-      encryptedEnvelope: PUSH_ENV,
-    });
+    const activeResult = await dispatchEncryptedPush(
+      uow,
+      delivery,
+      {
+        targetSlot: "member_b",
+        eventId: "evt-approved",
+        eventType: "quest_approved",
+        encryptedEnvelope: PUSH_ENV,
+      },
+      nowMs,
+    );
     expect(activeResult).toEqual({ sent: 1, pruned: 1, skipped: 0 });
-    expect(stored.has(subExpired.endpoint)).toBe(false);
-    expect(stored.has(subActive.endpoint)).toBe(true);
+    expect(stored.has("https://push.example.com/expired")).toBe(false);
+    expect(stored.has("https://push.example.com/active")).toBe(true);
 
-    // Ensure Worker GET /api/push/config works cleanly
     const cfgRes = await app.request(
       "http://example.com/api/push/config",
       { headers: { "X-Dev-Member": "member_a" } },
       testEnv,
     );
     expect(cfgRes.status).toBe(200);
+  });
+
+  it("skips a device inside 22:00-07:00 quiet hours server-side while delivering to a second device outside quiet hours", async () => {
+    const stored = new Map<string, PushSubscriptionRecord>();
+    const uow = createInMemoryPushUow(stored);
+
+    // Device 1: UTC quiet hours 22:00 - 07:00
+    registerPushSubscription(
+      uow,
+      {
+        actor: "member_b",
+        id: "sub-sleeping",
+        endpoint: "https://push.example.com/sleeping",
+        p256dh: "BSleepKey",
+        auth: "AuthSleep",
+        enabledEvents: ["quest_approved"],
+        quietStartMinutes: 22 * 60,
+        quietEndMinutes: 7 * 60,
+        timezone: "UTC",
+      },
+      1000,
+    );
+
+    const deliveredTo: string[] = [];
+    const delivery: PushDeliveryPort = {
+      sendEncryptedPush(subscription) {
+        deliveredTo.push(subscription.endpoint);
+        return Promise.resolve("delivered");
+      },
+    };
+
+    // 23:30 UTC: Device 1 is inside quiet hours -> skipped without calling delivery port
+    const quietNowMs = Date.UTC(2026, 11, 1, 23, 30, 0);
+    const quietOnly = await dispatchEncryptedPush(
+      uow,
+      delivery,
+      {
+        targetSlot: "member_b",
+        eventId: "evt-quiet-only",
+        eventType: "quest_approved",
+        encryptedEnvelope: PUSH_ENV,
+      },
+      quietNowMs,
+    );
+    expect(quietOnly).toEqual({ sent: 0, pruned: 0, skipped: 1 });
+    expect(deliveredTo).toEqual([]);
+
+    // Register Device 2 in America/Los_Angeles (15:30 PST at 23:30 UTC -> awake!)
+    registerPushSubscription(
+      uow,
+      {
+        actor: "member_b",
+        id: "sub-awake",
+        endpoint: "https://push.example.com/awake",
+        p256dh: "BAwakeKey",
+        auth: "AuthAwake",
+        enabledEvents: ["quest_approved"],
+        quietStartMinutes: 22 * 60,
+        quietEndMinutes: 7 * 60,
+        timezone: "America/Los_Angeles",
+      },
+      2000,
+    );
+
+    const mixedResult = await dispatchEncryptedPush(
+      uow,
+      delivery,
+      {
+        targetSlot: "member_b",
+        eventId: "evt-mixed",
+        eventType: "quest_approved",
+        encryptedEnvelope: PUSH_ENV,
+      },
+      quietNowMs,
+    );
+    expect(mixedResult).toEqual({ sent: 1, pruned: 0, skipped: 1 });
+    expect(deliveredTo).toEqual(["https://push.example.com/awake"]);
   });
 });
