@@ -4,6 +4,8 @@ import {
   adjustPointsResponseSchema,
   apiErrorBodySchema,
   authenticatedMemberSchema,
+  customThemeMutationDtoSchema,
+  deleteCustomThemeDtoSchema,
   deleteHouseRuleDtoSchema,
   houseRuleListDtoSchema,
   houseRuleMutationDtoSchema,
@@ -38,6 +40,8 @@ import {
   type ActivityPageDto,
   type AdjustPointsResponseDto,
   type ClientApiPort,
+  type CustomThemeMutationDto,
+  type DeleteCustomThemeDto,
   type DeleteHouseRuleDto,
   type HouseRuleListDto,
   type HouseRuleMutationDto,
@@ -598,6 +602,43 @@ export function createHttpApiClient(options: HttpApiClientOptions = {}): ClientA
           encryptedResolvedNote: request.encryptedResolvedNote,
           encryptedActivityMeta: request.encryptedActivityMeta,
         },
+      });
+    },
+
+    createCustomTheme(request): Promise<CustomThemeMutationDto> {
+      return requestJson({
+        method: "POST",
+        path: "/api/themes",
+        schema: customThemeMutationDtoSchema,
+        fallbackError: "Failed to save custom theme.",
+        idempotencyKey: request.idempotencyKey,
+        body: {
+          id: request.id,
+          encryptedPayload: request.encryptedPayload,
+        },
+      });
+    },
+
+    updateCustomTheme(themeId, request): Promise<CustomThemeMutationDto> {
+      return requestJson({
+        method: "PUT",
+        path: `/api/themes/${encodeURIComponent(themeId)}`,
+        schema: customThemeMutationDtoSchema,
+        fallbackError: "Failed to update custom theme.",
+        idempotencyKey: request.idempotencyKey,
+        body: {
+          encryptedPayload: request.encryptedPayload,
+        },
+      });
+    },
+
+    deleteCustomTheme(themeId, idempotencyKey): Promise<DeleteCustomThemeDto> {
+      return requestJson({
+        method: "DELETE",
+        path: `/api/themes/${encodeURIComponent(themeId)}`,
+        schema: deleteCustomThemeDtoSchema,
+        fallbackError: "Failed to delete custom theme.",
+        idempotencyKey,
       });
     },
 

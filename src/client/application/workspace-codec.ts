@@ -3,6 +3,10 @@ import {
   type ActivityEntry,
 } from "../../shared/domain/activity/activity-entry";
 import {
+  parseCustomThemePayload,
+  type SavedCustomTheme,
+} from "../../shared/domain/device/device-preferences";
+import {
   validateHouseholdProfile,
   validateQuickNotePresets,
   type HouseholdProfile,
@@ -15,6 +19,7 @@ import type { RedemptionSnapshot } from "../../shared/domain/rewards/redemption"
 import type { RewardPayload, RewardSnapshot } from "../../shared/domain/rewards/reward";
 import type { HouseRulePayload, HouseRuleSnapshot } from "../../shared/domain/rules/house-rule";
 import { DomainError } from "../../shared/domain/shared/errors";
+import type { CustomThemeSnapshot } from "../../shared/domain/themes/custom-theme";
 import type {
   CipherPort,
   DecryptedActivityItem,
@@ -74,6 +79,10 @@ export function redemptionAad(
 
 export function pushPayloadAad(eventId: string): AadContext {
   return { entity: "push", id: eventId, field: "payload" };
+}
+
+export function themePayloadAad(themeId: string): AadContext {
+  return { entity: "theme", id: themeId, field: "payload" };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -212,6 +221,10 @@ interface WorkspaceCodec {
     rawKey: Uint8Array,
     makeups: readonly MakeupSnapshot[],
   ): Promise<readonly DecryptedMakeupItem[]>;
+  decryptCustomThemes(
+    rawKey: Uint8Array,
+    snapshots: readonly CustomThemeSnapshot[],
+  ): Promise<readonly SavedCustomTheme[]>;
 }
 
 export function createWorkspaceCodec(cipher: CipherPort): WorkspaceCodec {
@@ -408,6 +421,36 @@ export function createWorkspaceCodec(cipher: CipherPort): WorkspaceCodec {
         ]);
 
         items.push({ makeup, payload, pendingNote, lastFeedbackNote });
+      }
+      return items;
+    },
+
+    async decryptCustomThemes(
+      rawKey: Uint8Array,
+      snapshots: readonly CustomThemeSnapshot[],
+    ): Promise<readonly SavedCustomTheme[]> {
+      const items: SavedCustomTheme[] = [];
+      for (const snapshot of snapshots) {
+        try {
+          const decrypted = await cipher.decryptJson(
+            rawKey,
+            themePayloadAad(snapshot.id),
+            snapshot.encryptedPayload,
+          );
+          const payload = parseCustomThemePayload(decrypted);
+          if (payload !== null) {
+            items.push({
+              id: snapshot.id,
+              scope: "household",
+              payload,
+              createdBy: snapshot.createdBy,
+              createdAt: snapshot.createdAt,
+              updatedAt: snapshot.updatedAt,
+            });
+          }
+        } catch (_error) {
+          continue;
+        }
       }
       return items;
     },

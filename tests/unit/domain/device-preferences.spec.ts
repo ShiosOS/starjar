@@ -1,20 +1,30 @@
 import { describe, expect, it } from "vitest";
 import {
   BUILT_IN_THEME_DEFINITIONS,
+  CURATED_ACCENT_SWATCHES,
   constantTimeEqualHex,
   contrastRatio,
+  defaultActiveThemeSelectionForSystem,
   defaultThemePreferenceForSystem,
   deriveGuidedThemePalette,
   isValidHexColor,
   meetsWcagAA,
   normalizeHexColor,
+  parseCustomThemePayload,
+  parseCustomThemeScope,
   parseThemeMode,
   parseThemePreset,
   relativeLuminance,
+  resolveActiveTheme,
   resolveBuiltInThemeDefinition,
   resolveThemeColorMeta,
   resolveThemeColorMetaFromDefinition,
+  themePreferenceFromSelection,
+  validateCustomThemeName,
+  validateCustomThemePayload,
   validateFourDigitPin,
+  validateThemeDefinition,
+  type SavedCustomTheme,
   type ThemeBackdropPattern,
   type ThemeCardStyle,
   type ThemeFontStyle,
@@ -174,5 +184,136 @@ describe("Device preferences domain rules", () => {
     expect(constantTimeEqualHex("deadbeef", "deadbeef")).toBe(true);
     expect(constantTimeEqualHex("deadbeef", "deadbeee")).toBe(false);
     expect(constantTimeEqualHex("", "")).toBe(false);
+  });
+
+  it("validates custom theme names, definitions, payloads, curated swatches, and unknown inputs", () => {
+    for (const swatch of CURATED_ACCENT_SWATCHES) {
+      expect(isValidHexColor(swatch.hex)).toBe(true);
+      expect(swatch.label.length).toBeGreaterThan(0);
+    }
+
+    expect(parseCustomThemeScope("local")).toBe("local");
+    expect(parseCustomThemeScope("household")).toBe("household");
+    expect(parseCustomThemeScope("other")).toBeNull();
+    expect(defaultActiveThemeSelectionForSystem(true)).toEqual({
+      kind: "builtin",
+      preset: "minimal",
+      mode: "dark",
+    });
+
+    expect(validateCustomThemeName("  Cozy Cabin  ")).toBe("Cozy Cabin");
+    expect(() => validateCustomThemeName("   ")).toThrow(/between 1 and 40/);
+    expect(() => validateCustomThemeName("a".repeat(41))).toThrow(/between 1 and 40/);
+
+    const baseDef = resolveBuiltInThemeDefinition({ preset: "lottie", mode: "light" });
+    const upperTokens: ThemePaletteTokens = {
+      ...baseDef.tokens,
+      accent: "#9C5A3C",
+    };
+    const validatedDef = validateThemeDefinition({ ...baseDef, tokens: upperTokens });
+    expect(validatedDef.tokens.accent).toBe("#9c5a3c");
+
+    const validatedPayload = validateCustomThemePayload({
+      name: "  Cabin  ",
+      definition: { ...baseDef, tokens: upperTokens },
+    });
+    expect(validatedPayload.name).toBe("Cabin");
+    expect(validatedPayload.definition.tokens.accent).toBe("#9c5a3c");
+
+    expect(parseCustomThemePayload(validatedPayload)).toEqual(validatedPayload);
+    expect(parseCustomThemePayload(null)).toBeNull();
+    expect(parseCustomThemePayload({ name: "No Def" })).toBeNull();
+    expect(
+      parseCustomThemePayload({
+        name: "Bad Mode",
+        definition: { ...baseDef, mode: "sepia" },
+      }),
+    ).toBeNull();
+    expect(
+      parseCustomThemePayload({
+        name: "Bad Hex",
+        definition: { ...baseDef, tokens: { ...baseDef.tokens, accent: "nope" } },
+      }),
+    ).toBeNull();
+    expect(
+      parseCustomThemePayload({
+        name: "Missing Token",
+        definition: { ...baseDef, tokens: { surface: "#ffffff" } },
+      }),
+    ).toBeNull();
+  });
+
+  it("resolves built-in, local, and shared custom themes and falls back cleanly when deleted", () => {
+    const localDef = resolveBuiltInThemeDefinition({ preset: "lottie", mode: "light" });
+    const sharedDef = resolveBuiltInThemeDefinition({ preset: "warm", mode: "dark" });
+
+    const localTheme: SavedCustomTheme = {
+      id: "local-1",
+      scope: "local",
+      payload: { name: "My Cabin", definition: localDef },
+      createdBy: null,
+      createdAt: 1000,
+      updatedAt: 1000,
+    };
+    const sharedTheme: SavedCustomTheme = {
+      id: "shared-1",
+      scope: "household",
+      payload: { name: "Shared Velvet", definition: sharedDef },
+      createdBy: "member_b",
+      createdAt: 2000,
+      updatedAt: 2000,
+    };
+
+    const resolvedBuiltIn = resolveActiveTheme({
+      selection: { kind: "builtin", preset: "lottie", mode: "light" },
+      localThemes: [localTheme],
+      sharedThemes: [sharedTheme],
+      fallbackMode: "dark",
+    });
+    expect(resolvedBuiltIn.fellBack).toBe(false);
+    expect(resolvedBuiltIn.definition).toEqual(localDef);
+    expect(
+      themePreferenceFromSelection(resolvedBuiltIn.selection, resolvedBuiltIn.definition),
+    ).toEqual({ preset: "lottie", mode: "light" });
+
+    const resolvedLocal = resolveActiveTheme({
+      selection: { kind: "custom", scope: "local", themeId: "local-1" },
+      localThemes: [localTheme],
+      sharedThemes: [sharedTheme],
+      fallbackMode: "dark",
+    });
+    expect(resolvedLocal.fellBack).toBe(false);
+    expect(resolvedLocal.definition).toEqual(localDef);
+    expect(themePreferenceFromSelection(resolvedLocal.selection, resolvedLocal.definition)).toEqual(
+      {
+        preset: "minimal",
+        mode: "light",
+      },
+    );
+
+    const resolvedShared = resolveActiveTheme({
+      selection: { kind: "custom", scope: "household", themeId: "shared-1" },
+      localThemes: [localTheme],
+      sharedThemes: [sharedTheme],
+      fallbackMode: "light",
+    });
+    expect(resolvedShared.fellBack).toBe(false);
+    expect(resolvedShared.definition).toEqual(sharedDef);
+
+    const deletedFallback = resolveActiveTheme({
+      selection: { kind: "custom", scope: "household", themeId: "deleted-id" },
+      localThemes: [localTheme],
+      sharedThemes: [sharedTheme],
+      fallbackMode: "light",
+    });
+    expect(deletedFallback.fellBack).toBe(true);
+    expect(deletedFallback.selection).toEqual({
+      kind: "builtin",
+      preset: "minimal",
+      mode: "light",
+    });
+    expect(deletedFallback.definition).toEqual(
+      resolveBuiltInThemeDefinition({ preset: "minimal", mode: "light" }),
+    );
   });
 });
