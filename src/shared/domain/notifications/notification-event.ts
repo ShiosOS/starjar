@@ -44,10 +44,12 @@ export interface QuietHoursConfig {
 export interface PushSubscriptionRecord extends QuietHoursConfig {
   readonly id: string;
   readonly memberSlot: MemberSlot;
+  readonly memberId: string;
   readonly endpoint: string;
   readonly p256dh: string;
   readonly auth: string;
   readonly enabledEvents: readonly NotificationEventType[];
+  readonly mutedJarIds: readonly string[];
   readonly createdAt: number;
   readonly lastSeenAt: number;
 }
@@ -167,9 +169,13 @@ export function shouldDeliverPush(
   subscription: PushSubscriptionRecord,
   eventType: NotificationEventType,
   nowMs?: number,
+  jarId?: string,
 ): boolean {
   if (eventType === "test_push") {
     return true;
+  }
+  if (jarId !== undefined && subscription.mutedJarIds.includes(jarId)) {
+    return false;
   }
   if (!subscription.enabledEvents.includes(eventType)) {
     return false;

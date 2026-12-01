@@ -72,7 +72,7 @@ describe("Durable Object SQLite schema_migrations", () => {
     expect(result.beforeTableCount).toBe(0);
     expect(result.afterFirst).toBe(LATEST_SCHEMA_VERSION);
     expect(result.afterSecond).toBe(LATEST_SCHEMA_VERSION);
-    expect(result.appliedCount).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(result.appliedCount).toEqual([1, 2, 3, 4, 5, 6, 7]);
     expect(result.tables).toEqual(
       expect.arrayContaining([
         "activity_entries",
@@ -630,5 +630,70 @@ describe("Durable Object SQLite schema_migrations", () => {
       { memberSlot: "member_a", reaction: "⭐", updatedAt: 3950 },
     ]);
     expect(result.themes.map((t) => t.id)).toEqual(["theme-v5"]);
+  });
+
+  it("migrates a v6 database to v7 backfilling push_subscriptions.member_id and defaulting muted_jar_ids to []", async () => {
+    const stub = env.HOUSEHOLD_DO.get(env.HOUSEHOLD_DO.idFromName("migrations-v6-upgrade"));
+    const result = await runInDurableObject(stub, (_instance, state) => {
+      state.storage.sql.exec(`
+        CREATE TABLE schema_migrations (
+          version INTEGER PRIMARY KEY,
+          applied_at INTEGER NOT NULL
+        );
+        INSERT INTO schema_migrations (version, applied_at)
+        VALUES (1, 1000), (2, 1500), (3, 2000), (4, 2500), (5, 3000), (6, 3500);
+
+        CREATE TABLE push_subscriptions (
+          id TEXT PRIMARY KEY,
+          member_slot TEXT NOT NULL,
+          endpoint TEXT NOT NULL UNIQUE,
+          p256dh TEXT NOT NULL,
+          auth TEXT NOT NULL,
+          enabled_events TEXT NOT NULL,
+          quiet_start_minutes INTEGER,
+          quiet_end_minutes INTEGER,
+          timezone TEXT,
+          created_at INTEGER NOT NULL,
+          last_seen_at INTEGER NOT NULL
+        );
+        INSERT INTO push_subscriptions (
+          id, member_slot, endpoint, p256dh, auth, enabled_events,
+          quiet_start_minutes, quiet_end_minutes, timezone, created_at, last_seen_at
+        ) VALUES (
+          'sub-v6', 'member_b', 'https://push.example.com/v6', 'p256dh-v6', 'auth-v6',
+          '["quest_approved","points_adjusted"]', 1320, 420, 'UTC', 3100, 3400
+        );
+      `);
+
+      const uow = new SqliteHouseholdUnitOfWork(state.storage);
+      return uow.run((repo) => {
+        const version = state.storage.sql
+          .exec<SchemaVersionRow>(
+            "SELECT COALESCE(MAX(version), 0) AS version FROM schema_migrations",
+          )
+          .one().version;
+        const subscriptions = repo.listPushSubscriptions("member_b");
+        return { version, subscriptions };
+      });
+    });
+
+    expect(result.version).toBe(LATEST_SCHEMA_VERSION);
+    expect(result.subscriptions).toEqual([
+      {
+        id: "sub-v6",
+        memberSlot: "member_b",
+        memberId: "member_b",
+        endpoint: "https://push.example.com/v6",
+        p256dh: "p256dh-v6",
+        auth: "auth-v6",
+        enabledEvents: ["quest_approved", "points_adjusted"],
+        mutedJarIds: [],
+        quietStartMinutes: 1320,
+        quietEndMinutes: 420,
+        timezone: "UTC",
+        createdAt: 3100,
+        lastSeenAt: 3400,
+      },
+    ]);
   });
 });

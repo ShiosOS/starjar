@@ -56,7 +56,7 @@ describe("Worker WebSocket Hibernation broadcast guarantees", () => {
       }
     });
 
-    // Committed mutation #1 -> should broadcast state_updated(version: 2)
+    // Committed mutation #1 -> should broadcast jar_updated(jar-primary, version: 2)
     const adjustBody = JSON.stringify({
       kind: "bonus",
       amount: 15,
@@ -80,7 +80,9 @@ describe("Worker WebSocket Hibernation broadcast guarantees", () => {
 
     // Wait a microtask tick for WS message delivery
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(received).toEqual([JSON.stringify({ type: "state_updated", version: 2 })]);
+    expect(received).toEqual([
+      JSON.stringify({ type: "jar_updated", jarId: "jar-primary", version: 2 }),
+    ]);
 
     // Idempotent replay with same Idempotency-Key -> MUST emit NO additional broadcast!
     const replayAdjust = await app.request(
@@ -99,7 +101,9 @@ describe("Worker WebSocket Hibernation broadcast guarantees", () => {
     expect(replayAdjust.status).toBe(201);
 
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(received).toEqual([JSON.stringify({ type: "state_updated", version: 2 })]);
+    expect(received).toEqual([
+      JSON.stringify({ type: "jar_updated", jarId: "jar-primary", version: 2 }),
+    ]);
 
     // Committed mutation #2 (role swap) -> broadcasts version 3
     const swapRes = await app.request(
@@ -144,8 +148,8 @@ describe("Worker WebSocket Hibernation broadcast guarantees", () => {
 
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(received).toEqual([
-      JSON.stringify({ type: "state_updated", version: 2 }),
-      JSON.stringify({ type: "state_updated", version: 3 }),
+      JSON.stringify({ type: "jar_updated", jarId: "jar-primary", version: 2 }),
+      JSON.stringify({ type: "jar_updated", jarId: "jar-primary", version: 3 }),
     ]);
 
     // Ping/pong keepalive through Hibernation WS handler

@@ -960,10 +960,12 @@ function createTestHarness(
       const record: PushSubscriptionRecord = {
         id: nextId(),
         memberSlot: backend.member.slot,
+        memberId: backend.member.slot,
         endpoint: req.endpoint,
         p256dh: req.p256dh,
         auth: req.auth,
         enabledEvents: [...req.enabledEvents],
+        mutedJarIds: [],
         quietStartMinutes: req.quietStartMinutes,
         quietEndMinutes: req.quietEndMinutes,
         timezone: req.timezone,

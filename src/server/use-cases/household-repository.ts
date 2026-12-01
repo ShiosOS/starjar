@@ -60,9 +60,9 @@ export interface HouseholdRepository {
   getCustomTheme(id: string): CustomThemeSnapshot | null;
   saveCustomTheme(theme: CustomThemeSnapshot): void;
   deleteCustomTheme(id: string): boolean;
-  listPushSubscriptions(memberSlot?: MemberSlot): readonly PushSubscriptionRecord[];
+  listPushSubscriptions(memberId?: MemberId): readonly PushSubscriptionRecord[];
   upsertPushSubscription(subscription: PushSubscriptionRecord): void;
-  deletePushSubscription(endpoint: string, memberSlot?: MemberSlot): void;
+  deletePushSubscription(endpoint: string, memberId?: MemberId): void;
   getIdempotentResult(key: string, actor: MemberSlot): StoredIdempotencyRecord | null;
   saveIdempotentResult(key: string, actor: MemberSlot, responseJson: string, nowMs: number): void;
   pruneIdempotencyKeys(olderThanMs: number): void;
@@ -87,6 +87,10 @@ export interface MultiJarRepository {
   saveJarMember(member: JarMember): void;
   deleteJarMember(jarId: string, memberId: MemberId): boolean;
   swapJarOwnerAndEarner(jarId: string, nowMs: number): void;
+  listPushSubscriptionsForMembers(
+    memberIds: readonly MemberId[],
+  ): readonly PushSubscriptionRecord[];
+  deletePushSubscription(endpoint: string, memberId?: MemberId): void;
 }
 
 export interface MultiJarUnitOfWork extends HouseholdUnitOfWork {

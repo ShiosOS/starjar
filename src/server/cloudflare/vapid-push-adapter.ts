@@ -16,12 +16,41 @@ export function isVapidConfigured(env: VapidEnvConfig): boolean {
   return pub.length > 0 && priv.length > 0 && subj.length > 0;
 }
 
+export interface PushPayload {
+  readonly v: 1;
+  readonly jarId: string;
+  readonly eventId: string;
+  readonly envelope: {
+    readonly v: 1;
+    readonly iv: string;
+    readonly ct: string;
+  };
+}
+
+export function createPushPayload(
+  jarId: string,
+  eventId: string,
+  envelope: CipherEnvelope,
+): PushPayload {
+  return {
+    v: 1,
+    jarId,
+    eventId,
+    envelope: {
+      v: envelope.v,
+      iv: envelope.iv,
+      ct: envelope.ct,
+    },
+  };
+}
+
 export function createVapidPushDelivery(env: VapidEnvConfig): PushDeliveryPort {
   return {
     async sendEncryptedPush(
       subscription: PushSubscriptionRecord,
       envelope: CipherEnvelope,
       eventId: string,
+      jarId: string,
     ): Promise<PushDeliveryOutcome> {
       const publicKey = env.VAPID_PUBLIC_KEY?.trim();
       const privateKey = env.VAPID_PRIVATE_KEY?.trim();
@@ -38,15 +67,17 @@ export function createVapidPushDelivery(env: VapidEnvConfig): PushDeliveryPort {
       }
 
       try {
+        const pushPayload = createPushPayload(jarId, eventId, envelope);
         const payload = await buildPushPayload(
           {
             data: {
-              v: 1,
-              eventId,
+              v: pushPayload.v,
+              jarId: pushPayload.jarId,
+              eventId: pushPayload.eventId,
               envelope: {
-                v: envelope.v,
-                iv: envelope.iv,
-                ct: envelope.ct,
+                v: pushPayload.envelope.v,
+                iv: pushPayload.envelope.iv,
+                ct: pushPayload.envelope.ct,
               },
             },
             options: {

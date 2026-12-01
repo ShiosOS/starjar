@@ -14,10 +14,12 @@ describe("Notifications domain policy (Discreet Mode, Quiet Hours & Server Event
   const sampleSub: PushSubscriptionRecord = {
     id: "sub-1",
     memberSlot: "member_b",
+    memberId: "member_b",
     endpoint: "https://push.example.com/sub/1",
     p256dh: "BKey123456",
     auth: "Auth123456",
     enabledEvents: ["quest_approved", "points_adjusted"],
+    mutedJarIds: [],
     quietStartMinutes: null,
     quietEndMinutes: null,
     timezone: null,
@@ -25,12 +27,20 @@ describe("Notifications domain policy (Discreet Mode, Quiet Hours & Server Event
     lastSeenAt: 1000,
   };
 
-  it("filters notifications server-side by enabled_events while always allowing test_push", () => {
+  it("filters notifications server-side by enabled_events and mutedJarIds while always allowing test_push", () => {
     expect(shouldDeliverPush(sampleSub, "quest_approved")).toBe(true);
     expect(shouldDeliverPush(sampleSub, "points_adjusted")).toBe(true);
     expect(shouldDeliverPush(sampleSub, "reward_redeemed")).toBe(false);
     expect(shouldDeliverPush(sampleSub, "role_swapped")).toBe(false);
     expect(shouldDeliverPush(sampleSub, "test_push")).toBe(true);
+
+    const mutedSub: PushSubscriptionRecord = {
+      ...sampleSub,
+      mutedJarIds: ["jar-muted"],
+    };
+    expect(shouldDeliverPush(mutedSub, "quest_approved", undefined, "jar-muted")).toBe(false);
+    expect(shouldDeliverPush(mutedSub, "quest_approved", undefined, "jar-active")).toBe(true);
+    expect(shouldDeliverPush(mutedSub, "test_push", undefined, "jar-muted")).toBe(true);
   });
 
   it("validates quiet hours all-or-nothing rules, minute bounds, and IANA timezones", () => {

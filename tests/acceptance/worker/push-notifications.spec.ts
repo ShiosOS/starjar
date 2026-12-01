@@ -17,8 +17,10 @@ import type {
 const subscriptionListSchema = v.object({
   subscriptions: v.array(
     v.object({
+      memberId: v.string(),
       endpoint: v.string(),
       enabledEvents: v.array(v.string()),
+      mutedJarIds: v.array(v.string()),
       quietStartMinutes: v.nullable(v.number()),
       quietEndMinutes: v.nullable(v.number()),
       timezone: v.nullable(v.string()),
@@ -62,12 +64,15 @@ function createInMemoryPushUow(stored: Map<string, PushSubscriptionRecord>): Hou
         getCustomTheme: () => null,
         saveCustomTheme: () => undefined,
         deleteCustomTheme: () => false,
-        listPushSubscriptions: (slot) =>
-          Array.from(stored.values()).filter((s) => slot === undefined || s.memberSlot === slot),
+        listPushSubscriptions: (memberId) =>
+          Array.from(stored.values()).filter(
+            (s) => memberId === undefined || s.memberId === memberId,
+          ),
         upsertPushSubscription: (sub) => {
           stored.set(sub.endpoint, {
             ...sub,
             enabledEvents: [...sub.enabledEvents],
+            mutedJarIds: [...sub.mutedJarIds],
           });
         },
         deletePushSubscription: (endpoint) => {
@@ -123,6 +128,7 @@ describe("Story 4.1: Locally Decrypted VAPID Web Push, Quiet Hours & Per-Device 
           p256dh: "test-p256dh-public-key-placeholder",
           auth: "test-auth-token-placeholder",
           enabledEvents: ["quest_approved", "points_adjusted"],
+          mutedJarIds: ["jar-muted-example"],
           quietStartMinutes: 22 * 60,
           quietEndMinutes: 7 * 60,
           timezone: "America/Los_Angeles",
@@ -141,8 +147,10 @@ describe("Story 4.1: Locally Decrypted VAPID Web Push, Quiet Hours & Per-Device 
     const listed = v.parse(subscriptionListSchema, await listRes.json());
     expect(listed.subscriptions).toHaveLength(1);
     expect(listed.subscriptions[0]).toEqual({
+      memberId: "member_b",
       endpoint: "https://web.push.apple.com/Q12345",
       enabledEvents: ["quest_approved", "points_adjusted"],
+      mutedJarIds: ["jar-muted-example"],
       quietStartMinutes: 1320,
       quietEndMinutes: 420,
       timezone: "America/Los_Angeles",

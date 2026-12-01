@@ -214,10 +214,12 @@ export const pushConfigDtoSchema = v.object({
 export const pushSubscriptionSchema: v.GenericSchema<PushSubscriptionRecord> = v.object({
   id: v.string(),
   memberSlot: memberSlotSchema,
+  memberId: v.string(),
   endpoint: v.string(),
   p256dh: v.string(),
   auth: v.string(),
   enabledEvents: v.array(notificationEventSchema),
+  mutedJarIds: v.array(v.string()),
   quietStartMinutes: v.nullable(v.number()),
   quietEndMinutes: v.nullable(v.number()),
   timezone: v.nullable(v.string()),
@@ -356,6 +358,10 @@ export const registerPushSubscriptionBodySchema = v.object({
   p256dh: v.pipe(v.string(), v.minLength(1), v.maxLength(512)),
   auth: v.pipe(v.string(), v.minLength(1), v.maxLength(256)),
   enabledEvents: v.array(notificationEventSchema),
+  mutedJarIds: v.optional(
+    v.pipe(v.array(v.pipe(v.string(), v.minLength(1), v.maxLength(64))), v.maxLength(100)),
+    [],
+  ),
   quietStartMinutes: v.optional(quietMinutesSchema),
   quietEndMinutes: v.optional(quietMinutesSchema),
   timezone: v.optional(v.nullable(v.pipe(v.string(), v.minLength(1), v.maxLength(64)))),
