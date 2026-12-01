@@ -18,6 +18,8 @@ import type {
   PlatformInfoPort,
   PrivacyLockPort,
   QrCodeGeneratorPort,
+  SyncStateDto,
+  SyncWorkspaceOptions,
   ThemePreferencesPort,
 } from "../../../src/client/application/ports";
 import { createPrivacyLockService } from "../../../src/client/application/privacy-lock-service";
@@ -59,8 +61,13 @@ interface FakeBackend {
   redemptions: RedemptionSnapshot[];
   pushSubscriptions: PushSubscriptionRecord[];
   notifiedEvents: NotificationEventType[];
+  syncWorkspaceCalls: number;
   listActivityCalls: number;
-  getHouseholdStateDelay: (() => Promise<void>) | null;
+  listQuestsCalls: number;
+  listHouseRulesCalls: number;
+  listMakeupsCalls: number;
+  listShopCalls: number;
+  syncWorkspaceDelay: (() => Promise<void>) | null;
 }
 
 function createTestHarness() {
@@ -89,8 +96,13 @@ function createTestHarness() {
     redemptions: [],
     pushSubscriptions: [],
     notifiedEvents: [],
+    syncWorkspaceCalls: 0,
     listActivityCalls: 0,
-    getHouseholdStateDelay: null,
+    listQuestsCalls: 0,
+    listHouseRulesCalls: 0,
+    listMakeupsCalls: 0,
+    listShopCalls: 0,
+    syncWorkspaceDelay: null,
   };
 
   function nextId(): string {
@@ -124,16 +136,40 @@ function createTestHarness() {
     getCurrentMember(): Promise<AuthenticatedMember> {
       return Promise.resolve(backend.member);
     },
-    async getHouseholdState(): Promise<HouseholdStateDto> {
-      if (backend.getHouseholdStateDelay !== null) {
-        const delay = backend.getHouseholdStateDelay;
-        backend.getHouseholdStateDelay = null;
+    async syncWorkspace(options: SyncWorkspaceOptions = {}): Promise<SyncStateDto> {
+      backend.syncWorkspaceCalls += 1;
+      if (backend.syncWorkspaceDelay !== null) {
+        const delay = backend.syncWorkspaceDelay;
+        backend.syncWorkspaceDelay = null;
         await delay();
       }
       if (backend.household === null) {
         return { initialized: false };
       }
-      return { initialized: true, household: backend.household };
+      const includeArchived = options.includeArchivedQuests === true;
+      const includeCleared = options.includeClearedMakeups === true;
+      const includeInactive = options.includeInactiveRewards === true;
+      const activityLimit = options.activityLimit ?? 30;
+      const quests = includeArchived
+        ? backend.quests
+        : backend.quests.filter((q) => q.status !== "archived");
+      const makeups = includeCleared
+        ? backend.makeups
+        : backend.makeups.filter((m) => m.status !== "cleared");
+      const rewards = includeInactive ? backend.rewards : backend.rewards.filter((r) => r.active);
+      return {
+        initialized: true,
+        household: backend.household,
+        quests: [...quests],
+        rules: [...backend.rules],
+        makeups: [...makeups],
+        rewards: [...rewards],
+        redemptions: [...backend.redemptions],
+        activity: {
+          entries: backend.activity.slice(0, activityLimit),
+          hasMore: backend.activity.length > activityLimit,
+        },
+      };
     },
     initializeHousehold(req): Promise<HouseholdStateDto> {
       nowMs += 1000;
@@ -235,6 +271,7 @@ function createTestHarness() {
       });
     },
     listQuests(includeArchived = false) {
+      backend.listQuestsCalls += 1;
       const quests = includeArchived
         ? backend.quests
         : backend.quests.filter((q) => q.status !== "archived");
@@ -394,6 +431,7 @@ function createTestHarness() {
       return Promise.resolve({ household: next, quest: rejected, entry: null });
     },
     listHouseRules() {
+      backend.listHouseRulesCalls += 1;
       return Promise.resolve({ rules: [...backend.rules] });
     },
     createHouseRule(req) {
@@ -433,6 +471,7 @@ function createTestHarness() {
       return Promise.resolve({ deleted: true, version: next.version });
     },
     listMakeups(includeCleared = false) {
+      backend.listMakeupsCalls += 1;
       const makeups = includeCleared
         ? backend.makeups
         : backend.makeups.filter((m) => m.status !== "cleared");
@@ -520,6 +559,7 @@ function createTestHarness() {
       return Promise.resolve({ household: next, makeup: sentBack, entry: null });
     },
     listShop(includeInactive = false) {
+      backend.listShopCalls += 1;
       const rewards = includeInactive ? backend.rewards : backend.rewards.filter((r) => r.active);
       return Promise.resolve({
         rewards: [...rewards],
@@ -957,14 +997,14 @@ describe("AppController headless client workflows", () => {
     await h.controller.initializeHousehold("member_a");
 
     // Stale/duplicate version does NOT trigger a refresh
-    const activityCallsBefore = h.backend.listActivityCalls;
+    const syncCallsBefore = h.backend.syncWorkspaceCalls;
     h.emitLiveVersion(1);
     await Promise.resolve();
-    expect(h.backend.listActivityCalls).toBe(activityCallsBefore);
+    expect(h.backend.syncWorkspaceCalls).toBe(syncCallsBefore);
 
     // Start a slow live-sync refresh while on member_a, then switch to member_b before it resolves
     let releaseStaleRefresh: () => void = () => undefined;
-    h.backend.getHouseholdStateDelay = () =>
+    h.backend.syncWorkspaceDelay = () =>
       new Promise<void>((resolve) => {
         releaseStaleRefresh = resolve;
       });
@@ -1399,6 +1439,109 @@ describe("AppController headless client workflows", () => {
       expect(await h.controller.deleteHouseRule(updatedRule.rule.id)).toBe(true);
     }
     expect(h.controller.getState().ruleItems).toHaveLength(0);
+
+    h.controller.dispose();
+  });
+
+  it("issues exactly 1 syncWorkspace call and zero individual list calls on boot and WebSocket refresh, filtering inactive rewards for earner", async () => {
+    const h = createTestHarness();
+    await h.controller.start();
+    await h.controller.initializeHousehold("member_a");
+    const recoveryKey = h.controller.getRecoveryKey() ?? "";
+
+    expect(
+      await h.controller.saveReward(null, {
+        title: "Active Reward",
+        description: "Visible to earner",
+        cost: 10,
+        stockRemaining: null,
+        cooldownHours: null,
+        active: true,
+      }),
+    ).toBe(true);
+    expect(
+      await h.controller.saveReward(null, {
+        title: "Paused Reward",
+        description: "Hidden from earner",
+        cost: 20,
+        stockRemaining: null,
+        cooldownHours: null,
+        active: true,
+      }),
+    ).toBe(true);
+    const pausedReward = h.controller
+      .getState()
+      .rewardItems.find((item) => item.payload.title === "Paused Reward");
+    expect(pausedReward).toBeDefined();
+    if (pausedReward !== undefined) {
+      expect(
+        await h.controller.saveReward(pausedReward.reward.id, {
+          title: "Paused Reward",
+          description: "Hidden from earner",
+          cost: 20,
+          stockRemaining: null,
+          cooldownHours: null,
+          active: false,
+        }),
+      ).toBe(true);
+    }
+
+    // Pair member_b so both devices have keys stored
+    await h.controller.switchDevMember("member_b");
+    expect(await h.controller.pairWithKeyInput(recoveryKey)).toBe(true);
+
+    // Reset all request counters before simulating a fresh boot as earner (member_b)
+    h.backend.syncWorkspaceCalls = 0;
+    h.backend.listQuestsCalls = 0;
+    h.backend.listHouseRulesCalls = 0;
+    h.backend.listMakeupsCalls = 0;
+    h.backend.listShopCalls = 0;
+    h.backend.listActivityCalls = 0;
+
+    await h.controller.start();
+
+    expect(h.backend.syncWorkspaceCalls).toBe(1);
+    expect(h.backend.listQuestsCalls).toBe(0);
+    expect(h.backend.listHouseRulesCalls).toBe(0);
+    expect(h.backend.listMakeupsCalls).toBe(0);
+    expect(h.backend.listShopCalls).toBe(0);
+    expect(h.backend.listActivityCalls).toBe(0);
+    expect(h.controller.getState().rewardItems.map((item) => item.payload.title)).toEqual([
+      "Active Reward",
+    ]);
+
+    // Simulate WebSocket state_updated with a newer version
+    if (h.backend.household !== null) {
+      h.backend.household = {
+        ...h.backend.household,
+        version: h.backend.household.version + 1,
+      };
+      h.emitLiveVersion(h.backend.household.version);
+      await new Promise((resolve) => setTimeout(resolve, 15));
+    }
+
+    expect(h.backend.syncWorkspaceCalls).toBe(2);
+    expect(h.backend.listQuestsCalls).toBe(0);
+    expect(h.backend.listHouseRulesCalls).toBe(0);
+    expect(h.backend.listMakeupsCalls).toBe(0);
+    expect(h.backend.listShopCalls).toBe(0);
+    expect(h.backend.listActivityCalls).toBe(0);
+
+    // Assigner (member_a) boot also issues 1 syncWorkspace call and sees inactive rewards
+    h.backend.member = { slot: "member_a", devMode: true };
+    h.backend.syncWorkspaceCalls = 0;
+    await h.controller.start();
+
+    expect(h.backend.syncWorkspaceCalls).toBe(1);
+    expect(h.backend.listQuestsCalls).toBe(0);
+    expect(h.backend.listHouseRulesCalls).toBe(0);
+    expect(h.backend.listMakeupsCalls).toBe(0);
+    expect(h.backend.listShopCalls).toBe(0);
+    expect(h.backend.listActivityCalls).toBe(0);
+    expect(h.controller.getState().rewardItems.map((item) => item.payload.title)).toEqual([
+      "Active Reward",
+      "Paused Reward",
+    ]);
 
     h.controller.dispose();
   });

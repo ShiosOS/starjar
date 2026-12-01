@@ -1,3 +1,4 @@
+import type { SyncStateDto } from "../../shared/contracts/wire-schemas";
 import type {
   ActivityEntry,
   PointAdjustmentKind,
@@ -24,6 +25,15 @@ import type { RecurrenceSchedule } from "../../shared/domain/quests/recurrence";
 import type { RedemptionSnapshot } from "../../shared/domain/rewards/redemption";
 import type { RewardPayload, RewardSnapshot } from "../../shared/domain/rewards/reward";
 import type { HouseRulePayload, HouseRuleSnapshot } from "../../shared/domain/rules/house-rule";
+
+export type { SyncStateDto };
+
+export interface SyncWorkspaceOptions {
+  readonly includeArchivedQuests?: boolean;
+  readonly includeClearedMakeups?: boolean;
+  readonly includeInactiveRewards?: boolean;
+  readonly activityLimit?: number;
+}
 
 export type HouseholdStateDto =
   | { readonly initialized: false }
@@ -120,7 +130,7 @@ export interface ClientApiPort {
   getDevMemberOverride(): MemberSlot;
   setDevMemberOverride(slot: MemberSlot): void;
   getCurrentMember(): Promise<AuthenticatedMember>;
-  getHouseholdState(): Promise<HouseholdStateDto>;
+  syncWorkspace(options?: SyncWorkspaceOptions): Promise<SyncStateDto>;
   initializeHousehold(request: {
     readonly assignerSlot: MemberSlot;
     readonly keyFingerprint: string;
@@ -452,7 +462,7 @@ export interface QrCodeGeneratorPort {
 }
 
 export interface QrDecoderPort {
-  decodeRgbaFrame(data: Uint8ClampedArray, width: number, height: number): string | null;
+  decodeRgbaFrame(data: Uint8ClampedArray, width: number, height: number): Promise<string | null>;
 }
 
 export interface PlatformInfoPort {

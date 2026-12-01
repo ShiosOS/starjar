@@ -1,7 +1,6 @@
 import {
   validateOptionalNote,
   validatePositivePointAmount,
-  type ActivityEntry,
   type PointAdjustmentKind,
 } from "../../shared/domain/activity/activity-entry";
 import {
@@ -19,42 +18,22 @@ import {
   type RoleSwapBalanceMode,
 } from "../../shared/domain/household/household";
 import type { AuthenticatedMember, MemberSlot } from "../../shared/domain/household/member-slot";
-import {
-  validateMakeupPayload,
-  validatePointsRestored,
-  type MakeupPayload,
-  type MakeupSnapshot,
-} from "../../shared/domain/makeups/makeup";
+import { validateMakeupPayload, validatePointsRestored } from "../../shared/domain/makeups/makeup";
 import {
   SUBSCRIBABLE_NOTIFICATION_EVENTS,
   validateDiscreetConfig,
-  type DecryptedPushContent,
   type DiscreetModeConfig,
   type NotificationEventType,
 } from "../../shared/domain/notifications/notification-event";
-import type { AadContext, CipherEnvelope } from "../../shared/domain/privacy/cipher-envelope";
 import {
   encodeRecoveryKey,
   formatQrPayload,
   parseQrPayload,
 } from "../../shared/domain/privacy/recovery-key";
-import {
-  validateQuestPayload,
-  type QuestPayload,
-  type QuestSnapshot,
-} from "../../shared/domain/quests/quest";
+import { validateQuestPayload } from "../../shared/domain/quests/quest";
 import { validateRecurrenceSchedule } from "../../shared/domain/quests/recurrence";
-import type { RedemptionSnapshot } from "../../shared/domain/rewards/redemption";
-import {
-  validateRewardPayload,
-  type RewardPayload,
-  type RewardSnapshot,
-} from "../../shared/domain/rewards/reward";
-import {
-  validateHouseRulePayload,
-  type HouseRulePayload,
-  type HouseRuleSnapshot,
-} from "../../shared/domain/rules/house-rule";
+import { validateRewardPayload } from "../../shared/domain/rewards/reward";
+import { validateHouseRulePayload } from "../../shared/domain/rules/house-rule";
 import { DomainError } from "../../shared/domain/shared/errors";
 import type {
   CipherPort,
@@ -79,15 +58,25 @@ import type {
   QuestDraftInput,
   RewardDraftInput,
   RuleSlipInput,
+  SyncStateDto,
   ThemePreferencesPort,
 } from "./ports";
 import type { PrivacyLockService } from "./privacy-lock-service";
+import { createPushDispatcher } from "./push-dispatcher";
+import {
+  activityMetaAad,
+  createWorkspaceCodec,
+  makeupNoteAad,
+  makeupPayloadAad,
+  PROFILE_AAD,
+  questNoteAad,
+  questPayloadAad,
+  redemptionAad,
+  rewardPayloadAad,
+  rulePayloadAad,
+} from "./workspace-codec";
 
-const PROFILE_AAD: AadContext = {
-  entity: "household",
-  id: "primary",
-  field: "profile",
-};
+const DEFAULT_ACTIVITY_LIMIT = 30;
 
 type SessionView =
   | { readonly kind: "uninitialized" }
@@ -207,187 +196,41 @@ export interface AppControllerDeps {
   readonly now?: () => number;
 }
 
+const EMPTY_COLLECTIONS: Pick<
+  AppStateSnapshot,
+  | "activityItems"
+  | "activityHasMore"
+  | "questItems"
+  | "ruleItems"
+  | "makeupItems"
+  | "rewardItems"
+  | "redemptionItems"
+> = {
+  activityItems: [],
+  activityHasMore: false,
+  questItems: [],
+  ruleItems: [],
+  makeupItems: [],
+  rewardItems: [],
+  redemptionItems: [],
+};
+
 function keyScopeFor(member: AuthenticatedMember): string {
   return member.devMode ? `dev:${member.slot}` : "household-key";
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
 }
 
 function errorText(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
 
-function parseRawQuickNotes(raw: unknown): readonly QuickNotePreset[] | undefined {
-  if (raw === undefined) {
-    return undefined;
-  }
-  if (!Array.isArray(raw)) {
-    return undefined;
-  }
-  const presets: QuickNotePreset[] = [];
-  for (const item of raw) {
-    if (!isRecord(item)) {
-      continue;
-    }
-    const id = item["id"];
-    const kind = item["kind"];
-    const amount = item["amount"];
-    const label = item["label"];
-    if (
-      typeof id === "string" &&
-      (kind === "bonus" || kind === "deduction") &&
-      typeof amount === "number" &&
-      typeof label === "string"
-    ) {
-      presets.push({ id, kind, amount, label });
-    }
-  }
-  return validateQuickNotePresets(presets);
-}
-
-function parseDecryptedProfile(raw: unknown): HouseholdProfile {
-  if (!isRecord(raw)) {
-    throw new DomainError("INVALID_INPUT", "Decrypted household profile has an invalid shape.");
-  }
-  const memberAName = raw["memberAName"];
-  const memberBName = raw["memberBName"];
-  const assignerRoleLabel = raw["assignerRoleLabel"];
-  const earnerRoleLabel = raw["earnerRoleLabel"];
-  const currencyName = raw["currencyName"];
-  const currencyEmoji = raw["currencyEmoji"];
-  if (
-    typeof memberAName !== "string" ||
-    typeof memberBName !== "string" ||
-    typeof assignerRoleLabel !== "string" ||
-    typeof earnerRoleLabel !== "string" ||
-    typeof currencyName !== "string" ||
-    typeof currencyEmoji !== "string"
-  ) {
-    throw new DomainError("INVALID_INPUT", "Decrypted household profile is missing fields.");
-  }
-  const quickNotes = parseRawQuickNotes(raw["quickNotes"]);
-  return validateHouseholdProfile({
-    memberAName,
-    memberBName,
-    assignerRoleLabel,
-    earnerRoleLabel,
-    currencyName,
-    currencyEmoji,
-    ...(quickNotes !== undefined ? { quickNotes } : {}),
-  });
-}
-
-function extractOptionalNote(raw: unknown): string | null {
-  if (!isRecord(raw)) {
-    return null;
-  }
-  const value = raw["note"];
-  return typeof value === "string" && value.trim().length > 0 ? value : null;
-}
-
-function parseQuestPayload(raw: unknown): QuestPayload {
-  if (!isRecord(raw)) {
-    return { title: "Encrypted Quest", description: "" };
-  }
-  const title = raw["title"];
-  const description = raw["description"];
-  if (typeof title !== "string" || title.trim().length === 0) {
-    return { title: "Encrypted Quest", description: "" };
-  }
-  return {
-    title,
-    description: typeof description === "string" ? description : "",
-  };
-}
-
-function parseRewardPayload(raw: unknown): RewardPayload {
-  if (!isRecord(raw)) {
-    return { title: "Encrypted Reward", description: "" };
-  }
-  const title = raw["title"];
-  const description = raw["description"];
-  if (typeof title !== "string" || title.trim().length === 0) {
-    return { title: "Encrypted Reward", description: "" };
-  }
-  return {
-    title,
-    description: typeof description === "string" ? description : "",
-  };
-}
-
-function activityMetaAad(entryId: string): AadContext {
-  return { entity: "activity", id: entryId, field: "meta" };
-}
-
-function questPayloadAad(questId: string): AadContext {
-  return { entity: "quest", id: questId, field: "payload" };
-}
-
-function questNoteAad(
-  questId: string,
-  field: "pending_note" | "rejection_note" | "approval_note",
-): AadContext {
-  return { entity: "quest", id: questId, field };
-}
-
-function rewardPayloadAad(rewardId: string): AadContext {
-  return { entity: "reward", id: rewardId, field: "payload" };
-}
-
-function parseHouseRulePayload(raw: unknown): HouseRulePayload {
-  if (!isRecord(raw)) {
-    return { title: "Encrypted Rule", detail: "" };
-  }
-  const title = raw["title"];
-  const detail = raw["detail"];
-  if (typeof title !== "string" || title.trim().length === 0) {
-    return { title: "Encrypted Rule", detail: "" };
-  }
-  return {
-    title,
-    detail: typeof detail === "string" ? detail : "",
-  };
-}
-
-function parseMakeupPayload(raw: unknown): MakeupPayload {
-  if (!isRecord(raw)) {
-    return { title: "Encrypted Make-Up", detail: "" };
-  }
-  const title = raw["title"];
-  const detail = raw["detail"];
-  if (typeof title !== "string" || title.trim().length === 0) {
-    return { title: "Encrypted Make-Up", detail: "" };
-  }
-  return {
-    title,
-    detail: typeof detail === "string" ? detail : "",
-  };
-}
-
-function rulePayloadAad(ruleId: string): AadContext {
-  return { entity: "rule", id: ruleId, field: "payload" };
-}
-
-function makeupPayloadAad(makeupId: string): AadContext {
-  return { entity: "makeup", id: makeupId, field: "payload" };
-}
-
-function makeupNoteAad(makeupId: string, field: "pending_note" | "feedback_note"): AadContext {
-  return { entity: "makeup", id: makeupId, field };
-}
-
-function redemptionAad(redemptionId: string, field: "snapshot" | "resolved_note"): AadContext {
-  return { entity: "redemption", id: redemptionId, field };
-}
-
-function pushPayloadAad(eventId: string): AadContext {
-  return { entity: "push", id: eventId, field: "payload" };
-}
-
 export function createAppController(deps: AppControllerDeps): AppController {
   const nowFn = deps.now ?? (() => Date.now());
+  const codec = createWorkspaceCodec(deps.cipher);
+  const push = createPushDispatcher({
+    api: deps.api,
+    cipher: deps.cipher,
+    createId: deps.createId,
+  });
   const listeners = new Set<(state: AppStateSnapshot) => void>();
 
   let currentRawKey: Uint8Array | null = null;
@@ -398,17 +241,11 @@ export function createAppController(deps: AppControllerDeps): AppController {
   let state: AppStateSnapshot = {
     member: null,
     session: null,
-    activityItems: [],
-    activityHasMore: false,
+    ...EMPTY_COLLECTIONS,
     loadingActivity: false,
-    questItems: [],
     loadingQuests: false,
-    ruleItems: [],
     loadingRules: false,
-    makeupItems: [],
     loadingMakeups: false,
-    rewardItems: [],
-    redemptionItems: [],
     loadingShop: false,
     liveConnected: false,
     isOffline: !deps.onlineStatus.isOnline(),
@@ -441,264 +278,6 @@ export function createAppController(deps: AppControllerDeps): AppController {
 
   function currentMemberIsAssigner(assignerSlot: MemberSlot): boolean {
     return state.member !== null && state.member.slot === assignerSlot;
-  }
-
-  async function decryptActivityEntries(
-    rawKey: Uint8Array,
-    entries: readonly ActivityEntry[],
-  ): Promise<readonly DecryptedActivityItem[]> {
-    const items: DecryptedActivityItem[] = [];
-    for (const entry of entries) {
-      if (entry.encryptedMeta === null) {
-        items.push({ entry, note: null });
-        continue;
-      }
-      try {
-        const decrypted = await deps.cipher.decryptJson(
-          rawKey,
-          activityMetaAad(entry.id),
-          entry.encryptedMeta,
-        );
-        items.push({ entry, note: extractOptionalNote(decrypted) });
-      } catch (_error) {
-        items.push({ entry, note: null });
-      }
-    }
-    return items;
-  }
-
-  async function decryptQuests(
-    rawKey: Uint8Array,
-    quests: readonly QuestSnapshot[],
-  ): Promise<readonly DecryptedQuestItem[]> {
-    const items: DecryptedQuestItem[] = [];
-    for (const quest of quests) {
-      let payload: QuestPayload;
-      try {
-        payload = parseQuestPayload(
-          await deps.cipher.decryptJson(rawKey, questPayloadAad(quest.id), quest.encryptedPayload),
-        );
-      } catch (_error) {
-        payload = { title: "Encrypted Quest", description: "" };
-      }
-
-      let pendingNote: string | null = null;
-      if (quest.pendingNoteEnc !== null) {
-        try {
-          pendingNote = extractOptionalNote(
-            await deps.cipher.decryptJson(
-              rawKey,
-              questNoteAad(quest.id, "pending_note"),
-              quest.pendingNoteEnc,
-            ),
-          );
-        } catch (_error) {
-          pendingNote = null;
-        }
-      }
-
-      let lastRejectionNote: string | null = null;
-      if (quest.lastRejectionNoteEnc !== null) {
-        try {
-          lastRejectionNote = extractOptionalNote(
-            await deps.cipher.decryptJson(
-              rawKey,
-              questNoteAad(quest.id, "rejection_note"),
-              quest.lastRejectionNoteEnc,
-            ),
-          );
-        } catch (_error) {
-          lastRejectionNote = null;
-        }
-      }
-
-      let lastApprovalNote: string | null = null;
-      if (quest.lastApprovalNoteEnc !== null) {
-        try {
-          lastApprovalNote = extractOptionalNote(
-            await deps.cipher.decryptJson(
-              rawKey,
-              questNoteAad(quest.id, "approval_note"),
-              quest.lastApprovalNoteEnc,
-            ),
-          );
-        } catch (_error) {
-          lastApprovalNote = null;
-        }
-      }
-
-      items.push({ quest, payload, pendingNote, lastRejectionNote, lastApprovalNote });
-    }
-    return items;
-  }
-
-  async function decryptRewards(
-    rawKey: Uint8Array,
-    rewards: readonly RewardSnapshot[],
-  ): Promise<readonly DecryptedRewardItem[]> {
-    const items: DecryptedRewardItem[] = [];
-    for (const reward of rewards) {
-      let payload: RewardPayload;
-      try {
-        payload = parseRewardPayload(
-          await deps.cipher.decryptJson(
-            rawKey,
-            rewardPayloadAad(reward.id),
-            reward.encryptedPayload,
-          ),
-        );
-      } catch (_error) {
-        payload = { title: "Encrypted Reward", description: "" };
-      }
-      items.push({ reward, payload });
-    }
-    return items;
-  }
-
-  async function decryptRedemptions(
-    rawKey: Uint8Array,
-    redemptions: readonly RedemptionSnapshot[],
-  ): Promise<readonly DecryptedRedemptionItem[]> {
-    const items: DecryptedRedemptionItem[] = [];
-    for (const redemption of redemptions) {
-      let snapshot: RewardPayload;
-      try {
-        snapshot = parseRewardPayload(
-          await deps.cipher.decryptJson(
-            rawKey,
-            redemptionAad(redemption.id, "snapshot"),
-            redemption.encryptedSnapshot,
-          ),
-        );
-      } catch (_error) {
-        snapshot = { title: "Encrypted Reward", description: "" };
-      }
-
-      let resolvedNote: string | null = null;
-      if (redemption.resolvedNoteEnc !== null) {
-        try {
-          resolvedNote = extractOptionalNote(
-            await deps.cipher.decryptJson(
-              rawKey,
-              redemptionAad(redemption.id, "resolved_note"),
-              redemption.resolvedNoteEnc,
-            ),
-          );
-        } catch (_error) {
-          resolvedNote = null;
-        }
-      }
-
-      items.push({ redemption, snapshot, resolvedNote });
-    }
-    return items;
-  }
-
-  async function decryptHouseRules(
-    rawKey: Uint8Array,
-    rules: readonly HouseRuleSnapshot[],
-  ): Promise<readonly DecryptedHouseRuleItem[]> {
-    const items: DecryptedHouseRuleItem[] = [];
-    for (const rule of rules) {
-      let payload: HouseRulePayload;
-      try {
-        payload = parseHouseRulePayload(
-          await deps.cipher.decryptJson(rawKey, rulePayloadAad(rule.id), rule.encryptedPayload),
-        );
-      } catch (_error) {
-        payload = { title: "Encrypted Rule", detail: "" };
-      }
-      items.push({ rule, payload });
-    }
-    return items;
-  }
-
-  async function decryptMakeups(
-    rawKey: Uint8Array,
-    makeups: readonly MakeupSnapshot[],
-  ): Promise<readonly DecryptedMakeupItem[]> {
-    const items: DecryptedMakeupItem[] = [];
-    for (const makeup of makeups) {
-      let payload: MakeupPayload;
-      try {
-        payload = parseMakeupPayload(
-          await deps.cipher.decryptJson(
-            rawKey,
-            makeupPayloadAad(makeup.id),
-            makeup.encryptedPayload,
-          ),
-        );
-      } catch (_error) {
-        payload = { title: "Encrypted Make-Up", detail: "" };
-      }
-
-      let pendingNote: string | null = null;
-      if (makeup.pendingNoteEnc !== null) {
-        try {
-          pendingNote = extractOptionalNote(
-            await deps.cipher.decryptJson(
-              rawKey,
-              makeupNoteAad(makeup.id, "pending_note"),
-              makeup.pendingNoteEnc,
-            ),
-          );
-        } catch (_error) {
-          pendingNote = null;
-        }
-      }
-
-      let lastFeedbackNote: string | null = null;
-      if (makeup.lastFeedbackNoteEnc !== null) {
-        try {
-          lastFeedbackNote = extractOptionalNote(
-            await deps.cipher.decryptJson(
-              rawKey,
-              makeupNoteAad(makeup.id, "feedback_note"),
-              makeup.lastFeedbackNoteEnc,
-            ),
-          );
-        } catch (_error) {
-          lastFeedbackNote = null;
-        }
-      }
-
-      items.push({ makeup, payload, pendingNote, lastFeedbackNote });
-    }
-    return items;
-  }
-
-  async function resolveSession(member: AuthenticatedMember): Promise<{
-    readonly view: SessionView;
-    readonly rawKey: Uint8Array | null;
-  }> {
-    const dto = await deps.api.getHouseholdState();
-    if (!dto.initialized) {
-      return { view: { kind: "uninitialized" }, rawKey: null };
-    }
-
-    const storedKey = await deps.keyStore.loadKey(keyScopeFor(member));
-    if (storedKey === null) {
-      return { view: { kind: "needs_pairing", household: dto.household }, rawKey: null };
-    }
-
-    const fingerprint = await deps.cipher.computeFingerprint(storedKey);
-    if (fingerprint !== dto.household.keyFingerprint) {
-      return { view: { kind: "needs_pairing", household: dto.household }, rawKey: null };
-    }
-
-    const decryptedProfile = await deps.cipher.decryptJson(
-      storedKey,
-      PROFILE_AAD,
-      dto.household.encryptedProfile,
-    );
-    return {
-      view: {
-        kind: "ready",
-        household: dto.household,
-        profile: parseDecryptedProfile(decryptedProfile),
-      },
-      rawKey: storedKey,
-    };
   }
 
   async function persistOfflineCache(): Promise<void> {
@@ -761,7 +340,137 @@ export function createAppController(deps: AppControllerDeps): AppController {
     return true;
   }
 
-  async function fetchWorkspaceData(
+  async function decryptSyncCollections(
+    rawKey: Uint8Array,
+    syncDto: Extract<SyncStateDto, { readonly initialized: true }>,
+    includeInactiveRewards: boolean,
+  ): Promise<{
+    readonly questItems: readonly DecryptedQuestItem[];
+    readonly ruleItems: readonly DecryptedHouseRuleItem[];
+    readonly makeupItems: readonly DecryptedMakeupItem[];
+    readonly rewardItems: readonly DecryptedRewardItem[];
+    readonly redemptionItems: readonly DecryptedRedemptionItem[];
+    readonly activityItems: readonly DecryptedActivityItem[];
+    readonly activityHasMore: boolean;
+  }> {
+    const visibleRewards = includeInactiveRewards
+      ? syncDto.rewards
+      : syncDto.rewards.filter((reward) => reward.active);
+    const [questItems, ruleItems, makeupItems, rewardItems, redemptionItems, activityItems] =
+      await Promise.all([
+        codec.decryptQuests(rawKey, syncDto.quests),
+        codec.decryptHouseRules(rawKey, syncDto.rules),
+        codec.decryptMakeups(rawKey, syncDto.makeups),
+        codec.decryptRewards(rawKey, visibleRewards),
+        codec.decryptRedemptions(rawKey, syncDto.redemptions),
+        codec.decryptActivityEntries(rawKey, syncDto.activity.entries),
+      ]);
+    return {
+      questItems,
+      ruleItems,
+      makeupItems,
+      rewardItems,
+      redemptionItems,
+      activityItems,
+      activityHasMore: syncDto.activity.hasMore,
+    };
+  }
+
+  async function resolveAndApplySync(
+    member: AuthenticatedMember,
+    epoch: number,
+    options: { readonly clearCollectionsWhenNotReady: boolean },
+  ): Promise<void> {
+    const syncDto = await deps.api.syncWorkspace({
+      includeInactiveRewards: true,
+      activityLimit: DEFAULT_ACTIVITY_LIMIT,
+    });
+    if (epoch !== requestEpoch) {
+      return;
+    }
+
+    if (!syncDto.initialized) {
+      currentRawKey = null;
+      setState({
+        member,
+        session: { kind: "uninitialized" },
+        isOffline: false,
+        ...(options.clearCollectionsWhenNotReady ? EMPTY_COLLECTIONS : {}),
+      });
+      return;
+    }
+
+    const storedKey = await deps.keyStore.loadKey(keyScopeFor(member));
+    if (epoch !== requestEpoch) {
+      return;
+    }
+    if (storedKey === null) {
+      currentRawKey = null;
+      setState({
+        member,
+        session: { kind: "needs_pairing", household: syncDto.household },
+        isOffline: false,
+        ...(options.clearCollectionsWhenNotReady ? EMPTY_COLLECTIONS : {}),
+      });
+      return;
+    }
+
+    const fingerprint = await deps.cipher.computeFingerprint(storedKey);
+    if (epoch !== requestEpoch) {
+      return;
+    }
+    if (fingerprint !== syncDto.household.keyFingerprint) {
+      currentRawKey = null;
+      setState({
+        member,
+        session: { kind: "needs_pairing", household: syncDto.household },
+        isOffline: false,
+        ...(options.clearCollectionsWhenNotReady ? EMPTY_COLLECTIONS : {}),
+      });
+      return;
+    }
+
+    setState({
+      loadingQuests: true,
+      loadingRules: true,
+      loadingMakeups: true,
+      loadingShop: true,
+      loadingActivity: true,
+    });
+    try {
+      const [profile, collections] = await Promise.all([
+        codec.decryptProfile(storedKey, syncDto.household.encryptedProfile),
+        decryptSyncCollections(storedKey, syncDto, member.slot === syncDto.household.assignerSlot),
+      ]);
+      if (epoch !== requestEpoch) {
+        return;
+      }
+      currentRawKey = storedKey;
+      setState({
+        member,
+        session: {
+          kind: "ready",
+          household: syncDto.household,
+          profile,
+        },
+        isOffline: false,
+        ...collections,
+      });
+      await persistOfflineCache();
+    } finally {
+      if (epoch === requestEpoch) {
+        setState({
+          loadingQuests: false,
+          loadingRules: false,
+          loadingMakeups: false,
+          loadingShop: false,
+          loadingActivity: false,
+        });
+      }
+    }
+  }
+
+  async function syncWorkspaceData(
     rawKey: Uint8Array,
     includeInactiveRewards: boolean,
     epoch: number,
@@ -774,32 +483,28 @@ export function createAppController(deps: AppControllerDeps): AppController {
       loadingActivity: true,
     });
     try {
-      const [questsDto, rulesDto, makeupsDto, shopDto, activityDto] = await Promise.all([
-        deps.api.listQuests(false),
-        deps.api.listHouseRules(),
-        deps.api.listMakeups(false),
-        deps.api.listShop(includeInactiveRewards),
-        deps.api.listActivity(30),
-      ]);
-      const [quests, rules, makeups, rewards, redemptions, activity] = await Promise.all([
-        decryptQuests(rawKey, questsDto.quests),
-        decryptHouseRules(rawKey, rulesDto.rules),
-        decryptMakeups(rawKey, makeupsDto.makeups),
-        decryptRewards(rawKey, shopDto.rewards),
-        decryptRedemptions(rawKey, shopDto.redemptions),
-        decryptActivityEntries(rawKey, activityDto.entries),
-      ]);
+      const syncDto = await deps.api.syncWorkspace({
+        includeInactiveRewards,
+        activityLimit: DEFAULT_ACTIVITY_LIMIT,
+      });
+      if (!syncDto.initialized) {
+        return false;
+      }
+      const collections = await decryptSyncCollections(rawKey, syncDto, includeInactiveRewards);
       if (epoch !== requestEpoch) {
         return false;
       }
+      const nextSession: SessionView | null =
+        state.session?.kind === "ready"
+          ? {
+              kind: "ready",
+              household: syncDto.household,
+              profile: state.session.profile,
+            }
+          : state.session;
       setState({
-        questItems: quests,
-        ruleItems: rules,
-        makeupItems: makeups,
-        rewardItems: rewards,
-        redemptionItems: redemptions,
-        activityItems: activity,
-        activityHasMore: activityDto.hasMore,
+        session: nextSession,
+        ...collections,
       });
       await persistOfflineCache();
       return true;
@@ -823,19 +528,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
     const myEpoch = requestEpoch;
     const member = state.member;
     try {
-      const resolved = await resolveSession(member);
-      if (myEpoch !== requestEpoch) {
-        return;
-      }
-      currentRawKey = resolved.rawKey;
-      setState({ session: resolved.view, isOffline: false });
-      if (resolved.view.kind === "ready" && resolved.rawKey !== null) {
-        await fetchWorkspaceData(
-          resolved.rawKey,
-          member.slot === resolved.view.household.assignerSlot,
-          myEpoch,
-        );
-      }
+      await resolveAndApplySync(member, myEpoch, { clearCollectionsWhenNotReady: false });
     } catch (_error) {
       if (myEpoch === requestEpoch) {
         setState({ isOffline: !deps.onlineStatus.isOnline() });
@@ -888,34 +581,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         return;
       }
       deps.offlineCache.saveLastMember(currentMember);
-      const resolved = await resolveSession(currentMember);
-      if (epoch !== requestEpoch) {
-        return;
-      }
-      currentRawKey = resolved.rawKey;
-      setState({
-        member: currentMember,
-        session: resolved.view,
-        isOffline: false,
-      });
-
-      if (resolved.view.kind === "ready" && resolved.rawKey !== null) {
-        await fetchWorkspaceData(
-          resolved.rawKey,
-          currentMember.slot === resolved.view.household.assignerSlot,
-          epoch,
-        );
-      } else {
-        setState({
-          activityItems: [],
-          activityHasMore: false,
-          questItems: [],
-          ruleItems: [],
-          makeupItems: [],
-          rewardItems: [],
-          redemptionItems: [],
-        });
-      }
+      await resolveAndApplySync(currentMember, epoch, { clearCollectionsWhenNotReady: true });
       if (epoch === requestEpoch) {
         attachLiveSync();
       }
@@ -937,31 +603,6 @@ export function createAppController(deps: AppControllerDeps): AppController {
         setState({ loading: false });
       }
     }
-  }
-
-  function sendEncryptedEventBestEffort(
-    rawKey: Uint8Array,
-    eventType: NotificationEventType,
-    content: DecryptedPushContent,
-  ): void {
-    const eventId = deps.createId();
-    void deps.cipher
-      .encryptJson(rawKey, pushPayloadAad(eventId), content)
-      .then((encryptedEnvelope) => deps.api.notifyPush({ eventId, eventType, encryptedEnvelope }))
-      .catch(() => undefined);
-  }
-
-  async function encryptOptionalNote(
-    rawKey: Uint8Array,
-    aad: AadContext,
-    rawNote: string,
-  ): Promise<{ readonly note: string | null; readonly envelope: CipherEnvelope | null }> {
-    const note = validateOptionalNote(rawNote);
-    if (note === null) {
-      return { note: null, envelope: null };
-    }
-    const envelope = await deps.cipher.encryptJson(rawKey, aad, { note });
-    return { note, envelope };
   }
 
   return {
@@ -1136,11 +777,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
           session: { kind: "ready", household: dto.household, profile: validated },
           justInitialized: true,
         });
-        await fetchWorkspaceData(
-          rawKey,
-          currentMemberIsAssigner(dto.household.assignerSlot),
-          epoch,
-        );
+        await syncWorkspaceData(rawKey, currentMemberIsAssigner(dto.household.assignerSlot), epoch);
         return true;
       } catch (error) {
         setState({ errorMessage: errorText(error, "Initialization failed.") });
@@ -1167,8 +804,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
             "This recovery key does not match your household. Please verify the key and try again.",
           );
         }
-        const decryptedProfile = parseDecryptedProfile(
-          await deps.cipher.decryptJson(rawKey, PROFILE_AAD, expectedHousehold.encryptedProfile),
+        const decryptedProfile = await codec.decryptProfile(
+          rawKey,
+          expectedHousehold.encryptedProfile,
         );
         await deps.keyStore.saveKey(keyScopeFor(member), rawKey);
         currentRawKey = rawKey;
@@ -1176,7 +814,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
           session: { kind: "ready", household: expectedHousehold, profile: decryptedProfile },
           justInitialized: false,
         });
-        await fetchWorkspaceData(
+        await syncWorkspaceData(
           rawKey,
           currentMemberIsAssigner(expectedHousehold.assignerSlot),
           epoch,
@@ -1274,7 +912,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       try {
         const amount = validatePositivePointAmount(input.amount);
         const entryId = deps.createId();
-        const { note, envelope } = await encryptOptionalNote(
+        const { note, envelope } = await codec.encryptOptionalNote(
           rawKey,
           activityMetaAad(entryId),
           input.note,
@@ -1292,7 +930,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         });
         await persistOfflineCache();
         const sign = input.kind === "bonus" ? "+" : "-";
-        sendEncryptedEventBestEffort(rawKey, "points_adjusted", {
+        push.sendBestEffort(rawKey, "points_adjusted", {
           title: `${profile.currencyEmoji} ${sign}${amount} ${profile.currencyName}`,
           body: note ?? "Balance updated",
           url: "/",
@@ -1321,7 +959,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
           swapEntryId: deps.createId(),
           idempotencyKey: deps.createId(),
         });
-        const newActivityItems = await decryptActivityEntries(
+        const newActivityItems = await codec.decryptActivityEntries(
           rawKey,
           [...response.entries].reverse(),
         );
@@ -1342,16 +980,16 @@ export function createAppController(deps: AppControllerDeps): AppController {
           deps.api.listShop(currentMemberIsAssigner(response.household.assignerSlot)),
         ]);
         const [quests, rewards, redemptions] = await Promise.all([
-          decryptQuests(rawKey, questsDto.quests),
-          decryptRewards(rawKey, shopDto.rewards),
-          decryptRedemptions(rawKey, shopDto.redemptions),
+          codec.decryptQuests(rawKey, questsDto.quests),
+          codec.decryptRewards(rawKey, shopDto.rewards),
+          codec.decryptRedemptions(rawKey, shopDto.redemptions),
         ]);
         if (epoch === requestEpoch) {
           setState({ questItems: quests, rewardItems: rewards, redemptionItems: redemptions });
           await persistOfflineCache();
         }
 
-        sendEncryptedEventBestEffort(rawKey, "role_swapped", {
+        push.sendBestEffort(rawKey, "role_swapped", {
           title: "Roles Swapped",
           body:
             balanceMode === "reset"
@@ -1376,7 +1014,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       setState({ loadingActivity: true });
       try {
         const page = await deps.api.listActivity(30);
-        const items = await decryptActivityEntries(currentRawKey, page.entries);
+        const items = await codec.decryptActivityEntries(currentRawKey, page.entries);
         if (epoch === requestEpoch) {
           setState({ activityItems: items, activityHasMore: page.hasMore });
         }
@@ -1402,7 +1040,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       setState({ loadingActivity: true });
       try {
         const page = await deps.api.listActivity(30, lastSeq);
-        const items = await decryptActivityEntries(currentRawKey, page.entries);
+        const items = await codec.decryptActivityEntries(currentRawKey, page.entries);
         if (epoch === requestEpoch) {
           setState({
             activityItems: [...state.activityItems, ...items],
@@ -1459,7 +1097,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
           },
         });
         const questsDto = await deps.api.listQuests(false);
-        const quests = await decryptQuests(rawKey, questsDto.quests);
+        const quests = await codec.decryptQuests(rawKey, questsDto.quests);
         if (epoch === requestEpoch) {
           setState({ questItems: quests });
           await persistOfflineCache();
@@ -1536,13 +1174,13 @@ export function createAppController(deps: AppControllerDeps): AppController {
           session: { kind: "ready", household: response.household, profile },
         });
         if (item.quest.requiresApproval) {
-          sendEncryptedEventBestEffort(rawKey, "quest_submitted", {
+          push.sendBestEffort(rawKey, "quest_submitted", {
             title: "Quest Waiting for Approval",
             body: `${item.payload.title} (+${item.quest.points} ${profile.currencyName})`,
             url: "/",
           });
         }
-        await fetchWorkspaceData(
+        await syncWorkspaceData(
           rawKey,
           currentMemberIsAssigner(response.household.assignerSlot),
           epoch,
@@ -1566,11 +1204,12 @@ export function createAppController(deps: AppControllerDeps): AppController {
       setState({ busy: true, errorMessage: null });
       try {
         const entryId = deps.createId();
-        const { note: approvalNote, envelope: encryptedApprovalNote } = await encryptOptionalNote(
-          rawKey,
-          questNoteAad(item.quest.id, "approval_note"),
-          rawApprovalNote,
-        );
+        const { note: approvalNote, envelope: encryptedApprovalNote } =
+          await codec.encryptOptionalNote(
+            rawKey,
+            questNoteAad(item.quest.id, "approval_note"),
+            rawApprovalNote,
+          );
         const activityNote =
           approvalNote !== null
             ? `${item.payload.title} — ${approvalNote}`
@@ -1591,12 +1230,12 @@ export function createAppController(deps: AppControllerDeps): AppController {
         setState({
           session: { kind: "ready", household: response.household, profile },
         });
-        sendEncryptedEventBestEffort(rawKey, "quest_approved", {
+        push.sendBestEffort(rawKey, "quest_approved", {
           title: `${profile.currencyEmoji} +${item.quest.points} ${profile.currencyName}`,
           body: approvalNote ?? `Approved: ${item.payload.title}`,
           url: "/",
         });
-        await fetchWorkspaceData(
+        await syncWorkspaceData(
           rawKey,
           currentMemberIsAssigner(response.household.assignerSlot),
           epoch,
@@ -1619,7 +1258,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       const profile = state.session.profile;
       setState({ busy: true, errorMessage: null });
       try {
-        const { note, envelope } = await encryptOptionalNote(
+        const { note, envelope } = await codec.encryptOptionalNote(
           rawKey,
           questNoteAad(item.quest.id, "rejection_note"),
           rawNote,
@@ -1630,12 +1269,12 @@ export function createAppController(deps: AppControllerDeps): AppController {
         setState({
           session: { kind: "ready", household: response.household, profile },
         });
-        sendEncryptedEventBestEffort(rawKey, "quest_rejected", {
+        push.sendBestEffort(rawKey, "quest_rejected", {
           title: "Quest Sent Back",
           body: note ?? item.payload.title,
           url: "/",
         });
-        await fetchWorkspaceData(
+        await syncWorkspaceData(
           rawKey,
           currentMemberIsAssigner(response.household.assignerSlot),
           epoch,
@@ -1698,7 +1337,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
           },
         });
         const rulesDto = await deps.api.listHouseRules();
-        const rules = await decryptHouseRules(rawKey, rulesDto.rules);
+        const rules = await codec.decryptHouseRules(rawKey, rulesDto.rules);
         if (epoch === requestEpoch) {
           setState({ ruleItems: rules });
           await persistOfflineCache();
@@ -1802,16 +1441,12 @@ export function createAppController(deps: AppControllerDeps): AppController {
         setState({
           session: { kind: "ready", household: nextHousehold, profile },
         });
-        sendEncryptedEventBestEffort(rawKey, "points_adjusted", {
+        push.sendBestEffort(rawKey, "points_adjusted", {
           title: `-${amount} ${profile.currencyEmoji} ${profile.currencyName}`,
           body: combinedNote,
           url: "/",
         });
-        await fetchWorkspaceData(
-          rawKey,
-          currentMemberIsAssigner(nextHousehold.assignerSlot),
-          epoch,
-        );
+        await syncWorkspaceData(rawKey, currentMemberIsAssigner(nextHousehold.assignerSlot), epoch);
         return true;
       } catch (error) {
         setState({ errorMessage: errorText(error, "Failed to record rule slip.") });
@@ -1853,7 +1488,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
           },
         });
         const makeupsDto = await deps.api.listMakeups(false);
-        const makeups = await decryptMakeups(rawKey, makeupsDto.makeups);
+        const makeups = await codec.decryptMakeups(rawKey, makeupsDto.makeups);
         if (epoch === requestEpoch) {
           setState({ makeupItems: makeups });
           await persistOfflineCache();
@@ -1876,7 +1511,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       const profile = state.session.profile;
       setState({ busy: true, errorMessage: null });
       try {
-        const { note, envelope } = await encryptOptionalNote(
+        const { note, envelope } = await codec.encryptOptionalNote(
           rawKey,
           makeupNoteAad(item.makeup.id, "pending_note"),
           rawNote,
@@ -1887,12 +1522,12 @@ export function createAppController(deps: AppControllerDeps): AppController {
         setState({
           session: { kind: "ready", household: response.household, profile },
         });
-        sendEncryptedEventBestEffort(rawKey, "quest_submitted", {
+        push.sendBestEffort(rawKey, "quest_submitted", {
           title: "Make-Up Ready for Sign-Off",
           body: note !== null ? `${item.payload.title} — ${note}` : item.payload.title,
           url: "/",
         });
-        await fetchWorkspaceData(
+        await syncWorkspaceData(
           rawKey,
           currentMemberIsAssigner(response.household.assignerSlot),
           epoch,
@@ -1929,7 +1564,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         setState({
           session: { kind: "ready", household: response.household, profile },
         });
-        sendEncryptedEventBestEffort(rawKey, "quest_approved", {
+        push.sendBestEffort(rawKey, "quest_approved", {
           title:
             item.makeup.pointsRestored > 0
               ? `Make-Up Cleared (+${item.makeup.pointsRestored} ${profile.currencyEmoji})`
@@ -1937,7 +1572,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
           body: item.payload.title,
           url: "/",
         });
-        await fetchWorkspaceData(
+        await syncWorkspaceData(
           rawKey,
           currentMemberIsAssigner(response.household.assignerSlot),
           epoch,
@@ -1960,7 +1595,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       const profile = state.session.profile;
       setState({ busy: true, errorMessage: null });
       try {
-        const { note, envelope } = await encryptOptionalNote(
+        const { note, envelope } = await codec.encryptOptionalNote(
           rawKey,
           makeupNoteAad(item.makeup.id, "feedback_note"),
           rawNote,
@@ -1971,12 +1606,12 @@ export function createAppController(deps: AppControllerDeps): AppController {
         setState({
           session: { kind: "ready", household: response.household, profile },
         });
-        sendEncryptedEventBestEffort(rawKey, "quest_rejected", {
+        push.sendBestEffort(rawKey, "quest_rejected", {
           title: "Make-Up Sent Back",
           body: note ?? item.payload.title,
           url: "/",
         });
-        await fetchWorkspaceData(
+        await syncWorkspaceData(
           rawKey,
           currentMemberIsAssigner(response.household.assignerSlot),
           epoch,
@@ -2036,8 +1671,8 @@ export function createAppController(deps: AppControllerDeps): AppController {
         });
         const shopDto = await deps.api.listShop(currentMemberIsAssigner(household.assignerSlot));
         const [rewards, redemptions] = await Promise.all([
-          decryptRewards(rawKey, shopDto.rewards),
-          decryptRedemptions(rawKey, shopDto.redemptions),
+          codec.decryptRewards(rawKey, shopDto.rewards),
+          codec.decryptRedemptions(rawKey, shopDto.redemptions),
         ]);
         if (epoch === requestEpoch) {
           setState({ rewardItems: rewards, redemptionItems: redemptions });
@@ -2083,12 +1718,12 @@ export function createAppController(deps: AppControllerDeps): AppController {
         setState({
           session: { kind: "ready", household: response.household, profile },
         });
-        sendEncryptedEventBestEffort(rawKey, "reward_redeemed", {
+        push.sendBestEffort(rawKey, "reward_redeemed", {
           title: "Reward Redeemed",
           body: `${item.payload.title} (-${item.reward.cost} ${profile.currencyName})`,
           url: "/",
         });
-        await fetchWorkspaceData(
+        await syncWorkspaceData(
           rawKey,
           currentMemberIsAssigner(response.household.assignerSlot),
           epoch,
@@ -2111,7 +1746,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       const profile = state.session.profile;
       setState({ busy: true, errorMessage: null });
       try {
-        const { note, envelope } = await encryptOptionalNote(
+        const { note, envelope } = await codec.encryptOptionalNote(
           rawKey,
           redemptionAad(item.redemption.id, "resolved_note"),
           rawNote,
@@ -2123,12 +1758,12 @@ export function createAppController(deps: AppControllerDeps): AppController {
         setState({
           session: { kind: "ready", household: response.household, profile },
         });
-        sendEncryptedEventBestEffort(rawKey, "reward_fulfilled", {
+        push.sendBestEffort(rawKey, "reward_fulfilled", {
           title: "Reward Fulfilled",
           body: note ?? item.snapshot.title,
           url: "/",
         });
-        await fetchWorkspaceData(
+        await syncWorkspaceData(
           rawKey,
           currentMemberIsAssigner(response.household.assignerSlot),
           epoch,
@@ -2152,7 +1787,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       setState({ busy: true, errorMessage: null });
       try {
         const entryId = deps.createId();
-        const { note, envelope } = await encryptOptionalNote(
+        const { note, envelope } = await codec.encryptOptionalNote(
           rawKey,
           redemptionAad(item.redemption.id, "resolved_note"),
           rawNote,
@@ -2175,7 +1810,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         setState({
           session: { kind: "ready", household: response.household, profile },
         });
-        await fetchWorkspaceData(
+        await syncWorkspaceData(
           rawKey,
           currentMemberIsAssigner(response.household.assignerSlot),
           epoch,
@@ -2229,21 +1864,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       if (state.session?.kind !== "ready" || currentRawKey === null) {
         throw new DomainError("INVALID_STATE_TRANSITION", "Household is not ready.");
       }
-      const eventId = deps.createId();
-      const encryptedEnvelope = await deps.cipher.encryptJson(
-        currentRawKey,
-        pushPayloadAad(eventId),
-        {
-          title: `${state.session.profile.currencyEmoji} Starjar Test`,
-          body: "End-to-end encrypted push decrypted locally on your device.",
-          url: "/",
-        },
-      );
-      return deps.api.notifyPush({
-        eventId,
-        eventType: "test_push",
-        encryptedEnvelope,
-      });
+      return push.sendTestPush(currentRawKey, state.session.profile);
     },
 
     updateTheme(preference: ThemePreference): void {

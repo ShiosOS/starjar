@@ -36,8 +36,21 @@ function stopCamera(): void {
   }
 }
 
-function scanNextFrame(): void {
-  if (!active.value) {
+function isScanning(): boolean {
+  return active.value;
+}
+
+function scheduleNextFrame(): void {
+  if (!isScanning()) {
+    return;
+  }
+  rafId = window.requestAnimationFrame(() => {
+    void scanNextFrame();
+  });
+}
+
+async function scanNextFrame(): Promise<void> {
+  if (!isScanning()) {
     return;
   }
   const video = videoRef.value;
@@ -51,19 +64,29 @@ function scanNextFrame(): void {
     if (ctx !== null) {
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
       const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const decoded = props.qrDecoder.decodeRgbaFrame(
-        imageData.data,
-        imageData.width,
-        imageData.height,
-      );
-      if (decoded !== null) {
+      try {
+        const decoded = await props.qrDecoder.decodeRgbaFrame(
+          imageData.data,
+          imageData.width,
+          imageData.height,
+        );
+        if (!isScanning()) {
+          return;
+        }
+        if (decoded !== null) {
+          stopCamera();
+          emit("scanned", decoded);
+          return;
+        }
+      } catch (_error) {
+        cameraError.value =
+          "QR scanner failed to load. You can paste the Recovery Key below instead.";
         stopCamera();
-        emit("scanned", decoded);
         return;
       }
     }
   }
-  rafId = window.requestAnimationFrame(scanNextFrame);
+  scheduleNextFrame();
 }
 
 async function startCamera(): Promise<void> {
@@ -81,7 +104,7 @@ async function startCamera(): Promise<void> {
     video.srcObject = stream;
     await video.play();
     active.value = true;
-    rafId = window.requestAnimationFrame(scanNextFrame);
+    scheduleNextFrame();
   } catch (_error) {
     cameraError.value =
       "Camera access is unavailable. You can paste the Recovery Key below instead.";
