@@ -64,7 +64,6 @@ describe("Issue #61: Pinned Starjar Goal, 1-Tap Reversal, and Activity Emoji Rea
     const testEnv = createDevEnv();
     await ensureHouseholdInitialized(app, testEnv);
 
-    // Seed points and two rewards
     const bonusRes = await app.request(
       "http://example.com/api/points/adjust",
       {
@@ -104,7 +103,6 @@ describe("Issue #61: Pinned Starjar Goal, 1-Tap Reversal, and Activity Emoji Rea
       expect(createRes.status).toBe(201);
     }
 
-    // Pinning unknown reward fails with 409
     const unknownPinRes = await app.request(
       "http://example.com/api/household/pinned-reward",
       {
@@ -116,7 +114,6 @@ describe("Issue #61: Pinned Starjar Goal, 1-Tap Reversal, and Activity Emoji Rea
     );
     expect(unknownPinRes.status).toBe(409);
 
-    // Earner pins reward-pin-1
     const earnerPinRes = await app.request(
       "http://example.com/api/household/pinned-reward",
       {
@@ -130,7 +127,6 @@ describe("Issue #61: Pinned Starjar Goal, 1-Tap Reversal, and Activity Emoji Rea
     const pinnedState = v.parse(householdStateDtoSchema, await earnerPinRes.json());
     expect(pinnedState.initialized && pinnedState.household.pinnedRewardId).toBe("reward-pin-1");
 
-    // Redeeming pinned reward clears pinnedRewardId atomically
     const redeemRes = await app.request(
       "http://example.com/api/rewards/reward-pin-1/redeem",
       {
@@ -153,7 +149,6 @@ describe("Issue #61: Pinned Starjar Goal, 1-Tap Reversal, and Activity Emoji Rea
     const redeemed = v.parse(redemptionActionResponseSchema, await redeemRes.json());
     expect(redeemed.household.pinnedRewardId).toBeNull();
 
-    // Organizer pins reward-pin-2, then pauses it -> auto-clears pinnedRewardId
     const assignerPinRes = await app.request(
       "http://example.com/api/household/pinned-reward",
       {
@@ -196,7 +191,6 @@ describe("Issue #61: Pinned Starjar Goal, 1-Tap Reversal, and Activity Emoji Rea
       afterPauseHousehold.initialized && afterPauseHousehold.household.pinnedRewardId,
     ).toBeNull();
 
-    // Pinning an inactive reward is rejected with 409
     const inactivePinRes = await app.request(
       "http://example.com/api/household/pinned-reward",
       {
@@ -208,7 +202,6 @@ describe("Issue #61: Pinned Starjar Goal, 1-Tap Reversal, and Activity Emoji Rea
     );
     expect(inactivePinRes.status).toBe(409);
 
-    // Explicit unpin works for either member
     const unpinRes = await app.request(
       "http://example.com/api/household/pinned-reward",
       {
@@ -226,7 +219,6 @@ describe("Issue #61: Pinned Starjar Goal, 1-Tap Reversal, and Activity Emoji Rea
     const testEnv = createDevEnv();
     const startingBalance = await ensureHouseholdInitialized(app, testEnv);
 
-    // Award +30 bonus
     const bonusRes = await app.request(
       "http://example.com/api/points/adjust",
       {
@@ -247,7 +239,6 @@ describe("Issue #61: Pinned Starjar Goal, 1-Tap Reversal, and Activity Emoji Rea
     );
     expect(bonusRes.status).toBe(201);
 
-    // Earner cannot reverse -> 403
     const earnerReverse = await app.request(
       "http://example.com/api/activity/entry-bonus-30/reverse",
       {
@@ -263,7 +254,6 @@ describe("Issue #61: Pinned Starjar Goal, 1-Tap Reversal, and Activity Emoji Rea
     );
     expect(earnerReverse.status).toBe(403);
 
-    // Missing Idempotency-Key -> 400
     const missingKeyRes = await app.request(
       "http://example.com/api/activity/entry-bonus-30/reverse",
       {
@@ -275,7 +265,6 @@ describe("Issue #61: Pinned Starjar Goal, 1-Tap Reversal, and Activity Emoji Rea
     );
     expect(missingKeyRes.status).toBe(400);
 
-    // Assigner reverses +30 bonus -> balance returns to startingBalance via append-only points_deducted entry
     const reverseRes = await app.request(
       "http://example.com/api/activity/entry-bonus-30/reverse",
       {
@@ -296,7 +285,6 @@ describe("Issue #61: Pinned Starjar Goal, 1-Tap Reversal, and Activity Emoji Rea
     expect(reversed.entry.delta).toBe(-30);
     expect(reversed.entry.refId).toBe("entry-bonus-30");
 
-    // Retrying with the same Idempotency-Key replays cleanly without mutating balance again
     const replayRes = await app.request(
       "http://example.com/api/activity/entry-bonus-30/reverse",
       {
@@ -314,7 +302,6 @@ describe("Issue #61: Pinned Starjar Goal, 1-Tap Reversal, and Activity Emoji Rea
     const replayed = v.parse(adjustPointsResponseSchema, await replayRes.json());
     expect(replayed).toEqual(reversed);
 
-    // Double reversal with a new Idempotency-Key fails with 409
     const doubleReverse = await app.request(
       "http://example.com/api/activity/entry-bonus-30/reverse",
       {
@@ -330,7 +317,6 @@ describe("Issue #61: Pinned Starjar Goal, 1-Tap Reversal, and Activity Emoji Rea
     );
     expect(doubleReverse.status).toBe(409);
 
-    // Reversing a reversal entry fails with 409
     const reverseOfReversal = await app.request(
       "http://example.com/api/activity/entry-reverse-30/reverse",
       {
@@ -346,7 +332,6 @@ describe("Issue #61: Pinned Starjar Goal, 1-Tap Reversal, and Activity Emoji Rea
     );
     expect(reverseOfReversal.status).toBe(409);
 
-    // Also verify reversing a deduction restores balance via bonus_awarded with refId
     const deductRes = await app.request(
       "http://example.com/api/points/adjust",
       {
@@ -387,7 +372,6 @@ describe("Issue #61: Pinned Starjar Goal, 1-Tap Reversal, and Activity Emoji Rea
     expect(reversedDeduct.entry.delta).toBe(12);
     expect(reversedDeduct.entry.refId).toBe("entry-deduct-12");
 
-    // Verify original entries and reversal entries are all preserved in append-only ledger
     const activityRes = await app.request(
       "http://example.com/api/activity",
       { headers: { "X-Dev-Member": "member_a" } },
@@ -432,7 +416,6 @@ describe("Issue #61: Pinned Starjar Goal, 1-Tap Reversal, and Activity Emoji Rea
     expect(v.safeParse(activityReactionSchema, "🔥").success).toBe(false);
     expect(v.safeParse(activityReactionSchema, "❤️").success).toBe(true);
 
-    // Invalid emoji rejected with 400
     const badEmoji = await app.request(
       "http://example.com/api/activity/entry-react-1/reaction",
       {
@@ -444,7 +427,6 @@ describe("Issue #61: Pinned Starjar Goal, 1-Tap Reversal, and Activity Emoji Rea
     );
     expect(badEmoji.status).toBe(400);
 
-    // Missing entry rejected with 409
     const missingEntry = await app.request(
       "http://example.com/api/activity/no-such-entry/reaction",
       {
@@ -456,7 +438,6 @@ describe("Issue #61: Pinned Starjar Goal, 1-Tap Reversal, and Activity Emoji Rea
     );
     expect(missingEntry.status).toBe(409);
 
-    // Member B reacts with ❤️
     const reactB1 = await app.request(
       "http://example.com/api/activity/entry-react-1/reaction",
       {
@@ -474,7 +455,6 @@ describe("Issue #61: Pinned Starjar Goal, 1-Tap Reversal, and Activity Emoji Rea
     expect(firstReaction.memberSlot).toBe("member_b");
     expect(firstReaction.reaction).toBe("❤️");
 
-    // Member A reacts with 🎉 (both reactions coexist)
     const reactA1 = await app.request(
       "http://example.com/api/activity/entry-react-1/reaction",
       {
@@ -489,7 +469,6 @@ describe("Issue #61: Pinned Starjar Goal, 1-Tap Reversal, and Activity Emoji Rea
     expect(parsedA1.version).toBe(parsedB1.version + 1);
     expect(parsedA1.entry.reactions).toHaveLength(2);
 
-    // Member B changes reaction from ❤️ to ⭐
     const reactB2 = await app.request(
       "http://example.com/api/activity/entry-react-1/reaction",
       {
@@ -503,7 +482,6 @@ describe("Issue #61: Pinned Starjar Goal, 1-Tap Reversal, and Activity Emoji Rea
     const parsedB2 = v.parse(setActivityReactionResponseSchema, await reactB2.json());
     expect(parsedB2.entry.reactions.find((r) => r.memberSlot === "member_b")?.reaction).toBe("⭐");
 
-    // Member B clears reaction -> only Member A's reaction remains
     const clearB = await app.request(
       "http://example.com/api/activity/entry-react-1/reaction",
       {
@@ -519,7 +497,6 @@ describe("Issue #61: Pinned Starjar Goal, 1-Tap Reversal, and Activity Emoji Rea
     expect(parsedClearB.entry.reactions[0]?.memberSlot).toBe("member_a");
     expect(parsedClearB.entry.reactions[0]?.reaction).toBe("🎉");
 
-    // GET /api/activity hydrates persisted reactions
     const listRes = await app.request(
       "http://example.com/api/activity",
       { headers: { "X-Dev-Member": "member_b" } },

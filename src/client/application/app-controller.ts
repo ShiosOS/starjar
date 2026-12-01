@@ -1047,14 +1047,16 @@ export function createAppController(deps: AppControllerDeps): AppController {
       return true;
     } catch (error) {
       const isConflict = error instanceof ApiHttpError && error.status === 409;
-      setState({
+      const errorPatch: Partial<AppStateSnapshot> = {
         errorMessage: errorText(error, "Failed to reverse adjustment."),
-        ...(isConflict
-          ? { undoableAdjustment: null }
-          : clearingMatchingUndo && isNetworkError(error)
-            ? { undoableAdjustment: previousUndoable }
-            : {}),
-      });
+      };
+      if (isConflict) {
+        setState({ ...errorPatch, undoableAdjustment: null });
+      } else if (clearingMatchingUndo && isNetworkError(error)) {
+        setState({ ...errorPatch, undoableAdjustment: previousUndoable });
+      } else {
+        setState(errorPatch);
+      }
       return false;
     } finally {
       inFlightReversalTargetId = null;
@@ -1646,20 +1648,15 @@ export function createAppController(deps: AppControllerDeps): AppController {
         if (epoch !== requestEpoch) {
           return true;
         }
-        const latestSession = this.getState().session;
-        const nextSession: SessionView | null =
-          latestSession?.kind === "ready"
-            ? {
-                kind: "ready",
-                household: {
-                  ...latestSession.household,
-                  version: Math.max(latestSession.household.version, response.version),
-                },
-                profile: latestSession.profile,
-              }
-            : latestSession;
         setState({
-          session: nextSession,
+          session: {
+            kind: "ready",
+            household: {
+              ...state.session.household,
+              version: Math.max(state.session.household.version, response.version),
+            },
+            profile: state.session.profile,
+          },
           activityItems: state.activityItems.map((item) =>
             item.entry.id === response.entry.id ? { ...item, entry: response.entry } : item,
           ),

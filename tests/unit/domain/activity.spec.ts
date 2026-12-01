@@ -175,27 +175,21 @@ describe("Story 2.1: Points Balance, Bonus/Deduction & Activity Invariants", () 
     });
 
     const entries: ActivityEntry[] = [
-      // Outside window (1ms too old) -> ignored
       makeEntry({
         id: "old-quest",
         entryType: "quest_completed",
         delta: 50,
         createdAt: exactStart - 1,
       }),
-      // Future entry (after nowMs) -> ignored
       makeEntry({
         id: "future-quest",
         entryType: "quest_completed",
         delta: 50,
         createdAt: nowMs + 1,
       }),
-      // Exact window start boundary -> included (+10 stars, +1 task)
       makeEntry({ id: "q1", entryType: "quest_completed", delta: 10, createdAt: exactStart }),
-      // Approved quest -> included (+15 stars, +1 task)
       makeEntry({ id: "q2", entryType: "quest_approved", delta: 15, createdAt: nowMs - 3_600_000 }),
-      // Makeup cleared -> included (+5 stars)
       makeEntry({ id: "m1", entryType: "makeup_cleared", delta: 5, createdAt: nowMs - 2_000_000 }),
-      // Bonus awarded (+20) then reversed (-20 with refId) -> net 0
       makeEntry({ id: "b1", entryType: "bonus_awarded", delta: 20, createdAt: nowMs - 1_500_000 }),
       makeEntry({
         id: "b1-undo",
@@ -204,9 +198,7 @@ describe("Story 2.1: Points Balance, Bonus/Deduction & Activity Invariants", () 
         refId: "b1",
         createdAt: nowMs - 1_400_000,
       }),
-      // Normal bonus (+12)
       makeEntry({ id: "b2", entryType: "bonus_awarded", delta: 12, createdAt: nowMs - 1_000_000 }),
-      // Deduction (-8) and its reversal (+8 with refId) -> reversal does NOT inflate starsEarned
       makeEntry({ id: "d1", entryType: "points_deducted", delta: -8, createdAt: nowMs - 900_000 }),
       makeEntry({
         id: "d1-undo",
@@ -215,7 +207,6 @@ describe("Story 2.1: Points Balance, Bonus/Deduction & Activity Invariants", () 
         refId: "d1",
         createdAt: nowMs - 800_000,
       }),
-      // Reward redeemed & refunded -> counts 1 reward enjoyed, refund does NOT add starsEarned
       makeEntry({ id: "r1", entryType: "reward_redeemed", delta: -25, createdAt: nowMs - 500_000 }),
       makeEntry({
         id: "r1-ref",
@@ -223,7 +214,6 @@ describe("Story 2.1: Points Balance, Bonus/Deduction & Activity Invariants", () 
         delta: 25,
         createdAt: nowMs - 400_000,
       }),
-      // Role swap & balance reset -> neutral
       makeEntry({ id: "swap-1", entryType: "role_swapped", delta: 0, createdAt: nowMs - 200_000 }),
       makeEntry({
         id: "reset-1",
@@ -251,7 +241,6 @@ describe("Story 2.1: Points Balance, Bonus/Deduction & Activity Invariants", () 
       hasActivity: true,
     });
 
-    // Clamps starsEarned at 0 if an old bonus was reversed inside the window
     const clamped = computeWeeklyRecap({
       entries: [
         makeEntry({

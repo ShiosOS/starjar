@@ -9,11 +9,9 @@ import {
 } from "@lucide/vue";
 import { computed } from "vue";
 import type { DecryptedActivityItem } from "../../application/ports";
-import {
-  ACTIVITY_REACTIONS,
-  type ActivityEntry,
-  type ActivityReaction,
-  type ActivityType,
+import type {
+  ActivityReaction,
+  ActivityType,
 } from "../../../shared/domain/activity/activity-entry";
 import type { WeeklyRecapSummary } from "../../../shared/domain/activity/weekly-recap";
 import {
@@ -23,6 +21,7 @@ import {
 } from "../../../shared/domain/household/household";
 import type { MemberSlot } from "../../../shared/domain/household/member-slot";
 import { assertNever } from "../../../shared/domain/shared/exhaustive";
+import ActivityReactionBar from "../components/ActivityReactionBar.vue";
 import WeeklyRecapCard from "../components/WeeklyRecapCard.vue";
 import AppButton from "../components/ui/AppButton.vue";
 import AppCard from "../components/ui/AppCard.vue";
@@ -78,41 +77,6 @@ const latestReversibleEntryId = computed<string | null>(() => {
 
 function actorName(slot: MemberSlot): string {
   return memberDisplayName(props.profile, slot);
-}
-
-function reactorsFor(entry: ActivityEntry, emoji: ActivityReaction): readonly MemberSlot[] {
-  return entry.reactions
-    .filter((record) => record.reaction === emoji)
-    .map((record) => record.memberSlot);
-}
-
-function hasMyReaction(entry: ActivityEntry, emoji: ActivityReaction): boolean {
-  return entry.reactions.some(
-    (record) => record.memberSlot === props.currentSlot && record.reaction === emoji,
-  );
-}
-
-function reactorSummary(entry: ActivityEntry, emoji: ActivityReaction): string {
-  const slots = reactorsFor(entry, emoji);
-  if (slots.length === 0) {
-    return "";
-  }
-  if (slots.length === 1 && slots[0] !== undefined) {
-    return actorName(slots[0]);
-  }
-  return String(slots.length);
-}
-
-function reactionAriaLabel(entry: ActivityEntry, emoji: ActivityReaction): string {
-  const slots = reactorsFor(entry, emoji);
-  const active = hasMyReaction(entry, emoji);
-  if (slots.length === 0) {
-    return `React with ${emoji}`;
-  }
-  const names = slots.map((slot) => actorName(slot)).join(", ");
-  return active
-    ? `Remove ${emoji} reaction (${names})`
-    : `React with ${emoji} (reacted by ${names})`;
 }
 
 function titleForType(type: ActivityType): string {
@@ -248,35 +212,13 @@ function formatDelta(type: ActivityType, delta: number): string {
           </div>
 
           <div class="flex flex-wrap items-center justify-between gap-2 pl-10">
-            <div class="flex flex-wrap items-center gap-1.5">
-              <button
-                v-for="emoji in ACTIVITY_REACTIONS"
-                :key="emoji"
-                type="button"
-                data-testid="activity-reaction-button"
-                :aria-pressed="hasMyReaction(item.entry, emoji)"
-                :aria-label="reactionAriaLabel(item.entry, emoji)"
-                :title="reactionAriaLabel(item.entry, emoji)"
-                :disabled="offline"
-                :class="[
-                  'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs transition disabled:opacity-50',
-                  hasMyReaction(item.entry, emoji)
-                    ? 'border-accent bg-accent-soft font-medium text-accent'
-                    : reactorsFor(item.entry, emoji).length > 0
-                      ? 'border-border bg-surface-muted text-ink'
-                      : 'border-border/70 bg-surface text-ink-subtle hover:border-border hover:text-ink',
-                ]"
-                @click="emit('react', { entryId: item.entry.id, reaction: emoji })"
-              >
-                <span>{{ emoji }}</span>
-                <span
-                  v-if="reactorsFor(item.entry, emoji).length > 0"
-                  class="text-[11px] leading-none"
-                >
-                  {{ reactorSummary(item.entry, emoji) }}
-                </span>
-              </button>
-            </div>
+            <ActivityReactionBar
+              :entry="item.entry"
+              :current-slot="currentSlot"
+              :profile="profile"
+              :disabled="offline"
+              @react="emit('react', $event)"
+            />
 
             <AppButton
               v-if="item.entry.id === latestReversibleEntryId"

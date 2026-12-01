@@ -77,19 +77,15 @@ describe("Household aggregate & AAD formatting", () => {
     expect(household.toSnapshot().version).toBe(2);
     expect(household.toSnapshot().updatedAt).toBe(2000);
 
-    // Setting the same pinned reward is idempotent
     household.setPinnedReward("reward-ice-cream", 2500);
     expect(household.toSnapshot().version).toBe(2);
 
-    // Non-matching reward does not clear pin
     expect(household.clearPinnedRewardIfMatches("reward-other")).toBe(false);
     expect(household.toSnapshot().pinnedRewardId).toBe("reward-ice-cream");
 
-    // Matching reward clears pin
     expect(household.clearPinnedRewardIfMatches("reward-ice-cream")).toBe(true);
     expect(household.toSnapshot().pinnedRewardId).toBeNull();
 
-    // Setting and explicitly unpinning bumps version
     household.setPinnedReward("reward-movie", 3000);
     expect(household.toSnapshot().pinnedRewardId).toBe("reward-movie");
     expect(household.toSnapshot().version).toBe(3);
