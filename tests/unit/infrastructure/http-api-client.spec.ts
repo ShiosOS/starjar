@@ -558,4 +558,187 @@ describe("Unified HttpApiClient", () => {
     expect(captured[2]?.url).toBe("/api/themes/theme-1");
     expect(captured[2]?.headers.get("Idempotency-Key")).toBe("idem-delete-theme");
   });
+
+  it("routes multi-Jar member directory, lifecycle, and Jar-scoped workspace endpoints cleanly", async () => {
+    const captured: { url: string; method: string; body: string | null }[] = [];
+    const envelope: { readonly v: 1; readonly iv: string; readonly ct: string } = {
+      v: 1,
+      iv: "aXY",
+      ct: "Y3Q",
+    };
+    const member = {
+      id: "member-charlie",
+      email: "charlie@home.test",
+      isAdmin: false,
+      canCreateJars: true,
+      invitedBy: "member_a",
+      createdAt: 1000,
+      revokedAt: null,
+    };
+    const jar = {
+      id: "jar-charlie",
+      ownerMemberId: "member_a",
+      earnerMemberId: "member-charlie",
+      balance: 0,
+      keyFingerprint: "11223344556677889900aabbccddeeff",
+      encryptedProfile: envelope,
+      timezone: "UTC",
+      status: "active",
+      pausedAt: null,
+      pinnedRewardId: null,
+      version: 1,
+      createdAt: 1000,
+      updatedAt: 1000,
+    };
+
+    const client = createHttpApiClient({
+      storage: null,
+      fetchFn(input, init) {
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        const method = init?.method ?? "GET";
+        const body = typeof init?.body === "string" ? init.body : null;
+        captured.push({ url, method, body });
+
+        if (method === "GET" && url === "/api/members") {
+          return Promise.resolve(
+            new Response(JSON.stringify({ members: [member] }), { status: 200 }),
+          );
+        }
+        if (method === "POST" && url === "/api/members") {
+          return Promise.resolve(new Response(JSON.stringify({ member }), { status: 201 }));
+        }
+        if (method === "PATCH" && url === "/api/members/member-charlie") {
+          return Promise.resolve(new Response(JSON.stringify({ member }), { status: 200 }));
+        }
+        if (method === "DELETE" && url === "/api/members/member-charlie") {
+          return Promise.resolve(
+            new Response(JSON.stringify({ member: { ...member, revokedAt: 2000 } }), {
+              status: 200,
+            }),
+          );
+        }
+        if (method === "GET" && url === "/api/jars") {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                jars: [{ jar, role: "owner", members: [], pendingApprovalsCount: 0 }],
+              }),
+              { status: 200 },
+            ),
+          );
+        }
+        if (method === "POST" && url === "/api/jars") {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({ jar, role: "owner", members: [], pendingApprovalsCount: 0 }),
+              { status: 201 },
+            ),
+          );
+        }
+        if (method === "PATCH" && url === "/api/jars/jar-charlie/archive") {
+          return Promise.resolve(
+            new Response(JSON.stringify({ jar: { ...jar, status: "archived" } }), { status: 200 }),
+          );
+        }
+        if (method === "POST" && url === "/api/jars/jar-charlie/members") {
+          const added = {
+            jarId: "jar-charlie",
+            memberId: "member-dana",
+            role: "organizer",
+            createdAt: 2000,
+          };
+          return Promise.resolve(
+            new Response(JSON.stringify({ member: added, members: [added], version: 2 }), {
+              status: 201,
+            }),
+          );
+        }
+        if (method === "DELETE" && url === "/api/jars/jar-charlie/members/member-dana") {
+          return Promise.resolve(
+            new Response(JSON.stringify({ removed: true, members: [], version: 3 }), {
+              status: 200,
+            }),
+          );
+        }
+        if (method === "GET" && url === "/api/jars/jar-charlie/sync?includeInactive=true") {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                initialized: true,
+                jar,
+                role: "owner",
+                members: [],
+                household: {
+                  assignerSlot: "member_a",
+                  balance: 0,
+                  keyFingerprint: jar.keyFingerprint,
+                  encryptedProfile: envelope,
+                  timezone: "UTC",
+                  pausedAt: null,
+                  pinnedRewardId: null,
+                  version: 1,
+                  updatedAt: 1000,
+                },
+                quests: [],
+                rules: [],
+                makeups: [],
+                rewards: [],
+                redemptions: [],
+                themes: [],
+                activity: { entries: [], hasMore: false },
+              }),
+              { status: 200 },
+            ),
+          );
+        }
+        return Promise.resolve(
+          new Response(JSON.stringify({ deleted: true, jarId: "jar-charlie" }), { status: 200 }),
+        );
+      },
+    });
+
+    expect((await client.listMembers()).members).toHaveLength(1);
+    expect(
+      (await client.inviteMember({ email: "charlie@home.test", canCreateJars: true })).member.id,
+    ).toBe("member-charlie");
+    expect(
+      (await client.updateMemberPermissions("member-charlie", { canCreateJars: true })).member
+        .canCreateJars,
+    ).toBe(true);
+    expect((await client.revokeMember("member-charlie")).member.revokedAt).toBe(2000);
+    expect((await client.listJars()).jars).toHaveLength(1);
+    expect(
+      (
+        await client.createJar({
+          id: "jar-charlie",
+          earnerEmail: "charlie@home.test",
+          keyFingerprint: jar.keyFingerprint,
+          encryptedProfile: envelope,
+          timezone: "UTC",
+        })
+      ).jar.id,
+    ).toBe("jar-charlie");
+    expect((await client.archiveJar("jar-charlie", true)).jar.status).toBe("archived");
+    expect((await client.addJarMember("jar-charlie", { memberId: "member-dana" })).version).toBe(2);
+    expect((await client.removeJarMember("jar-charlie", "member-dana")).removed).toBe(true);
+    expect(
+      (await client.syncJarWorkspace("jar-charlie", { includeInactiveRewards: true })).jar.id,
+    ).toBe("jar-charlie");
+    expect((await client.deleteJar("jar-charlie")).deleted).toBe(true);
+
+    expect(captured.map((entry) => `${entry.method} ${entry.url}`)).toEqual([
+      "GET /api/members",
+      "POST /api/members",
+      "PATCH /api/members/member-charlie",
+      "DELETE /api/members/member-charlie",
+      "GET /api/jars",
+      "POST /api/jars",
+      "PATCH /api/jars/jar-charlie/archive",
+      "POST /api/jars/jar-charlie/members",
+      "DELETE /api/jars/jar-charlie/members/member-dana",
+      "GET /api/jars/jar-charlie/sync?includeInactive=true",
+      "DELETE /api/jars/jar-charlie",
+    ]);
+  });
 });

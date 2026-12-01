@@ -32,6 +32,13 @@ import {
   type RoleSwapBalanceMode,
 } from "../../shared/domain/household/household";
 import type { AuthenticatedMember, MemberSlot } from "../../shared/domain/household/member-slot";
+import {
+  actorSlotForJarRole,
+  isJarOrganizerRole,
+  PRIMARY_JAR_ID,
+  type InstanceMember,
+  type JarSummary,
+} from "../../shared/domain/jars/jar";
 import { validateMakeupPayload, validatePointsRestored } from "../../shared/domain/makeups/makeup";
 import {
   SUBSCRIBABLE_NOTIFICATION_EVENTS,
@@ -57,8 +64,10 @@ import {
   type CacheMaintenancePort,
   type CipherPort,
   type ClientApiPort,
+  type CreateNewJarInput,
   type DecryptedActivityItem,
   type DecryptedHouseRuleItem,
+  type DecryptedJarSummaryItem,
   type DecryptedMakeupItem,
   type DecryptedQuestItem,
   type DecryptedRedemptionItem,
@@ -99,7 +108,7 @@ import {
   createWorkspaceCodec,
   makeupNoteAad,
   makeupPayloadAad,
-  PROFILE_AAD,
+  profileAad,
   questNoteAad,
   questPayloadAad,
   redemptionAad,
@@ -117,6 +126,7 @@ const DEFAULT_QUIET_HOURS: QuietHoursConfig = {
 
 type SessionView =
   | { readonly kind: "uninitialized" }
+  | { readonly kind: "no_jars" }
   | { readonly kind: "needs_pairing"; readonly household: HouseholdSnapshot }
   | {
       readonly kind: "ready";
@@ -127,6 +137,11 @@ type SessionView =
 export interface AppStateSnapshot {
   readonly member: AuthenticatedMember | null;
   readonly session: SessionView | null;
+  readonly jars: readonly DecryptedJarSummaryItem[];
+  readonly activeJarId: string;
+  readonly activeJarSummary: DecryptedJarSummaryItem | null;
+  readonly instanceMembers: readonly InstanceMember[];
+  readonly loadingMembers: boolean;
   readonly activityItems: readonly DecryptedActivityItem[];
   readonly activityHasMore: boolean;
   readonly loadingActivity: boolean;
@@ -179,6 +194,24 @@ export interface AppController {
   generatePairingQr(): Promise<string | null>;
   exportHouseholdJson(): string | null;
   switchDevMember(slot: MemberSlot): Promise<void>;
+  selectJar(jarId: string): Promise<void>;
+  createNewJar(
+    input: CreateNewJarInput,
+  ): Promise<{ readonly jarId: string; readonly backupCode: string } | null>;
+  setJarArchived(jarId: string, archived: boolean): Promise<boolean>;
+  deleteJar(jarId: string): Promise<boolean>;
+  addCoOrganizer(
+    jarId: string,
+    input: { readonly memberId?: string; readonly email?: string },
+  ): Promise<boolean>;
+  removeCoOrganizer(jarId: string, memberId: string): Promise<boolean>;
+  loadInstanceMembers(): Promise<void>;
+  inviteInstanceMember(input: {
+    readonly email: string;
+    readonly canCreateJars?: boolean;
+  }): Promise<boolean>;
+  setMemberCanCreateJars(memberId: string, canCreateJars: boolean): Promise<boolean>;
+  revokeInstanceMember(memberId: string): Promise<boolean>;
   initializeHousehold(assignerSlot: MemberSlot, profile?: HouseholdProfile): Promise<boolean>;
   pairWithKeyInput(rawInput: string): Promise<boolean>;
   updateProfile(profile: HouseholdProfile): Promise<boolean>;
@@ -293,8 +326,49 @@ const EMPTY_WEEKLY_RECAP: WeeklyRecapSummary = {
   hasActivity: false,
 };
 
-function keyScopeFor(member: AuthenticatedMember): string {
+function jarKeyScopeFor(member: AuthenticatedMember, jarId: string): string {
+  if (member.devMode) {
+    const id = member.memberId ?? member.slot;
+    return `dev:${id}:jar:${jarId}`;
+  }
+  return `jar:${jarId}`;
+}
+
+function legacyPrimaryKeyScopeFor(member: AuthenticatedMember): string {
   return member.devMode ? `dev:${member.slot}` : "household-key";
+}
+
+function jarDataScopeFor(member: AuthenticatedMember, jarId: string): string {
+  const id = member.memberId ?? member.slot;
+  return member.devMode ? `dev:${id}:jar:${jarId}` : `member:${id}:jar:${jarId}`;
+}
+
+function fallbackTitleForJar(
+  summary: JarSummary,
+  membersDirectory: readonly InstanceMember[],
+): string {
+  const earner = membersDirectory.find((item) => item.id === summary.jar.earnerMemberId);
+  if (earner !== undefined) {
+    const localPart = earner.email.split("@")[0]?.trim() ?? "";
+    if (localPart.length > 0) {
+      const label = localPart.charAt(0).toUpperCase() + localPart.slice(1);
+      return `${label}'s Jar`;
+    }
+  }
+  return summary.jar.id === PRIMARY_JAR_ID ? "Household Jar" : "Shared Jar";
+}
+
+function countPendingApprovals(
+  quests: readonly DecryptedQuestItem[],
+  makeups: readonly DecryptedMakeupItem[],
+  redemptions: readonly DecryptedRedemptionItem[],
+): number {
+  const pendingQuests = quests.filter((item) => item.quest.status === "pending_approval").length;
+  const pendingMakeups = makeups.filter((item) => item.makeup.status === "pending_signoff").length;
+  const pendingRedemptions = redemptions.filter(
+    (item) => item.redemption.status === "pending",
+  ).length;
+  return pendingQuests + pendingMakeups + pendingRedemptions;
 }
 
 function errorText(error: unknown, fallback: string): string {
@@ -339,6 +413,11 @@ export function createAppController(deps: AppControllerDeps): AppController {
   let state: AppStateSnapshot = {
     member: null,
     session: null,
+    jars: [],
+    activeJarId: PRIMARY_JAR_ID,
+    activeJarSummary: null,
+    instanceMembers: [],
+    loadingMembers: false,
     ...EMPTY_COLLECTIONS,
     loadingActivity: false,
     loadingQuests: false,
@@ -372,9 +451,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
   };
 
   function setState(patch: Partial<AppStateSnapshot>): void {
-    const next = { ...state, ...patch };
+    let next: AppStateSnapshot = { ...state, ...patch };
     if (patch.activityItems !== undefined || patch.questItems !== undefined) {
-      state = {
+      next = {
         ...next,
         weeklyRecap: computeWeeklyRecap({
           entries: next.activityItems.map((item) => item.entry),
@@ -382,12 +461,92 @@ export function createAppController(deps: AppControllerDeps): AppController {
           nowMs: nowFn(),
         }),
       };
-    } else {
-      state = next;
     }
+
+    if (
+      patch.jars === undefined &&
+      patch.activeJarSummary === undefined &&
+      next.session?.kind === "ready" &&
+      next.activeJarSummary !== null &&
+      (patch.session !== undefined ||
+        patch.questItems !== undefined ||
+        patch.makeupItems !== undefined ||
+        patch.redemptionItems !== undefined)
+    ) {
+      const readySession = next.session;
+      const pendingApprovalsCount = countPendingApprovals(
+        next.questItems,
+        next.makeupItems,
+        next.redemptionItems,
+      );
+      const updatedSummary: DecryptedJarSummaryItem = {
+        ...next.activeJarSummary,
+        jar: {
+          ...next.activeJarSummary.jar,
+          balance: readySession.household.balance,
+          pausedAt: readySession.household.pausedAt,
+          pinnedRewardId: readySession.household.pinnedRewardId,
+          version: readySession.household.version,
+          updatedAt: readySession.household.updatedAt,
+          encryptedProfile: readySession.household.encryptedProfile,
+        },
+        profile: readySession.profile,
+        needsPairing: false,
+        pendingApprovalsCount,
+      };
+      next = {
+        ...next,
+        activeJarSummary: updatedSummary,
+        jars: next.jars.map((item) =>
+          item.jar.id === updatedSummary.jar.id ? updatedSummary : item,
+        ),
+      };
+    }
+
+    state = next;
     for (const listener of listeners) {
       listener(state);
     }
+  }
+
+  async function loadJarKey(
+    member: AuthenticatedMember,
+    jarId: string,
+  ): Promise<Uint8Array | null> {
+    const scoped = await deps.keyStore.loadKey(jarKeyScopeFor(member, jarId));
+    if (scoped !== null) {
+      return scoped;
+    }
+    if (jarId === PRIMARY_JAR_ID) {
+      return deps.keyStore.loadKey(legacyPrimaryKeyScopeFor(member));
+    }
+    return null;
+  }
+
+  function isActiveJarArchived(): boolean {
+    return state.activeJarSummary?.jar.status === "archived";
+  }
+
+  function guardNotArchived(): boolean {
+    if (isActiveJarArchived()) {
+      setState({ errorMessage: "This Jar is archived and read-only." });
+      return false;
+    }
+    return true;
+  }
+
+  function effectiveActorSlot(): MemberSlot {
+    if (state.activeJarSummary !== null) {
+      return actorSlotForJarRole(state.activeJarSummary.jar, state.activeJarSummary.role);
+    }
+    return state.member?.slot ?? "member_a";
+  }
+
+  function currentMemberIsAssigner(assignerSlot: MemberSlot): boolean {
+    if (state.activeJarSummary !== null) {
+      return isJarOrganizerRole(state.activeJarSummary.role);
+    }
+    return state.member !== null && state.member.slot === assignerSlot;
   }
 
   function applyReconciledTheme(
@@ -451,55 +610,74 @@ export function createAppController(deps: AppControllerDeps): AppController {
     await deps.offlineQueue.save(scope, rawKey, items);
   }
 
-  async function dispatchQueuedPayload(payload: OfflineMutationPayload): Promise<void> {
+  async function dispatchQueuedPayload(
+    jarId: string,
+    payload: OfflineMutationPayload,
+  ): Promise<void> {
     switch (payload.kind) {
       case "adjust_points":
-        await deps.api.adjustPoints({
-          kind: payload.adjustmentKind,
-          amount: payload.amount,
-          entryId: payload.entryId,
-          encryptedMeta: payload.encryptedMeta,
-          idempotencyKey: payload.idempotencyKey,
-        });
+        await deps.api.adjustPoints(
+          {
+            kind: payload.adjustmentKind,
+            amount: payload.amount,
+            entryId: payload.entryId,
+            encryptedMeta: payload.encryptedMeta,
+            idempotencyKey: payload.idempotencyKey,
+          },
+          jarId,
+        );
         return;
       case "complete_quest":
-        await deps.api.completeQuest(payload.questId, {
-          entryId: payload.entryId,
-          submissionId: payload.submissionId,
-          encryptedNote: payload.encryptedNote,
-          encryptedActivityMeta: payload.encryptedActivityMeta,
-          idempotencyKey: payload.idempotencyKey,
-        });
+        await deps.api.completeQuest(
+          payload.questId,
+          {
+            entryId: payload.entryId,
+            submissionId: payload.submissionId,
+            encryptedNote: payload.encryptedNote,
+            encryptedActivityMeta: payload.encryptedActivityMeta,
+            idempotencyKey: payload.idempotencyKey,
+          },
+          jarId,
+        );
         return;
       case "approve_quest":
-        await deps.api.approveQuest(payload.questId, {
-          entryId: payload.entryId,
-          encryptedApprovalNote: payload.encryptedApprovalNote,
-          encryptedActivityMeta: payload.encryptedActivityMeta,
-          idempotencyKey: payload.idempotencyKey,
-        });
+        await deps.api.approveQuest(
+          payload.questId,
+          {
+            entryId: payload.entryId,
+            encryptedApprovalNote: payload.encryptedApprovalNote,
+            encryptedActivityMeta: payload.encryptedActivityMeta,
+            idempotencyKey: payload.idempotencyKey,
+          },
+          jarId,
+        );
         return;
       case "redeem_reward":
-        await deps.api.redeemReward(payload.rewardId, {
-          redemptionId: payload.redemptionId,
-          entryId: payload.entryId,
-          encryptedSnapshot: payload.encryptedSnapshot,
-          encryptedActivityMeta: payload.encryptedActivityMeta,
-          idempotencyKey: payload.idempotencyKey,
-        });
+        await deps.api.redeemReward(
+          payload.rewardId,
+          {
+            redemptionId: payload.redemptionId,
+            entryId: payload.entryId,
+            encryptedSnapshot: payload.encryptedSnapshot,
+            encryptedActivityMeta: payload.encryptedActivityMeta,
+            idempotencyKey: payload.idempotencyKey,
+          },
+          jarId,
+        );
         return;
     }
   }
 
   async function replayOfflineQueue(
     member: AuthenticatedMember,
+    jarId: string,
     rawKey: Uint8Array,
     epoch: number,
   ): Promise<boolean> {
     if (isReplaying) {
       return false;
     }
-    const scope = keyScopeFor(member);
+    const scope = jarDataScopeFor(member, jarId);
     const loaded = await deps.offlineQueue.load(scope, rawKey);
     if (epoch !== requestEpoch) {
       return false;
@@ -522,7 +700,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
           continue;
         }
         try {
-          await dispatchQueuedPayload(item.payload);
+          await dispatchQueuedPayload(jarId, item.payload);
           working = working.filter((entry) => entry.id !== item.id);
           await persistQueue(scope, rawKey, working);
         } catch (error) {
@@ -572,9 +750,13 @@ export function createAppController(deps: AppControllerDeps): AppController {
     if (state.member === null || state.session?.kind !== "ready" || currentRawKey === null) {
       return false;
     }
+    if (!guardNotArchived()) {
+      return false;
+    }
     const member = state.member;
+    const jarId = state.activeJarId;
     const rawKey = currentRawKey;
-    const scope = keyScopeFor(member);
+    const scope = jarDataScopeFor(member, jarId);
     const profile = state.session.profile;
     const now = nowFn();
     const baseWorkspace: OptimisticWorkspaceState = {
@@ -656,19 +838,20 @@ export function createAppController(deps: AppControllerDeps): AppController {
     return requestEpoch;
   }
 
-  function currentMemberIsAssigner(assignerSlot: MemberSlot): boolean {
-    return state.member !== null && state.member.slot === assignerSlot;
-  }
-
   async function persistOfflineCache(): Promise<void> {
     if (state.member === null || state.session?.kind !== "ready" || currentRawKey === null) {
       return;
     }
     const now = nowFn();
+    const jarId = state.activeJarId;
     deps.offlineCache.saveLastMember(state.member);
+    deps.offlineCache.saveActiveJarId(jarId);
     try {
-      await deps.offlineCache.save(keyScopeFor(state.member), currentRawKey, {
+      await deps.offlineCache.save(jarDataScopeFor(state.member, jarId), currentRawKey, {
         member: state.member,
+        jarId,
+        ...(state.activeJarSummary !== null ? { jarSummary: state.activeJarSummary } : {}),
+        ...(state.jars.length > 0 ? { jars: state.jars } : {}),
         household: state.session.household,
         profile: state.session.profile,
         quests: state.questItems,
@@ -687,16 +870,15 @@ export function createAppController(deps: AppControllerDeps): AppController {
     }
   }
 
-  async function tryRestoreOfflineCache(): Promise<boolean> {
-    const lastMember = deps.offlineCache.loadLastMember();
-    if (lastMember === null) {
-      return false;
-    }
-    const scope = keyScopeFor(lastMember);
-    const rawKey = await deps.keyStore.loadKey(scope);
+  async function tryRestoreOfflineCacheForJar(
+    member: AuthenticatedMember,
+    jarId: string,
+  ): Promise<boolean> {
+    const rawKey = await loadJarKey(member, jarId);
     if (rawKey === null) {
       return false;
     }
+    const scope = jarDataScopeFor(member, jarId);
     const snapshot = await deps.offlineCache.load(scope, rawKey);
     if (snapshot === null) {
       return false;
@@ -710,8 +892,14 @@ export function createAppController(deps: AppControllerDeps): AppController {
         : (snapshot.localCustomThemes ?? []);
     const sharedThemes = snapshot.sharedCustomThemes ?? [];
     const themePatch = applyReconciledTheme(state.activeThemeSelection, localThemes, sharedThemes);
+    const nextJars = snapshot.jars ?? state.jars;
+    const nextActiveSummary =
+      snapshot.jarSummary ?? nextJars.find((item) => item.jar.id === jarId) ?? null;
     setState({
       member: snapshot.member,
+      activeJarId: jarId,
+      activeJarSummary: nextActiveSummary,
+      jars: nextJars,
       session: {
         kind: "ready",
         household: snapshot.household,
@@ -734,10 +922,78 @@ export function createAppController(deps: AppControllerDeps): AppController {
     return true;
   }
 
+  async function tryRestoreOfflineCache(): Promise<boolean> {
+    const lastMember = deps.offlineCache.loadLastMember();
+    if (lastMember === null) {
+      return false;
+    }
+    const preferredJarId = deps.offlineCache.loadActiveJarId() ?? PRIMARY_JAR_ID;
+    const restoredPreferred = await tryRestoreOfflineCacheForJar(lastMember, preferredJarId);
+    if (restoredPreferred) {
+      return true;
+    }
+    if (preferredJarId !== PRIMARY_JAR_ID) {
+      return tryRestoreOfflineCacheForJar(lastMember, PRIMARY_JAR_ID);
+    }
+    return false;
+  }
+
+  async function decryptJarSummaries(
+    member: AuthenticatedMember,
+    summaries: readonly JarSummary[],
+    membersDirectory: readonly InstanceMember[],
+  ): Promise<readonly DecryptedJarSummaryItem[]> {
+    const items: DecryptedJarSummaryItem[] = [];
+    for (const summary of summaries) {
+      const fallbackTitle = fallbackTitleForJar(summary, membersDirectory);
+      let decryptedProfile: HouseholdProfile | null = null;
+      const rawKey = await loadJarKey(member, summary.jar.id);
+      if (rawKey !== null) {
+        const fingerprint = await deps.cipher.computeFingerprint(rawKey);
+        if (fingerprint === summary.jar.keyFingerprint) {
+          try {
+            decryptedProfile = await codec.decryptProfile(
+              rawKey,
+              summary.jar.encryptedProfile,
+              summary.jar.id,
+            );
+          } catch (_error) {
+            decryptedProfile = null;
+          }
+        }
+      }
+      items.push({
+        jar: summary.jar,
+        role: summary.role,
+        members: summary.members,
+        pendingApprovalsCount: summary.pendingApprovalsCount,
+        profile: decryptedProfile,
+        needsPairing: decryptedProfile === null,
+        fallbackTitle,
+      });
+    }
+    return items;
+  }
+
+  async function fetchInstanceMembersBestEffort(
+    member: AuthenticatedMember,
+  ): Promise<readonly InstanceMember[]> {
+    if (member.isAdmin !== true && member.canCreateJars !== true) {
+      return [];
+    }
+    try {
+      const dto = await deps.api.listMembers();
+      return dto.members;
+    } catch (_error) {
+      return state.instanceMembers;
+    }
+  }
+
   async function decryptSyncCollections(
     rawKey: Uint8Array,
     syncDto: Extract<SyncStateDto, { readonly initialized: true }>,
     includeInactiveRewards: boolean,
+    jarId: string,
   ): Promise<{
     readonly questItems: readonly DecryptedQuestItem[];
     readonly ruleItems: readonly DecryptedHouseRuleItem[];
@@ -760,13 +1016,13 @@ export function createAppController(deps: AppControllerDeps): AppController {
       activityItems,
       sharedCustomThemes,
     ] = await Promise.all([
-      codec.decryptQuests(rawKey, syncDto.quests),
-      codec.decryptHouseRules(rawKey, syncDto.rules),
-      codec.decryptMakeups(rawKey, syncDto.makeups),
-      codec.decryptRewards(rawKey, visibleRewards),
-      codec.decryptRedemptions(rawKey, syncDto.redemptions),
-      codec.decryptActivityEntries(rawKey, syncDto.activity.entries),
-      codec.decryptCustomThemes(rawKey, syncDto.themes),
+      codec.decryptQuests(rawKey, syncDto.quests, jarId),
+      codec.decryptHouseRules(rawKey, syncDto.rules, jarId),
+      codec.decryptMakeups(rawKey, syncDto.makeups, jarId),
+      codec.decryptRewards(rawKey, visibleRewards, jarId),
+      codec.decryptRedemptions(rawKey, syncDto.redemptions, jarId),
+      codec.decryptActivityEntries(rawKey, syncDto.activity.entries, jarId),
+      codec.decryptCustomThemes(rawKey, syncDto.themes, jarId),
     ]);
     return {
       questItems,
@@ -780,37 +1036,19 @@ export function createAppController(deps: AppControllerDeps): AppController {
     };
   }
 
-  async function resolveAndApplySync(
-    member: AuthenticatedMember,
-    epoch: number,
-    options: { readonly clearCollectionsWhenNotReady: boolean },
-  ): Promise<void> {
-    const syncDto = await deps.api.syncWorkspace({
-      includeInactiveRewards: true,
-      activityLimit: DEFAULT_ACTIVITY_LIMIT,
-    });
-    if (epoch !== requestEpoch) {
-      return;
-    }
-
-    if (!syncDto.initialized) {
-      currentRawKey = null;
-      setQueueState([]);
-      const themePatch = options.clearCollectionsWhenNotReady
-        ? applyReconciledTheme(state.activeThemeSelection, state.localCustomThemes, [])
-        : {};
-      setState({
-        member,
-        session: { kind: "uninitialized" },
-        isOffline: false,
-        undoableAdjustment: null,
-        ...(options.clearCollectionsWhenNotReady ? EMPTY_COLLECTIONS : {}),
-        ...themePatch,
-      });
-      return;
-    }
-
-    const storedKey = await deps.keyStore.loadKey(keyScopeFor(member));
+  async function applyDecryptedSync(options: {
+    readonly member: AuthenticatedMember;
+    readonly jarId: string;
+    readonly jarSummary: DecryptedJarSummaryItem | null;
+    readonly jars: readonly DecryptedJarSummaryItem[];
+    readonly instanceMembers: readonly InstanceMember[];
+    readonly syncDto: Extract<SyncStateDto, { readonly initialized: true }>;
+    readonly epoch: number;
+    readonly clearCollectionsWhenNotReady: boolean;
+  }): Promise<void> {
+    const { member, jarId, jars, instanceMembers, epoch } = options;
+    const activeSummary = options.jarSummary;
+    const storedKey = await loadJarKey(member, jarId);
     if (epoch !== requestEpoch) {
       return;
     }
@@ -819,7 +1057,11 @@ export function createAppController(deps: AppControllerDeps): AppController {
       setQueueState([]);
       setState({
         member,
-        session: { kind: "needs_pairing", household: syncDto.household },
+        activeJarId: jarId,
+        activeJarSummary: activeSummary,
+        jars,
+        instanceMembers,
+        session: { kind: "needs_pairing", household: options.syncDto.household },
         isOffline: false,
         undoableAdjustment: null,
         ...(options.clearCollectionsWhenNotReady ? EMPTY_COLLECTIONS : {}),
@@ -831,12 +1073,16 @@ export function createAppController(deps: AppControllerDeps): AppController {
     if (epoch !== requestEpoch) {
       return;
     }
-    if (fingerprint !== syncDto.household.keyFingerprint) {
+    if (fingerprint !== options.syncDto.household.keyFingerprint) {
       currentRawKey = null;
       setQueueState([]);
       setState({
         member,
-        session: { kind: "needs_pairing", household: syncDto.household },
+        activeJarId: jarId,
+        activeJarSummary: activeSummary,
+        jars,
+        instanceMembers,
+        session: { kind: "needs_pairing", household: options.syncDto.household },
         isOffline: false,
         undoableAdjustment: null,
         ...(options.clearCollectionsWhenNotReady ? EMPTY_COLLECTIONS : {}),
@@ -844,25 +1090,31 @@ export function createAppController(deps: AppControllerDeps): AppController {
       return;
     }
 
-    const queued = await deps.offlineQueue.load(keyScopeFor(member), storedKey);
+    const queued = await deps.offlineQueue.load(jarDataScopeFor(member, jarId), storedKey);
     if (epoch !== requestEpoch) {
       return;
     }
     setQueueState(queued);
 
-    let effectiveSyncDto = syncDto;
+    let effectiveSyncDto: Extract<SyncStateDto, { readonly initialized: true }> = options.syncDto;
     let wentOffline = false;
     if (queued.some((item) => item.status === "pending")) {
-      wentOffline = await replayOfflineQueue(member, storedKey, epoch);
+      wentOffline = await replayOfflineQueue(member, jarId, storedKey, epoch);
       if (epoch !== requestEpoch) {
         return;
       }
       if (!wentOffline) {
         try {
-          const refreshed = await deps.api.syncWorkspace({
-            includeInactiveRewards: true,
-            activityLimit: DEFAULT_ACTIVITY_LIMIT,
-          });
+          const refreshed =
+            activeSummary !== null
+              ? await deps.api.syncJarWorkspace(jarId, {
+                  includeInactiveRewards: true,
+                  activityLimit: DEFAULT_ACTIVITY_LIMIT,
+                })
+              : await deps.api.syncWorkspace({
+                  includeInactiveRewards: true,
+                  activityLimit: DEFAULT_ACTIVITY_LIMIT,
+                });
           if (epoch !== requestEpoch) {
             return;
           }
@@ -887,13 +1139,13 @@ export function createAppController(deps: AppControllerDeps): AppController {
       loadingActivity: true,
     });
     try {
+      const includeInactiveRewards =
+        activeSummary !== null
+          ? isJarOrganizerRole(activeSummary.role)
+          : member.slot === effectiveSyncDto.household.assignerSlot;
       const [profile, collections] = await Promise.all([
-        codec.decryptProfile(storedKey, effectiveSyncDto.household.encryptedProfile),
-        decryptSyncCollections(
-          storedKey,
-          effectiveSyncDto,
-          member.slot === effectiveSyncDto.household.assignerSlot,
-        ),
+        codec.decryptProfile(storedKey, effectiveSyncDto.household.encryptedProfile, jarId),
+        decryptSyncCollections(storedKey, effectiveSyncDto, includeInactiveRewards, jarId),
       ]);
       if (epoch !== requestEpoch) {
         return;
@@ -911,6 +1163,34 @@ export function createAppController(deps: AppControllerDeps): AppController {
           : baseWorkspace;
 
       currentRawKey = storedKey;
+      const pendingApprovalsCount = countPendingApprovals(
+        overlaid.questItems,
+        collections.makeupItems,
+        overlaid.redemptionItems,
+      );
+      let updatedSummary: DecryptedJarSummaryItem | null = activeSummary;
+      if (updatedSummary !== null) {
+        updatedSummary = {
+          ...updatedSummary,
+          jar: {
+            ...updatedSummary.jar,
+            balance: overlaid.household.balance,
+            pausedAt: overlaid.household.pausedAt,
+            pinnedRewardId: overlaid.household.pinnedRewardId,
+            version: overlaid.household.version,
+            updatedAt: overlaid.household.updatedAt,
+            encryptedProfile: overlaid.household.encryptedProfile,
+          },
+          profile,
+          needsPairing: false,
+          pendingApprovalsCount,
+        };
+      }
+      const nextJars: readonly DecryptedJarSummaryItem[] =
+        updatedSummary !== null
+          ? jars.map((item) => (item.jar.id === updatedSummary.jar.id ? updatedSummary : item))
+          : jars;
+
       const themePatch = applyReconciledTheme(
         state.activeThemeSelection,
         state.localCustomThemes,
@@ -918,6 +1198,10 @@ export function createAppController(deps: AppControllerDeps): AppController {
       );
       setState({
         member,
+        activeJarId: jarId,
+        activeJarSummary: updatedSummary,
+        jars: nextJars,
+        instanceMembers,
         session: {
           kind: "ready",
           household: overlaid.household,
@@ -949,6 +1233,171 @@ export function createAppController(deps: AppControllerDeps): AppController {
     }
   }
 
+  async function resolveAndApplySync(
+    member: AuthenticatedMember,
+    epoch: number,
+    options: {
+      readonly clearCollectionsWhenNotReady: boolean;
+      readonly preferredJarId?: string;
+      readonly skipJarListIfEmpty?: boolean;
+    },
+  ): Promise<void> {
+    if (
+      options.skipJarListIfEmpty === true &&
+      state.jars.length === 0 &&
+      state.activeJarSummary === null
+    ) {
+      const syncDto = await deps.api.syncWorkspace({
+        includeInactiveRewards: true,
+        activityLimit: DEFAULT_ACTIVITY_LIMIT,
+      });
+      if (epoch !== requestEpoch) {
+        return;
+      }
+      if (!syncDto.initialized) {
+        currentRawKey = null;
+        setQueueState([]);
+        setState({
+          member,
+          activeJarId: PRIMARY_JAR_ID,
+          activeJarSummary: null,
+          jars: [],
+          session: { kind: "uninitialized" },
+          isOffline: false,
+          undoableAdjustment: null,
+          ...(options.clearCollectionsWhenNotReady ? EMPTY_COLLECTIONS : {}),
+        });
+        return;
+      }
+      await applyDecryptedSync({
+        member,
+        jarId: PRIMARY_JAR_ID,
+        jarSummary: null,
+        jars: [],
+        instanceMembers: state.instanceMembers,
+        syncDto,
+        epoch,
+        clearCollectionsWhenNotReady: options.clearCollectionsWhenNotReady,
+      });
+      return;
+    }
+
+    const [membersDirectory, jarListDto] = await Promise.all([
+      fetchInstanceMembersBestEffort(member),
+      deps.api.listJars(),
+    ]);
+    if (epoch !== requestEpoch) {
+      return;
+    }
+
+    const decryptedJars = await decryptJarSummaries(member, jarListDto.jars, membersDirectory);
+    if (epoch !== requestEpoch) {
+      return;
+    }
+
+    if (decryptedJars.length > 0) {
+      const requestedJarId =
+        options.preferredJarId ?? deps.offlineCache.loadActiveJarId() ?? state.activeJarId;
+      const chosenSummary =
+        decryptedJars.find((item) => item.jar.id === requestedJarId) ??
+        decryptedJars.find((item) => item.jar.id === PRIMARY_JAR_ID) ??
+        decryptedJars.find((item) => item.jar.status === "active") ??
+        decryptedJars[0];
+      if (chosenSummary === undefined) {
+        return;
+      }
+      deps.offlineCache.saveActiveJarId(chosenSummary.jar.id);
+      const jarSync = await deps.api.syncJarWorkspace(chosenSummary.jar.id, {
+        includeInactiveRewards: true,
+        activityLimit: DEFAULT_ACTIVITY_LIMIT,
+      });
+      if (epoch !== requestEpoch) {
+        return;
+      }
+      const refreshedSummary: DecryptedJarSummaryItem = {
+        ...chosenSummary,
+        jar: jarSync.jar,
+        role: jarSync.role,
+        members: jarSync.members,
+      };
+      const refreshedJars = decryptedJars.map((item) =>
+        item.jar.id === refreshedSummary.jar.id ? refreshedSummary : item,
+      );
+      await applyDecryptedSync({
+        member,
+        jarId: refreshedSummary.jar.id,
+        jarSummary: refreshedSummary,
+        jars: refreshedJars,
+        instanceMembers: membersDirectory,
+        syncDto: jarSync,
+        epoch,
+        clearCollectionsWhenNotReady: options.clearCollectionsWhenNotReady,
+      });
+      return;
+    }
+
+    const syncDto = await deps.api.syncWorkspace({
+      includeInactiveRewards: true,
+      activityLimit: DEFAULT_ACTIVITY_LIMIT,
+    });
+    if (epoch !== requestEpoch) {
+      return;
+    }
+
+    if (!syncDto.initialized) {
+      currentRawKey = null;
+      setQueueState([]);
+      const themePatch = options.clearCollectionsWhenNotReady
+        ? applyReconciledTheme(state.activeThemeSelection, state.localCustomThemes, [])
+        : {};
+      setState({
+        member,
+        activeJarId: PRIMARY_JAR_ID,
+        activeJarSummary: null,
+        jars: [],
+        instanceMembers: membersDirectory,
+        session: { kind: "uninitialized" },
+        isOffline: false,
+        undoableAdjustment: null,
+        ...(options.clearCollectionsWhenNotReady ? EMPTY_COLLECTIONS : {}),
+        ...themePatch,
+      });
+      return;
+    }
+
+    const isLegacySlotMember =
+      member.memberId === undefined ||
+      member.memberId === "member_a" ||
+      member.memberId === "member_b";
+    if (!isLegacySlotMember) {
+      currentRawKey = null;
+      setQueueState([]);
+      setState({
+        member,
+        activeJarId: PRIMARY_JAR_ID,
+        activeJarSummary: null,
+        jars: [],
+        instanceMembers: membersDirectory,
+        session: { kind: "no_jars" },
+        isOffline: false,
+        undoableAdjustment: null,
+        ...(options.clearCollectionsWhenNotReady ? EMPTY_COLLECTIONS : {}),
+      });
+      return;
+    }
+
+    await applyDecryptedSync({
+      member,
+      jarId: PRIMARY_JAR_ID,
+      jarSummary: null,
+      jars: [],
+      instanceMembers: membersDirectory,
+      syncDto,
+      epoch,
+      clearCollectionsWhenNotReady: options.clearCollectionsWhenNotReady,
+    });
+  }
+
   async function syncWorkspaceOrPersistCache(
     rawKey: Uint8Array,
     assignerSlot: MemberSlot,
@@ -966,6 +1415,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
     includeInactiveRewards: boolean,
     epoch: number,
   ): Promise<boolean> {
+    const jarId = state.activeJarId;
     setState({
       loadingQuests: true,
       loadingRules: true,
@@ -974,14 +1424,25 @@ export function createAppController(deps: AppControllerDeps): AppController {
       loadingActivity: true,
     });
     try {
-      const syncDto = await deps.api.syncWorkspace({
-        includeInactiveRewards,
-        activityLimit: DEFAULT_ACTIVITY_LIMIT,
-      });
+      const syncDto =
+        state.activeJarSummary !== null
+          ? await deps.api.syncJarWorkspace(jarId, {
+              includeInactiveRewards,
+              activityLimit: DEFAULT_ACTIVITY_LIMIT,
+            })
+          : await deps.api.syncWorkspace({
+              includeInactiveRewards,
+              activityLimit: DEFAULT_ACTIVITY_LIMIT,
+            });
       if (!syncDto.initialized) {
         return false;
       }
-      const collections = await decryptSyncCollections(rawKey, syncDto, includeInactiveRewards);
+      const collections = await decryptSyncCollections(
+        rawKey,
+        syncDto,
+        includeInactiveRewards,
+        jarId,
+      );
       if (epoch !== requestEpoch) {
         return false;
       }
@@ -1018,6 +1479,20 @@ export function createAppController(deps: AppControllerDeps): AppController {
     }
   }
 
+  async function refreshJarsList(
+    member: AuthenticatedMember,
+    membersDirectory: readonly InstanceMember[] = state.instanceMembers,
+  ): Promise<readonly DecryptedJarSummaryItem[]> {
+    const jarListDto = await deps.api.listJars();
+    const decrypted = await decryptJarSummaries(member, jarListDto.jars, membersDirectory);
+    const activeSummary = decrypted.find((item) => item.jar.id === state.activeJarId) ?? null;
+    setState({
+      jars: decrypted,
+      activeJarSummary: activeSummary,
+    });
+    return decrypted;
+  }
+
   async function silentRefreshIfReady(): Promise<void> {
     if (state.member === null || !deps.onlineStatus.isOnline()) {
       return;
@@ -1025,7 +1500,11 @@ export function createAppController(deps: AppControllerDeps): AppController {
     const myEpoch = requestEpoch;
     const member = state.member;
     try {
-      await resolveAndApplySync(member, myEpoch, { clearCollectionsWhenNotReady: false });
+      await resolveAndApplySync(member, myEpoch, {
+        clearCollectionsWhenNotReady: false,
+        preferredJarId: state.activeJarId,
+        skipJarListIfEmpty: true,
+      });
     } catch (_error) {
       if (myEpoch === requestEpoch) {
         setState({ isOffline: !deps.onlineStatus.isOnline() });
@@ -1039,8 +1518,13 @@ export function createAppController(deps: AppControllerDeps): AppController {
       disconnectLiveSync = null;
     }
     disconnectLiveSync = deps.liveSync.connect({
-      onVersionChanged(version: number): void {
-        if (state.session?.kind === "ready" && state.session.household.version >= version) {
+      onVersionChanged(version: number, jarId?: string): void {
+        const targetJarId = jarId ?? PRIMARY_JAR_ID;
+        if (
+          targetJarId === state.activeJarId &&
+          state.session?.kind === "ready" &&
+          state.session.household.version >= version
+        ) {
           return;
         }
         void silentRefreshIfReady();
@@ -1054,7 +1538,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
     });
   }
 
-  async function loadAll(): Promise<void> {
+  async function loadAll(preferredJarId?: string): Promise<void> {
     const epoch = nextEpoch();
     setState({ loading: true, errorMessage: null, savedNotice: null });
 
@@ -1078,7 +1562,10 @@ export function createAppController(deps: AppControllerDeps): AppController {
         return;
       }
       deps.offlineCache.saveLastMember(currentMember);
-      await resolveAndApplySync(currentMember, epoch, { clearCollectionsWhenNotReady: true });
+      await resolveAndApplySync(currentMember, epoch, {
+        clearCollectionsWhenNotReady: true,
+        ...(preferredJarId !== undefined ? { preferredJarId } : {}),
+      });
       if (epoch === requestEpoch) {
         attachLiveSync();
       }
@@ -1111,6 +1598,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
     if (state.session?.kind !== "ready" || currentRawKey === null) {
       return false;
     }
+    if (!guardNotArchived()) {
+      return false;
+    }
     if (inFlightReversalTargetId === target.entryId) {
       return false;
     }
@@ -1120,6 +1610,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
     }
 
     const epoch = nextEpoch();
+    const jarId = state.activeJarId;
     const rawKey = currentRawKey;
     const profile = state.session.profile;
     const previousUndoable = state.undoableAdjustment;
@@ -1143,14 +1634,18 @@ export function createAppController(deps: AppControllerDeps): AppController {
             : "Undo deduction";
       const { note, envelope } = await codec.encryptOptionalNote(
         rawKey,
-        activityMetaAad(reversalEntryId),
+        activityMetaAad(reversalEntryId, jarId),
         rawReversalNote,
       );
-      const response = await deps.api.reversePointAdjustment(target.entryId, {
-        entryId: reversalEntryId,
-        encryptedMeta: envelope,
-        idempotencyKey: target.idempotencyKey,
-      });
+      const response = await deps.api.reversePointAdjustment(
+        target.entryId,
+        {
+          entryId: reversalEntryId,
+          encryptedMeta: envelope,
+          idempotencyKey: target.idempotencyKey,
+        },
+        jarId,
+      );
       const existingWithoutDuplicate = state.activityItems.filter(
         (item) => item.entry.id !== response.entry.id,
       );
@@ -1238,8 +1733,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
         return;
       }
       const member = state.member;
+      const jarId = state.activeJarId;
       const rawKey = currentRawKey;
-      const scope = keyScopeFor(member);
+      const scope = jarDataScopeFor(member, jarId);
       const updatedQueue: readonly QueuedOfflineMutation[] = offlineMutations.map((item) =>
         item.id === id ? { ...item, status: "pending", errorMessage: null } : item,
       );
@@ -1249,7 +1745,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         return;
       }
       const epoch = nextEpoch();
-      const wentOffline = await replayOfflineQueue(member, rawKey, epoch);
+      const wentOffline = await replayOfflineQueue(member, jarId, rawKey, epoch);
       if (epoch !== requestEpoch) {
         return;
       }
@@ -1275,12 +1771,17 @@ export function createAppController(deps: AppControllerDeps): AppController {
         return;
       }
       const remaining = offlineMutations.filter((item) => item.id !== id);
-      await persistQueue(keyScopeFor(state.member), currentRawKey, remaining);
+      await persistQueue(
+        jarDataScopeFor(state.member, state.activeJarId),
+        currentRawKey,
+        remaining,
+      );
     },
 
     async clearCacheAndReload(): Promise<void> {
       const targetMember = state.member ?? deps.offlineCache.loadLastMember();
-      const scope = targetMember !== null ? keyScopeFor(targetMember) : "household-key";
+      const scope =
+        targetMember !== null ? jarDataScopeFor(targetMember, state.activeJarId) : "household-key";
       await deps.cacheMaintenance.clearAppCachesAndReload(scope);
     },
 
@@ -1303,6 +1804,8 @@ export function createAppController(deps: AppControllerDeps): AppController {
       const exportPayload = {
         app: "Starjar",
         exportedAt: new Date(nowFn()).toISOString(),
+        jarId: state.activeJarId,
+        jarStatus: state.activeJarSummary?.jar.status ?? "active",
         household: {
           assignerSlot: household.assignerSlot,
           balance: household.balance,
@@ -1399,6 +1902,446 @@ export function createAppController(deps: AppControllerDeps): AppController {
       await loadAll();
     },
 
+    async selectJar(jarId: string): Promise<void> {
+      if (state.member === null) {
+        return;
+      }
+      const member = state.member;
+      const epoch = nextEpoch();
+      setState({
+        errorMessage: null,
+        savedNotice: null,
+        justInitialized: false,
+        undoableAdjustment: null,
+      });
+
+      if (state.isOffline || !deps.onlineStatus.isOnline()) {
+        const restored = await tryRestoreOfflineCacheForJar(member, jarId);
+        if (epoch !== requestEpoch) {
+          return;
+        }
+        if (restored) {
+          deps.offlineCache.saveActiveJarId(jarId);
+        } else {
+          setState({
+            errorMessage: "You are offline and this Jar is not cached on this device yet.",
+          });
+        }
+        return;
+      }
+
+      deps.offlineCache.saveActiveJarId(jarId);
+      setState({ busy: true });
+      try {
+        await resolveAndApplySync(member, epoch, {
+          clearCollectionsWhenNotReady: true,
+          preferredJarId: jarId,
+        });
+      } catch (error) {
+        if (epoch === requestEpoch) {
+          const restored = await tryRestoreOfflineCacheForJar(member, jarId);
+          if (!restored) {
+            setState({ errorMessage: errorText(error, "Failed to switch Jar.") });
+          }
+        }
+      } finally {
+        if (epoch === requestEpoch) {
+          setState({ busy: false });
+        }
+      }
+    },
+
+    async createNewJar(
+      input: CreateNewJarInput,
+    ): Promise<{ readonly jarId: string; readonly backupCode: string } | null> {
+      if (state.member === null) {
+        return null;
+      }
+      if (state.isOffline || !deps.onlineStatus.isOnline()) {
+        setState({ errorMessage: "Creating a Jar requires an internet connection." });
+        return null;
+      }
+      const member = state.member;
+      const epoch = nextEpoch();
+      setState({ busy: true, errorMessage: null, savedNotice: null });
+      try {
+        const validated = validateHouseholdProfile(input.profile);
+        const newJarId = deps.createId();
+        const rawKey = deps.cipher.generateRawKey();
+        const keyFingerprint = await deps.cipher.computeFingerprint(rawKey);
+        const encryptedProfile = await deps.cipher.encryptJson(
+          rawKey,
+          profileAad(newJarId),
+          validated,
+        );
+
+        const created = await deps.api.createJar({
+          id: newJarId,
+          ...(input.earnerMemberId !== undefined ? { earnerMemberId: input.earnerMemberId } : {}),
+          ...(input.earnerEmail !== undefined ? { earnerEmail: input.earnerEmail } : {}),
+          ...(input.coOrganizerIds !== undefined && input.coOrganizerIds.length > 0
+            ? { coOrganizerIds: input.coOrganizerIds }
+            : {}),
+          keyFingerprint,
+          encryptedProfile,
+          timezone: deps.platform.detectTimezone(),
+        });
+
+        await deps.keyStore.saveKey(jarKeyScopeFor(member, created.jar.id), rawKey);
+
+        if (input.copyFrom !== undefined && input.copyFrom !== null) {
+          const { sourceJarId, copyTasks, copyRules, copyRewards } = input.copyFrom;
+          if (copyTasks || copyRules || copyRewards) {
+            const sourceKey = await loadJarKey(member, sourceJarId);
+            if (sourceKey !== null) {
+              const sourceSync = await deps.api.syncJarWorkspace(sourceJarId, {
+                includeArchivedQuests: false,
+                includeClearedMakeups: false,
+                includeInactiveRewards: false,
+                activityLimit: 1,
+              });
+              if (copyTasks) {
+                const sourceQuests = await codec.decryptQuests(
+                  sourceKey,
+                  sourceSync.quests,
+                  sourceJarId,
+                );
+                for (const item of sourceQuests) {
+                  const copiedQuestId = deps.createId();
+                  const encryptedPayload = await deps.cipher.encryptJson(
+                    rawKey,
+                    questPayloadAad(copiedQuestId, created.jar.id),
+                    item.payload,
+                  );
+                  await deps.api.createQuest(
+                    {
+                      id: copiedQuestId,
+                      encryptedPayload,
+                      points: item.quest.points,
+                      requiresApproval: item.quest.requiresApproval,
+                      recurrence: item.quest.recurrence,
+                    },
+                    created.jar.id,
+                  );
+                }
+              }
+              if (copyRules) {
+                const sourceRules = await codec.decryptHouseRules(
+                  sourceKey,
+                  sourceSync.rules,
+                  sourceJarId,
+                );
+                for (const item of sourceRules) {
+                  const copiedRuleId = deps.createId();
+                  const encryptedPayload = await deps.cipher.encryptJson(
+                    rawKey,
+                    rulePayloadAad(copiedRuleId, created.jar.id),
+                    item.payload,
+                  );
+                  await deps.api.createHouseRule(
+                    {
+                      id: copiedRuleId,
+                      encryptedPayload,
+                      defaultBonusPoints: item.rule.defaultBonusPoints,
+                      defaultDeductionPoints: item.rule.defaultDeductionPoints,
+                    },
+                    created.jar.id,
+                  );
+                }
+              }
+              if (copyRewards) {
+                const sourceRewards = await codec.decryptRewards(
+                  sourceKey,
+                  sourceSync.rewards.filter((reward) => reward.active),
+                  sourceJarId,
+                );
+                for (const item of sourceRewards) {
+                  const copiedRewardId = deps.createId();
+                  const encryptedPayload = await deps.cipher.encryptJson(
+                    rawKey,
+                    rewardPayloadAad(copiedRewardId, created.jar.id),
+                    item.payload,
+                  );
+                  await deps.api.createReward(
+                    {
+                      id: copiedRewardId,
+                      encryptedPayload,
+                      cost: item.reward.cost,
+                      stockRemaining: item.reward.stockRemaining,
+                      cooldownHours: item.reward.cooldownHours,
+                    },
+                    created.jar.id,
+                  );
+                }
+              }
+            }
+          }
+        }
+
+        deps.offlineCache.saveActiveJarId(created.jar.id);
+        await resolveAndApplySync(member, epoch, {
+          clearCollectionsWhenNotReady: true,
+          preferredJarId: created.jar.id,
+        });
+        if (epoch === requestEpoch) {
+          setState({ justInitialized: true });
+        }
+        return { jarId: created.jar.id, backupCode: encodeRecoveryKey(rawKey) };
+      } catch (error) {
+        setState({ errorMessage: errorText(error, "Failed to create Jar.") });
+        return null;
+      } finally {
+        if (epoch === requestEpoch) {
+          setState({ busy: false });
+        }
+      }
+    },
+
+    async setJarArchived(jarId: string, archived: boolean): Promise<boolean> {
+      if (state.member === null) {
+        return false;
+      }
+      if (state.isOffline || !deps.onlineStatus.isOnline()) {
+        setState({ errorMessage: "Updating Jar status requires an internet connection." });
+        return false;
+      }
+      const member = state.member;
+      const epoch = nextEpoch();
+      setState({ busy: true, errorMessage: null, savedNotice: null });
+      try {
+        await deps.api.archiveJar(jarId, archived);
+        await resolveAndApplySync(member, epoch, {
+          clearCollectionsWhenNotReady: false,
+          preferredJarId: state.activeJarId,
+        });
+        if (epoch === requestEpoch) {
+          setState({
+            savedNotice: archived ? "Jar archived (read-only)." : "Jar restored.",
+          });
+        }
+        return true;
+      } catch (error) {
+        setState({
+          errorMessage: errorText(
+            error,
+            archived ? "Failed to archive Jar." : "Failed to restore Jar.",
+          ),
+        });
+        return false;
+      } finally {
+        if (epoch === requestEpoch) {
+          setState({ busy: false });
+        }
+      }
+    },
+
+    async deleteJar(jarId: string): Promise<boolean> {
+      if (state.member === null) {
+        return false;
+      }
+      if (state.isOffline || !deps.onlineStatus.isOnline()) {
+        setState({ errorMessage: "Deleting a Jar requires an internet connection." });
+        return false;
+      }
+      const member = state.member;
+      const epoch = nextEpoch();
+      setState({ busy: true, errorMessage: null, savedNotice: null });
+      try {
+        await deps.api.deleteJar(jarId);
+        await Promise.all([
+          deps.keyStore.clearKey(jarKeyScopeFor(member, jarId)),
+          deps.offlineCache.clear(jarDataScopeFor(member, jarId)),
+          deps.offlineQueue.clear(jarDataScopeFor(member, jarId)),
+        ]);
+        const remaining = state.jars.filter((item) => item.jar.id !== jarId);
+        const nextPreferred =
+          state.activeJarId === jarId
+            ? (remaining.find((item) => item.jar.status === "active")?.jar.id ??
+              remaining[0]?.jar.id ??
+              PRIMARY_JAR_ID)
+            : state.activeJarId;
+        await resolveAndApplySync(member, epoch, {
+          clearCollectionsWhenNotReady: true,
+          preferredJarId: nextPreferred,
+        });
+        if (epoch === requestEpoch) {
+          setState({ savedNotice: "Jar deleted." });
+        }
+        return true;
+      } catch (error) {
+        setState({ errorMessage: errorText(error, "Failed to delete Jar.") });
+        return false;
+      } finally {
+        if (epoch === requestEpoch) {
+          setState({ busy: false });
+        }
+      }
+    },
+
+    async addCoOrganizer(
+      jarId: string,
+      input: { readonly memberId?: string; readonly email?: string },
+    ): Promise<boolean> {
+      if (state.member === null) {
+        return false;
+      }
+      if (state.isOffline || !deps.onlineStatus.isOnline()) {
+        setState({ errorMessage: "Adding a Co-Organizer requires an internet connection." });
+        return false;
+      }
+      const member = state.member;
+      const epoch = nextEpoch();
+      setState({ busy: true, errorMessage: null, savedNotice: null });
+      try {
+        await deps.api.addJarMember(jarId, input);
+        await resolveAndApplySync(member, epoch, {
+          clearCollectionsWhenNotReady: false,
+          preferredJarId: state.activeJarId,
+        });
+        if (epoch === requestEpoch) {
+          setState({ savedNotice: "Co-Organizer added." });
+        }
+        return true;
+      } catch (error) {
+        setState({ errorMessage: errorText(error, "Failed to add Co-Organizer.") });
+        return false;
+      } finally {
+        if (epoch === requestEpoch) {
+          setState({ busy: false });
+        }
+      }
+    },
+
+    async removeCoOrganizer(jarId: string, memberId: string): Promise<boolean> {
+      if (state.member === null) {
+        return false;
+      }
+      if (state.isOffline || !deps.onlineStatus.isOnline()) {
+        setState({ errorMessage: "Removing a Co-Organizer requires an internet connection." });
+        return false;
+      }
+      const member = state.member;
+      const epoch = nextEpoch();
+      setState({ busy: true, errorMessage: null, savedNotice: null });
+      try {
+        await deps.api.removeJarMember(jarId, memberId);
+        await resolveAndApplySync(member, epoch, {
+          clearCollectionsWhenNotReady: false,
+          preferredJarId: state.activeJarId,
+        });
+        if (epoch === requestEpoch) {
+          setState({ savedNotice: "Co-Organizer removed." });
+        }
+        return true;
+      } catch (error) {
+        setState({ errorMessage: errorText(error, "Failed to remove Co-Organizer.") });
+        return false;
+      } finally {
+        if (epoch === requestEpoch) {
+          setState({ busy: false });
+        }
+      }
+    },
+
+    async loadInstanceMembers(): Promise<void> {
+      if (
+        state.member === null ||
+        (state.member.isAdmin !== true && state.member.canCreateJars !== true)
+      ) {
+        return;
+      }
+      setState({ loadingMembers: true });
+      try {
+        const dto = await deps.api.listMembers();
+        setState({ instanceMembers: dto.members });
+      } catch (error) {
+        setState({ errorMessage: errorText(error, "Failed to load members.") });
+      } finally {
+        setState({ loadingMembers: false });
+      }
+    },
+
+    async inviteInstanceMember(input: {
+      readonly email: string;
+      readonly canCreateJars?: boolean;
+    }): Promise<boolean> {
+      if (state.member === null) {
+        return false;
+      }
+      if (state.isOffline || !deps.onlineStatus.isOnline()) {
+        setState({ errorMessage: "Inviting a member requires an internet connection." });
+        return false;
+      }
+      setState({ busy: true, errorMessage: null, savedNotice: null });
+      try {
+        await deps.api.inviteMember(input);
+        const dto = await deps.api.listMembers();
+        setState({
+          instanceMembers: dto.members,
+          savedNotice: "Member invited.",
+        });
+        return true;
+      } catch (error) {
+        setState({ errorMessage: errorText(error, "Failed to invite member.") });
+        return false;
+      } finally {
+        setState({ busy: false });
+      }
+    },
+
+    async setMemberCanCreateJars(memberId: string, canCreateJars: boolean): Promise<boolean> {
+      if (state.member === null) {
+        return false;
+      }
+      if (state.isOffline || !deps.onlineStatus.isOnline()) {
+        setState({ errorMessage: "Updating permissions requires an internet connection." });
+        return false;
+      }
+      setState({ busy: true, errorMessage: null, savedNotice: null });
+      try {
+        const updated = await deps.api.updateMemberPermissions(memberId, { canCreateJars });
+        setState({
+          instanceMembers: state.instanceMembers.map((item) =>
+            item.id === updated.member.id ? updated.member : item,
+          ),
+          savedNotice: "Permissions updated.",
+        });
+        return true;
+      } catch (error) {
+        setState({ errorMessage: errorText(error, "Failed to update permissions.") });
+        return false;
+      } finally {
+        setState({ busy: false });
+      }
+    },
+
+    async revokeInstanceMember(memberId: string): Promise<boolean> {
+      if (state.member === null) {
+        return false;
+      }
+      if (state.isOffline || !deps.onlineStatus.isOnline()) {
+        setState({ errorMessage: "Revoking a member requires an internet connection." });
+        return false;
+      }
+      const member = state.member;
+      setState({ busy: true, errorMessage: null, savedNotice: null });
+      try {
+        await deps.api.revokeMember(memberId);
+        const dto = await deps.api.listMembers();
+        setState({
+          instanceMembers: dto.members,
+          savedNotice: "Member access revoked.",
+        });
+        await refreshJarsList(member, dto.members);
+        return true;
+      } catch (error) {
+        setState({ errorMessage: errorText(error, "Failed to revoke member.") });
+        return false;
+      } finally {
+        setState({ busy: false });
+      }
+    },
+
     async initializeHousehold(
       assignerSlot: MemberSlot,
       profile: HouseholdProfile = DEFAULT_HOUSEHOLD_PROFILE,
@@ -1413,7 +2356,11 @@ export function createAppController(deps: AppControllerDeps): AppController {
         const validated = validateHouseholdProfile(profile);
         const rawKey = deps.cipher.generateRawKey();
         const keyFingerprint = await deps.cipher.computeFingerprint(rawKey);
-        const encryptedProfile = await deps.cipher.encryptJson(rawKey, PROFILE_AAD, validated);
+        const encryptedProfile = await deps.cipher.encryptJson(
+          rawKey,
+          profileAad(PRIMARY_JAR_ID),
+          validated,
+        );
         const dto = await deps.api.initializeHousehold({
           assignerSlot,
           keyFingerprint,
@@ -1423,12 +2370,15 @@ export function createAppController(deps: AppControllerDeps): AppController {
         if (!dto.initialized) {
           throw new DomainError("INVALID_STATE_TRANSITION", "Household initialization failed.");
         }
-        await deps.keyStore.saveKey(keyScopeFor(member), rawKey);
+        await deps.keyStore.saveKey(jarKeyScopeFor(member, PRIMARY_JAR_ID), rawKey);
+        deps.offlineCache.saveActiveJarId(PRIMARY_JAR_ID);
         currentRawKey = rawKey;
         setState({
+          activeJarId: PRIMARY_JAR_ID,
           session: { kind: "ready", household: dto.household, profile: validated },
           justInitialized: true,
         });
+        await refreshJarsList(member);
         await syncWorkspaceData(rawKey, currentMemberIsAssigner(dto.household.assignerSlot), epoch);
         return true;
       } catch (error) {
@@ -1445,6 +2395,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       }
       const epoch = nextEpoch();
       const member = state.member;
+      const jarId = state.activeJarId;
       const expectedHousehold = state.session.household;
       setState({ busy: true, errorMessage: null });
       try {
@@ -1459,8 +2410,10 @@ export function createAppController(deps: AppControllerDeps): AppController {
         const decryptedProfile = await codec.decryptProfile(
           rawKey,
           expectedHousehold.encryptedProfile,
+          jarId,
         );
-        await deps.keyStore.saveKey(keyScopeFor(member), rawKey);
+        await deps.keyStore.saveKey(jarKeyScopeFor(member, jarId), rawKey);
+        deps.offlineCache.saveActiveJarId(jarId);
         currentRawKey = rawKey;
         setState({
           session: { kind: "ready", household: expectedHousehold, profile: decryptedProfile },
@@ -1484,6 +2437,10 @@ export function createAppController(deps: AppControllerDeps): AppController {
       if (state.session?.kind !== "ready" || currentRawKey === null) {
         return false;
       }
+      if (!guardNotArchived()) {
+        return false;
+      }
+      const jarId = state.activeJarId;
       nextEpoch();
       setState({ busy: true, errorMessage: null, savedNotice: null });
       try {
@@ -1494,10 +2451,10 @@ export function createAppController(deps: AppControllerDeps): AppController {
         });
         const encryptedProfile = await deps.cipher.encryptJson(
           currentRawKey,
-          PROFILE_AAD,
+          profileAad(jarId),
           validated,
         );
-        const dto = await deps.api.updateHouseholdProfile({ encryptedProfile });
+        const dto = await deps.api.updateHouseholdProfile({ encryptedProfile }, jarId);
         if (!dto.initialized) {
           throw new DomainError("INVALID_STATE_TRANSITION", "Household is not initialized.");
         }
@@ -1519,12 +2476,16 @@ export function createAppController(deps: AppControllerDeps): AppController {
       if (state.session?.kind !== "ready" || currentRawKey === null) {
         return false;
       }
+      if (!guardNotArchived()) {
+        return false;
+      }
       const epoch = nextEpoch();
+      const jarId = state.activeJarId;
       const rawKey = currentRawKey;
       const profile = state.session.profile;
       setState({ busy: true, errorMessage: null, savedNotice: null });
       try {
-        const dto = await deps.api.setPauseMode(paused);
+        const dto = await deps.api.setPauseMode(paused, jarId);
         if (!dto.initialized) {
           throw new DomainError("INVALID_STATE_TRANSITION", "Household is not initialized.");
         }
@@ -1535,8 +2496,8 @@ export function createAppController(deps: AppControllerDeps): AppController {
             : "Pause Mode turned off.",
         });
         if (!paused) {
-          const questsDto = await deps.api.listQuests(false);
-          const quests = await codec.decryptQuests(rawKey, questsDto.quests);
+          const questsDto = await deps.api.listQuests(false, jarId);
+          const quests = await codec.decryptQuests(rawKey, questsDto.quests, jarId);
           if (epoch === requestEpoch) {
             setState({ questItems: quests });
           }
@@ -1557,11 +2518,15 @@ export function createAppController(deps: AppControllerDeps): AppController {
       if (state.session?.kind !== "ready" || currentRawKey === null) {
         return false;
       }
+      if (!guardNotArchived()) {
+        return false;
+      }
       if (state.isOffline || !deps.onlineStatus.isOnline()) {
         setState({ errorMessage: "Pinning a goal requires an internet connection." });
         return false;
       }
       const epoch = nextEpoch();
+      const jarId = state.activeJarId;
       const previousSession = state.session;
       const profile = previousSession.profile;
       setState({
@@ -1574,7 +2539,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         },
       });
       try {
-        const dto = await deps.api.setPinnedReward(rewardId);
+        const dto = await deps.api.setPinnedReward(rewardId, jarId);
         if (!dto.initialized) {
           throw new DomainError("INVALID_STATE_TRANSITION", "Household is not initialized.");
         }
@@ -1602,6 +2567,10 @@ export function createAppController(deps: AppControllerDeps): AppController {
       if (state.session?.kind !== "ready" || currentRawKey === null) {
         return false;
       }
+      if (!guardNotArchived()) {
+        return false;
+      }
+      const jarId = state.activeJarId;
       nextEpoch();
       setState({ busy: true, errorMessage: null });
       try {
@@ -1612,10 +2581,10 @@ export function createAppController(deps: AppControllerDeps): AppController {
         });
         const encryptedProfile = await deps.cipher.encryptJson(
           currentRawKey,
-          PROFILE_AAD,
+          profileAad(jarId),
           nextProfile,
         );
-        const dto = await deps.api.updateHouseholdProfile({ encryptedProfile });
+        const dto = await deps.api.updateHouseholdProfile({ encryptedProfile }, jarId);
         if (!dto.initialized) {
           throw new DomainError("INVALID_STATE_TRANSITION", "Household is not initialized.");
         }
@@ -1640,16 +2609,20 @@ export function createAppController(deps: AppControllerDeps): AppController {
       if (state.member === null || state.session?.kind !== "ready" || currentRawKey === null) {
         return false;
       }
+      if (!guardNotArchived()) {
+        return false;
+      }
+      const jarId = state.activeJarId;
       const rawKey = currentRawKey;
       const profile = state.session.profile;
-      const actorSlot = state.member.slot;
+      const actorSlot = effectiveActorSlot();
       let payload: Extract<OfflineMutationPayload, { readonly kind: "adjust_points" }>;
       try {
         const amount = validatePositivePointAmount(input.amount);
         const entryId = deps.createId();
         const { note, envelope } = await codec.encryptOptionalNote(
           rawKey,
-          activityMetaAad(entryId),
+          activityMetaAad(entryId, jarId),
           input.note,
         );
         payload = {
@@ -1672,13 +2645,16 @@ export function createAppController(deps: AppControllerDeps): AppController {
         summary: formatMutationSummary(payload, profile.currencyName),
         fallbackError: "Failed to adjust points.",
         sendOnline: () =>
-          deps.api.adjustPoints({
-            kind: payload.adjustmentKind,
-            amount: payload.amount,
-            entryId: payload.entryId,
-            encryptedMeta: payload.encryptedMeta,
-            idempotencyKey: payload.idempotencyKey,
-          }),
+          deps.api.adjustPoints(
+            {
+              kind: payload.adjustmentKind,
+              amount: payload.amount,
+              entryId: payload.entryId,
+              encryptedMeta: payload.encryptedMeta,
+              idempotencyKey: payload.idempotencyKey,
+            },
+            jarId,
+          ),
         async onOnlineSuccess(response, rollback, key, currentProfile): Promise<void> {
           setState({
             session: { kind: "ready", household: response.household, profile: currentProfile },
@@ -1749,6 +2725,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
       if (state.member === null || state.session?.kind !== "ready" || currentRawKey === null) {
         return false;
       }
+      if (!guardNotArchived()) {
+        return false;
+      }
       if (state.isOffline || !deps.onlineStatus.isOnline()) {
         setState({ errorMessage: "Reactions require an internet connection." });
         return false;
@@ -1758,7 +2737,8 @@ export function createAppController(deps: AppControllerDeps): AppController {
         return false;
       }
 
-      const memberSlot = state.member.slot;
+      const jarId = state.activeJarId;
+      const memberSlot = effectiveActorSlot();
       const existing = targetItem.entry.reactions.find((item) => item.memberSlot === memberSlot);
       const nextReaction: ActivityReaction | null =
         existing?.reaction === reaction ? null : reaction;
@@ -1780,7 +2760,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
 
       const epoch = requestEpoch;
       try {
-        const response = await deps.api.setActivityReaction(entryId, nextReaction);
+        const response = await deps.api.setActivityReaction(entryId, nextReaction, jarId);
         if (epoch !== requestEpoch) {
           return true;
         }
@@ -1813,23 +2793,32 @@ export function createAppController(deps: AppControllerDeps): AppController {
     },
 
     async swapRoles(balanceMode: RoleSwapBalanceMode): Promise<boolean> {
-      if (state.session?.kind !== "ready" || currentRawKey === null) {
+      if (state.member === null || state.session?.kind !== "ready" || currentRawKey === null) {
         return false;
       }
+      if (!guardNotArchived()) {
+        return false;
+      }
+      const member = state.member;
       const epoch = nextEpoch();
+      const jarId = state.activeJarId;
       const rawKey = currentRawKey;
       const profile = state.session.profile;
       setState({ busy: true, errorMessage: null });
       try {
-        const response = await deps.api.swapRoles({
-          balanceMode,
-          resetEntryId: deps.createId(),
-          swapEntryId: deps.createId(),
-          idempotencyKey: deps.createId(),
-        });
+        const response = await deps.api.swapRoles(
+          {
+            balanceMode,
+            resetEntryId: deps.createId(),
+            swapEntryId: deps.createId(),
+            idempotencyKey: deps.createId(),
+          },
+          jarId,
+        );
         const newActivityItems = await codec.decryptActivityEntries(
           rawKey,
           [...response.entries].reverse(),
+          jarId,
         );
         const existingIds = new Set(newActivityItems.map((item) => item.entry.id));
         const mergedActivity = [
@@ -1843,15 +2832,16 @@ export function createAppController(deps: AppControllerDeps): AppController {
           undoableAdjustment: null,
         });
 
-        // Refresh quests & shop visibility (e.g. inactive rewards for new assigner) without redundant GET /api/activity!
+        await refreshJarsList(member);
+
         const [questsDto, shopDto] = await Promise.all([
-          deps.api.listQuests(false),
-          deps.api.listShop(currentMemberIsAssigner(response.household.assignerSlot)),
+          deps.api.listQuests(false, jarId),
+          deps.api.listShop(currentMemberIsAssigner(response.household.assignerSlot), jarId),
         ]);
         const [quests, rewards, redemptions] = await Promise.all([
-          codec.decryptQuests(rawKey, questsDto.quests),
-          codec.decryptRewards(rawKey, shopDto.rewards),
-          codec.decryptRedemptions(rawKey, shopDto.redemptions),
+          codec.decryptQuests(rawKey, questsDto.quests, jarId),
+          codec.decryptRewards(rawKey, shopDto.rewards, jarId),
+          codec.decryptRedemptions(rawKey, shopDto.redemptions, jarId),
         ]);
         if (epoch === requestEpoch) {
           setState({ questItems: quests, rewardItems: rewards, redemptionItems: redemptions });
@@ -1880,10 +2870,11 @@ export function createAppController(deps: AppControllerDeps): AppController {
         return;
       }
       const epoch = requestEpoch;
+      const jarId = state.activeJarId;
       setState({ loadingActivity: true });
       try {
-        const page = await deps.api.listActivity(30);
-        const items = await codec.decryptActivityEntries(currentRawKey, page.entries);
+        const page = await deps.api.listActivity(30, undefined, jarId);
+        const items = await codec.decryptActivityEntries(currentRawKey, page.entries, jarId);
         if (epoch === requestEpoch) {
           setState({ activityItems: items, activityHasMore: page.hasMore });
         }
@@ -1906,10 +2897,11 @@ export function createAppController(deps: AppControllerDeps): AppController {
         return;
       }
       const epoch = requestEpoch;
+      const jarId = state.activeJarId;
       setState({ loadingActivity: true });
       try {
-        const page = await deps.api.listActivity(30, lastSeq);
-        const items = await codec.decryptActivityEntries(currentRawKey, page.entries);
+        const page = await deps.api.listActivity(30, lastSeq, jarId);
+        const items = await codec.decryptActivityEntries(currentRawKey, page.entries, jarId);
         if (epoch === requestEpoch) {
           setState({
             activityItems: [...state.activityItems, ...items],
@@ -1925,7 +2917,11 @@ export function createAppController(deps: AppControllerDeps): AppController {
       if (state.session?.kind !== "ready" || currentRawKey === null) {
         return false;
       }
+      if (!guardNotArchived()) {
+        return false;
+      }
       const epoch = nextEpoch();
+      const jarId = state.activeJarId;
       const rawKey = currentRawKey;
       const household = state.session.household;
       const profile = state.session.profile;
@@ -1940,24 +2936,31 @@ export function createAppController(deps: AppControllerDeps): AppController {
         const targetId = questId ?? deps.createId();
         const encryptedPayload = await deps.cipher.encryptJson(
           rawKey,
-          questPayloadAad(targetId),
+          questPayloadAad(targetId, jarId),
           payload,
         );
         const result =
           questId === null
-            ? await deps.api.createQuest({
-                id: targetId,
-                encryptedPayload,
-                points,
-                requiresApproval: draft.requiresApproval,
-                recurrence,
-              })
-            : await deps.api.updateQuest(questId, {
-                encryptedPayload,
-                points,
-                requiresApproval: draft.requiresApproval,
-                recurrence,
-              });
+            ? await deps.api.createQuest(
+                {
+                  id: targetId,
+                  encryptedPayload,
+                  points,
+                  requiresApproval: draft.requiresApproval,
+                  recurrence,
+                },
+                jarId,
+              )
+            : await deps.api.updateQuest(
+                questId,
+                {
+                  encryptedPayload,
+                  points,
+                  requiresApproval: draft.requiresApproval,
+                  recurrence,
+                },
+                jarId,
+              );
         setState({
           session: {
             kind: "ready",
@@ -1965,8 +2968,8 @@ export function createAppController(deps: AppControllerDeps): AppController {
             profile,
           },
         });
-        const questsDto = await deps.api.listQuests(false);
-        const quests = await codec.decryptQuests(rawKey, questsDto.quests);
+        const questsDto = await deps.api.listQuests(false, jarId);
+        const quests = await codec.decryptQuests(rawKey, questsDto.quests, jarId);
         if (epoch === requestEpoch) {
           setState({ questItems: quests });
           await persistOfflineCache();
@@ -1984,12 +2987,16 @@ export function createAppController(deps: AppControllerDeps): AppController {
       if (state.session?.kind !== "ready") {
         return false;
       }
+      if (!guardNotArchived()) {
+        return false;
+      }
+      const jarId = state.activeJarId;
       nextEpoch();
       const household = state.session.household;
       const profile = state.session.profile;
       setState({ busy: true, errorMessage: null });
       try {
-        const result = await deps.api.archiveQuest(questId);
+        const result = await deps.api.archiveQuest(questId, jarId);
         setState({
           session: {
             kind: "ready",
@@ -2012,9 +3019,13 @@ export function createAppController(deps: AppControllerDeps): AppController {
       if (state.member === null || state.session?.kind !== "ready" || currentRawKey === null) {
         return false;
       }
+      if (!guardNotArchived()) {
+        return false;
+      }
+      const jarId = state.activeJarId;
       const rawKey = currentRawKey;
       const profile = state.session.profile;
-      const actorSlot = state.member.slot;
+      const actorSlot = effectiveActorSlot();
       let payload: Extract<OfflineMutationPayload, { readonly kind: "complete_quest" }>;
       try {
         const entryId = deps.createId();
@@ -2023,13 +3034,17 @@ export function createAppController(deps: AppControllerDeps): AppController {
         const encryptedNote =
           note === null
             ? null
-            : await deps.cipher.encryptJson(rawKey, questNoteAad(item.quest.id, "pending_note"), {
-                note,
-              });
+            : await deps.cipher.encryptJson(
+                rawKey,
+                questNoteAad(item.quest.id, "pending_note", jarId),
+                {
+                  note,
+                },
+              );
         const activityNote = note !== null ? `${item.payload.title} — ${note}` : item.payload.title;
         const encryptedActivityMeta = await deps.cipher.encryptJson(
           rawKey,
-          activityMetaAad(entryId),
+          activityMetaAad(entryId, jarId),
           { note: activityNote },
         );
         payload = {
@@ -2057,13 +3072,17 @@ export function createAppController(deps: AppControllerDeps): AppController {
         summary: formatMutationSummary(payload, profile.currencyName),
         fallbackError: "Quest action failed.",
         sendOnline: () =>
-          deps.api.completeQuest(payload.questId, {
-            entryId: payload.entryId,
-            submissionId: payload.submissionId,
-            encryptedNote: payload.encryptedNote,
-            encryptedActivityMeta: payload.encryptedActivityMeta,
-            idempotencyKey: payload.idempotencyKey,
-          }),
+          deps.api.completeQuest(
+            payload.questId,
+            {
+              entryId: payload.entryId,
+              submissionId: payload.submissionId,
+              encryptedNote: payload.encryptedNote,
+              encryptedActivityMeta: payload.encryptedActivityMeta,
+              idempotencyKey: payload.idempotencyKey,
+            },
+            jarId,
+          ),
         async onOnlineSuccess(response, _rollback, key, currentProfile, epoch): Promise<void> {
           setState({
             session: { kind: "ready", household: response.household, profile: currentProfile },
@@ -2084,16 +3103,20 @@ export function createAppController(deps: AppControllerDeps): AppController {
       if (state.member === null || state.session?.kind !== "ready" || currentRawKey === null) {
         return false;
       }
+      if (!guardNotArchived()) {
+        return false;
+      }
+      const jarId = state.activeJarId;
       const rawKey = currentRawKey;
       const profile = state.session.profile;
-      const actorSlot = state.member.slot;
+      const actorSlot = effectiveActorSlot();
       let payload: Extract<OfflineMutationPayload, { readonly kind: "approve_quest" }>;
       try {
         const entryId = deps.createId();
         const { note: approvalNote, envelope: encryptedApprovalNote } =
           await codec.encryptOptionalNote(
             rawKey,
-            questNoteAad(item.quest.id, "approval_note"),
+            questNoteAad(item.quest.id, "approval_note", jarId),
             rawApprovalNote,
           );
         const activityNote =
@@ -2104,7 +3127,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
               : item.payload.title;
         const encryptedActivityMeta = await deps.cipher.encryptJson(
           rawKey,
-          activityMetaAad(entryId),
+          activityMetaAad(entryId, jarId),
           { note: activityNote },
         );
         payload = {
@@ -2130,12 +3153,16 @@ export function createAppController(deps: AppControllerDeps): AppController {
         summary: formatMutationSummary(payload, profile.currencyName),
         fallbackError: "Failed to approve quest.",
         sendOnline: () =>
-          deps.api.approveQuest(payload.questId, {
-            entryId: payload.entryId,
-            encryptedApprovalNote: payload.encryptedApprovalNote,
-            encryptedActivityMeta: payload.encryptedActivityMeta,
-            idempotencyKey: payload.idempotencyKey,
-          }),
+          deps.api.approveQuest(
+            payload.questId,
+            {
+              entryId: payload.entryId,
+              encryptedApprovalNote: payload.encryptedApprovalNote,
+              encryptedActivityMeta: payload.encryptedActivityMeta,
+              idempotencyKey: payload.idempotencyKey,
+            },
+            jarId,
+          ),
         async onOnlineSuccess(response, _rollback, key, currentProfile, epoch): Promise<void> {
           setState({
             session: { kind: "ready", household: response.household, profile: currentProfile },
@@ -2154,19 +3181,27 @@ export function createAppController(deps: AppControllerDeps): AppController {
       if (state.session?.kind !== "ready" || currentRawKey === null) {
         return false;
       }
+      if (!guardNotArchived()) {
+        return false;
+      }
       const epoch = nextEpoch();
+      const jarId = state.activeJarId;
       const rawKey = currentRawKey;
       const profile = state.session.profile;
       setState({ busy: true, errorMessage: null });
       try {
         const { note, envelope } = await codec.encryptOptionalNote(
           rawKey,
-          questNoteAad(item.quest.id, "rejection_note"),
+          questNoteAad(item.quest.id, "rejection_note", jarId),
           rawNote,
         );
-        const response = await deps.api.rejectQuest(item.quest.id, {
-          encryptedRejectionNote: envelope,
-        });
+        const response = await deps.api.rejectQuest(
+          item.quest.id,
+          {
+            encryptedRejectionNote: envelope,
+          },
+          jarId,
+        );
         setState({
           session: { kind: "ready", household: response.household, profile },
         });
@@ -2193,7 +3228,11 @@ export function createAppController(deps: AppControllerDeps): AppController {
       if (state.session?.kind !== "ready" || currentRawKey === null) {
         return false;
       }
+      if (!guardNotArchived()) {
+        return false;
+      }
       const epoch = nextEpoch();
+      const jarId = state.activeJarId;
       const rawKey = currentRawKey;
       const household = state.session.household;
       const profile = state.session.profile;
@@ -2214,22 +3253,29 @@ export function createAppController(deps: AppControllerDeps): AppController {
         const targetId = ruleId ?? deps.createId();
         const encryptedPayload = await deps.cipher.encryptJson(
           rawKey,
-          rulePayloadAad(targetId),
+          rulePayloadAad(targetId, jarId),
           payload,
         );
         const result =
           ruleId === null
-            ? await deps.api.createHouseRule({
-                id: targetId,
-                encryptedPayload,
-                defaultBonusPoints,
-                defaultDeductionPoints,
-              })
-            : await deps.api.updateHouseRule(ruleId, {
-                encryptedPayload,
-                defaultBonusPoints,
-                defaultDeductionPoints,
-              });
+            ? await deps.api.createHouseRule(
+                {
+                  id: targetId,
+                  encryptedPayload,
+                  defaultBonusPoints,
+                  defaultDeductionPoints,
+                },
+                jarId,
+              )
+            : await deps.api.updateHouseRule(
+                ruleId,
+                {
+                  encryptedPayload,
+                  defaultBonusPoints,
+                  defaultDeductionPoints,
+                },
+                jarId,
+              );
         setState({
           session: {
             kind: "ready",
@@ -2237,8 +3283,8 @@ export function createAppController(deps: AppControllerDeps): AppController {
             profile,
           },
         });
-        const rulesDto = await deps.api.listHouseRules();
-        const rules = await codec.decryptHouseRules(rawKey, rulesDto.rules);
+        const rulesDto = await deps.api.listHouseRules(jarId);
+        const rules = await codec.decryptHouseRules(rawKey, rulesDto.rules, jarId);
         if (epoch === requestEpoch) {
           setState({ ruleItems: rules });
           await persistOfflineCache();
@@ -2256,12 +3302,16 @@ export function createAppController(deps: AppControllerDeps): AppController {
       if (state.session?.kind !== "ready" || currentRawKey === null) {
         return false;
       }
+      if (!guardNotArchived()) {
+        return false;
+      }
+      const jarId = state.activeJarId;
       nextEpoch();
       const household = state.session.household;
       const profile = state.session.profile;
       setState({ busy: true, errorMessage: null });
       try {
-        const result = await deps.api.deleteHouseRule(ruleId);
+        const result = await deps.api.deleteHouseRule(ruleId, jarId);
         setState({
           session: {
             kind: "ready",
@@ -2293,6 +3343,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
       if (state.session?.kind !== "ready" || currentRawKey === null) {
         return false;
       }
+      if (!guardNotArchived()) {
+        return false;
+      }
       if (!input.createMakeup) {
         let combinedNote: string;
         try {
@@ -2318,6 +3371,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         return false;
       }
       const epoch = nextEpoch();
+      const jarId = state.activeJarId;
       const rawKey = currentRawKey;
       const profile = state.session.profile;
       setState({ busy: true, errorMessage: null });
@@ -2333,29 +3387,39 @@ export function createAppController(deps: AppControllerDeps): AppController {
         const entryId = deps.createId();
         const combinedNote =
           validatedNote !== null ? `${item.payload.title} — ${validatedNote}` : item.payload.title;
-        const encryptedMeta = await deps.cipher.encryptJson(rawKey, activityMetaAad(entryId), {
-          note: combinedNote,
-        });
-        const adjustResponse = await deps.api.adjustPoints({
-          kind: "deduction",
-          amount,
-          entryId,
-          encryptedMeta,
-          idempotencyKey: deps.createId(),
-        });
+        const encryptedMeta = await deps.cipher.encryptJson(
+          rawKey,
+          activityMetaAad(entryId, jarId),
+          {
+            note: combinedNote,
+          },
+        );
+        const adjustResponse = await deps.api.adjustPoints(
+          {
+            kind: "deduction",
+            amount,
+            entryId,
+            encryptedMeta,
+            idempotencyKey: deps.createId(),
+          },
+          jarId,
+        );
 
         const makeupId = deps.createId();
         const encryptedMakeupPayload = await deps.cipher.encryptJson(
           rawKey,
-          makeupPayloadAad(makeupId),
+          makeupPayloadAad(makeupId, jarId),
           makeupPayload,
         );
-        const created = await deps.api.createMakeup({
-          id: makeupId,
-          ruleId: item.rule.id,
-          encryptedPayload: encryptedMakeupPayload,
-          pointsRestored: makeupPointsRestored,
-        });
+        const created = await deps.api.createMakeup(
+          {
+            id: makeupId,
+            ruleId: item.rule.id,
+            encryptedPayload: encryptedMakeupPayload,
+            pointsRestored: makeupPointsRestored,
+          },
+          jarId,
+        );
 
         const nextHousehold = { ...adjustResponse.household, version: created.version };
         setState({
@@ -2380,7 +3444,11 @@ export function createAppController(deps: AppControllerDeps): AppController {
       if (state.session?.kind !== "ready" || currentRawKey === null) {
         return false;
       }
+      if (!guardNotArchived()) {
+        return false;
+      }
       const epoch = nextEpoch();
+      const jarId = state.activeJarId;
       const rawKey = currentRawKey;
       const household = state.session.household;
       const profile = state.session.profile;
@@ -2391,15 +3459,18 @@ export function createAppController(deps: AppControllerDeps): AppController {
         const makeupId = deps.createId();
         const encryptedPayload = await deps.cipher.encryptJson(
           rawKey,
-          makeupPayloadAad(makeupId),
+          makeupPayloadAad(makeupId, jarId),
           payload,
         );
-        const result = await deps.api.createMakeup({
-          id: makeupId,
-          ruleId: draft.ruleId ?? null,
-          encryptedPayload,
-          pointsRestored,
-        });
+        const result = await deps.api.createMakeup(
+          {
+            id: makeupId,
+            ruleId: draft.ruleId ?? null,
+            encryptedPayload,
+            pointsRestored,
+          },
+          jarId,
+        );
         setState({
           session: {
             kind: "ready",
@@ -2407,8 +3478,8 @@ export function createAppController(deps: AppControllerDeps): AppController {
             profile,
           },
         });
-        const makeupsDto = await deps.api.listMakeups(false);
-        const makeups = await codec.decryptMakeups(rawKey, makeupsDto.makeups);
+        const makeupsDto = await deps.api.listMakeups(false, jarId);
+        const makeups = await codec.decryptMakeups(rawKey, makeupsDto.makeups, jarId);
         if (epoch === requestEpoch) {
           setState({ makeupItems: makeups });
           await persistOfflineCache();
@@ -2426,19 +3497,27 @@ export function createAppController(deps: AppControllerDeps): AppController {
       if (state.session?.kind !== "ready" || currentRawKey === null) {
         return false;
       }
+      if (!guardNotArchived()) {
+        return false;
+      }
       const epoch = nextEpoch();
+      const jarId = state.activeJarId;
       const rawKey = currentRawKey;
       const profile = state.session.profile;
       setState({ busy: true, errorMessage: null });
       try {
         const { note, envelope } = await codec.encryptOptionalNote(
           rawKey,
-          makeupNoteAad(item.makeup.id, "pending_note"),
+          makeupNoteAad(item.makeup.id, "pending_note", jarId),
           rawNote,
         );
-        const response = await deps.api.submitMakeupDone(item.makeup.id, {
-          encryptedNote: envelope,
-        });
+        const response = await deps.api.submitMakeupDone(
+          item.makeup.id,
+          {
+            encryptedNote: envelope,
+          },
+          jarId,
+        );
         setState({
           session: { kind: "ready", household: response.household, profile },
         });
@@ -2465,7 +3544,11 @@ export function createAppController(deps: AppControllerDeps): AppController {
       if (state.session?.kind !== "ready" || currentRawKey === null) {
         return false;
       }
+      if (!guardNotArchived()) {
+        return false;
+      }
       const epoch = nextEpoch();
+      const jarId = state.activeJarId;
       const rawKey = currentRawKey;
       const profile = state.session.profile;
       setState({ busy: true, errorMessage: null });
@@ -2473,14 +3556,18 @@ export function createAppController(deps: AppControllerDeps): AppController {
         const entryId = deps.createId();
         const encryptedActivityMeta = await deps.cipher.encryptJson(
           rawKey,
-          activityMetaAad(entryId),
+          activityMetaAad(entryId, jarId),
           { note: item.payload.title },
         );
-        const response = await deps.api.signOffMakeup(item.makeup.id, {
-          entryId,
-          encryptedActivityMeta,
-          idempotencyKey: deps.createId(),
-        });
+        const response = await deps.api.signOffMakeup(
+          item.makeup.id,
+          {
+            entryId,
+            encryptedActivityMeta,
+            idempotencyKey: deps.createId(),
+          },
+          jarId,
+        );
         setState({
           session: { kind: "ready", household: response.household, profile },
         });
@@ -2510,19 +3597,27 @@ export function createAppController(deps: AppControllerDeps): AppController {
       if (state.session?.kind !== "ready" || currentRawKey === null) {
         return false;
       }
+      if (!guardNotArchived()) {
+        return false;
+      }
       const epoch = nextEpoch();
+      const jarId = state.activeJarId;
       const rawKey = currentRawKey;
       const profile = state.session.profile;
       setState({ busy: true, errorMessage: null });
       try {
         const { note, envelope } = await codec.encryptOptionalNote(
           rawKey,
-          makeupNoteAad(item.makeup.id, "feedback_note"),
+          makeupNoteAad(item.makeup.id, "feedback_note", jarId),
           rawNote,
         );
-        const response = await deps.api.sendBackMakeup(item.makeup.id, {
-          encryptedFeedbackNote: envelope,
-        });
+        const response = await deps.api.sendBackMakeup(
+          item.makeup.id,
+          {
+            encryptedFeedbackNote: envelope,
+          },
+          jarId,
+        );
         setState({
           session: { kind: "ready", household: response.household, profile },
         });
@@ -2549,7 +3644,11 @@ export function createAppController(deps: AppControllerDeps): AppController {
       if (state.session?.kind !== "ready" || currentRawKey === null) {
         return false;
       }
+      if (!guardNotArchived()) {
+        return false;
+      }
       const epoch = nextEpoch();
+      const jarId = state.activeJarId;
       const rawKey = currentRawKey;
       const household = state.session.household;
       const profile = state.session.profile;
@@ -2563,25 +3662,32 @@ export function createAppController(deps: AppControllerDeps): AppController {
         const targetId = rewardId ?? deps.createId();
         const encryptedPayload = await deps.cipher.encryptJson(
           rawKey,
-          rewardPayloadAad(targetId),
+          rewardPayloadAad(targetId, jarId),
           payload,
         );
         const result =
           rewardId === null
-            ? await deps.api.createReward({
-                id: targetId,
-                encryptedPayload,
-                cost,
-                stockRemaining: draft.stockRemaining,
-                cooldownHours: draft.cooldownHours,
-              })
-            : await deps.api.updateReward(rewardId, {
-                encryptedPayload,
-                cost,
-                stockRemaining: draft.stockRemaining,
-                cooldownHours: draft.cooldownHours,
-                active: draft.active,
-              });
+            ? await deps.api.createReward(
+                {
+                  id: targetId,
+                  encryptedPayload,
+                  cost,
+                  stockRemaining: draft.stockRemaining,
+                  cooldownHours: draft.cooldownHours,
+                },
+                jarId,
+              )
+            : await deps.api.updateReward(
+                rewardId,
+                {
+                  encryptedPayload,
+                  cost,
+                  stockRemaining: draft.stockRemaining,
+                  cooldownHours: draft.cooldownHours,
+                  active: draft.active,
+                },
+                jarId,
+              );
         setState({
           session: {
             kind: "ready",
@@ -2589,10 +3695,13 @@ export function createAppController(deps: AppControllerDeps): AppController {
             profile,
           },
         });
-        const shopDto = await deps.api.listShop(currentMemberIsAssigner(household.assignerSlot));
+        const shopDto = await deps.api.listShop(
+          currentMemberIsAssigner(household.assignerSlot),
+          jarId,
+        );
         const [rewards, redemptions] = await Promise.all([
-          codec.decryptRewards(rawKey, shopDto.rewards),
-          codec.decryptRedemptions(rawKey, shopDto.redemptions),
+          codec.decryptRewards(rawKey, shopDto.rewards, jarId),
+          codec.decryptRedemptions(rawKey, shopDto.redemptions, jarId),
         ]);
         if (epoch === requestEpoch) {
           setState({ rewardItems: rewards, redemptionItems: redemptions });
@@ -2611,21 +3720,25 @@ export function createAppController(deps: AppControllerDeps): AppController {
       if (state.member === null || state.session?.kind !== "ready" || currentRawKey === null) {
         return false;
       }
+      if (!guardNotArchived()) {
+        return false;
+      }
+      const jarId = state.activeJarId;
       const rawKey = currentRawKey;
       const profile = state.session.profile;
-      const actorSlot = state.member.slot;
+      const actorSlot = effectiveActorSlot();
       let payload: Extract<OfflineMutationPayload, { readonly kind: "redeem_reward" }>;
       try {
         const redemptionId = deps.createId();
         const entryId = deps.createId();
         const encryptedSnapshot = await deps.cipher.encryptJson(
           rawKey,
-          redemptionAad(redemptionId, "snapshot"),
+          redemptionAad(redemptionId, "snapshot", jarId),
           item.payload,
         );
         const encryptedActivityMeta = await deps.cipher.encryptJson(
           rawKey,
-          activityMetaAad(entryId),
+          activityMetaAad(entryId, jarId),
           { note: item.payload.title },
         );
         payload = {
@@ -2650,13 +3763,17 @@ export function createAppController(deps: AppControllerDeps): AppController {
         summary: formatMutationSummary(payload, profile.currencyName),
         fallbackError: "Failed to redeem reward.",
         sendOnline: () =>
-          deps.api.redeemReward(payload.rewardId, {
-            redemptionId: payload.redemptionId,
-            entryId: payload.entryId,
-            encryptedSnapshot: payload.encryptedSnapshot,
-            encryptedActivityMeta: payload.encryptedActivityMeta,
-            idempotencyKey: payload.idempotencyKey,
-          }),
+          deps.api.redeemReward(
+            payload.rewardId,
+            {
+              redemptionId: payload.redemptionId,
+              entryId: payload.entryId,
+              encryptedSnapshot: payload.encryptedSnapshot,
+              encryptedActivityMeta: payload.encryptedActivityMeta,
+              idempotencyKey: payload.idempotencyKey,
+            },
+            jarId,
+          ),
         async onOnlineSuccess(response, _rollback, key, currentProfile, epoch): Promise<void> {
           setState({
             session: { kind: "ready", household: response.household, profile: currentProfile },
@@ -2675,20 +3792,28 @@ export function createAppController(deps: AppControllerDeps): AppController {
       if (state.session?.kind !== "ready" || currentRawKey === null) {
         return false;
       }
+      if (!guardNotArchived()) {
+        return false;
+      }
       const epoch = nextEpoch();
+      const jarId = state.activeJarId;
       const rawKey = currentRawKey;
       const profile = state.session.profile;
       setState({ busy: true, errorMessage: null });
       try {
         const { note, envelope } = await codec.encryptOptionalNote(
           rawKey,
-          redemptionAad(item.redemption.id, "resolved_note"),
+          redemptionAad(item.redemption.id, "resolved_note", jarId),
           rawNote,
         );
-        const response = await deps.api.fulfillRedemption(item.redemption.id, {
-          encryptedResolvedNote: envelope,
-          idempotencyKey: deps.createId(),
-        });
+        const response = await deps.api.fulfillRedemption(
+          item.redemption.id,
+          {
+            encryptedResolvedNote: envelope,
+            idempotencyKey: deps.createId(),
+          },
+          jarId,
+        );
         setState({
           session: { kind: "ready", household: response.household, profile },
         });
@@ -2715,7 +3840,11 @@ export function createAppController(deps: AppControllerDeps): AppController {
       if (state.session?.kind !== "ready" || currentRawKey === null) {
         return false;
       }
+      if (!guardNotArchived()) {
+        return false;
+      }
       const epoch = nextEpoch();
+      const jarId = state.activeJarId;
       const rawKey = currentRawKey;
       const profile = state.session.profile;
       setState({ busy: true, errorMessage: null });
@@ -2723,7 +3852,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         const entryId = deps.createId();
         const { note, envelope } = await codec.encryptOptionalNote(
           rawKey,
-          redemptionAad(item.redemption.id, "resolved_note"),
+          redemptionAad(item.redemption.id, "resolved_note", jarId),
           rawNote,
         );
         const activityNote =
@@ -2732,15 +3861,19 @@ export function createAppController(deps: AppControllerDeps): AppController {
             : `Refund: ${item.snapshot.title}`;
         const encryptedActivityMeta = await deps.cipher.encryptJson(
           rawKey,
-          activityMetaAad(entryId),
+          activityMetaAad(entryId, jarId),
           { note: activityNote },
         );
-        const response = await deps.api.refundRedemption(item.redemption.id, {
-          entryId,
-          encryptedResolvedNote: envelope,
-          encryptedActivityMeta,
-          idempotencyKey: deps.createId(),
-        });
+        const response = await deps.api.refundRedemption(
+          item.redemption.id,
+          {
+            entryId,
+            encryptedResolvedNote: envelope,
+            encryptedActivityMeta,
+            idempotencyKey: deps.createId(),
+          },
+          jarId,
+        );
         setState({
           session: { kind: "ready", household: response.household, profile },
         });
@@ -2905,13 +4038,17 @@ export function createAppController(deps: AppControllerDeps): AppController {
         let nextSession = state.session;
 
         if (isMovingFromHousehold && state.session?.kind === "ready") {
+          if (!guardNotArchived()) {
+            return false;
+          }
           const movingId = input.id;
+          const jarId = state.activeJarId;
           const household = state.session.household;
           const profile = state.session.profile;
           nextEpoch();
           setState({ busy: true, errorMessage: null });
           try {
-            const deleted = await deps.api.deleteCustomTheme(movingId, deps.createId());
+            const deleted = await deps.api.deleteCustomTheme(movingId, deps.createId(), jarId);
             nextShared = state.sharedCustomThemes.filter((item) => item.id !== movingId);
             nextSession = {
               kind: "ready",
@@ -2964,11 +4101,15 @@ export function createAppController(deps: AppControllerDeps): AppController {
       if (state.session?.kind !== "ready" || currentRawKey === null) {
         return false;
       }
+      if (!guardNotArchived()) {
+        return false;
+      }
       if (state.isOffline || !deps.onlineStatus.isOnline()) {
         setState({ errorMessage: "Saving a household theme requires an internet connection." });
         return false;
       }
 
+      const jarId = state.activeJarId;
       const rawKey = currentRawKey;
       const household = state.session.household;
       const profile = state.session.profile;
@@ -2981,19 +4122,26 @@ export function createAppController(deps: AppControllerDeps): AppController {
       try {
         const encryptedPayload = await deps.cipher.encryptJson(
           rawKey,
-          themePayloadAad(targetId),
+          themePayloadAad(targetId, jarId),
           validated,
         );
         const result = isUpdateOnServer
-          ? await deps.api.updateCustomTheme(targetId, {
-              encryptedPayload,
-              idempotencyKey: deps.createId(),
-            })
-          : await deps.api.createCustomTheme({
-              id: targetId,
-              encryptedPayload,
-              idempotencyKey: deps.createId(),
-            });
+          ? await deps.api.updateCustomTheme(
+              targetId,
+              {
+                encryptedPayload,
+                idempotencyKey: deps.createId(),
+              },
+              jarId,
+            )
+          : await deps.api.createCustomTheme(
+              {
+                id: targetId,
+                encryptedPayload,
+                idempotencyKey: deps.createId(),
+              },
+              jarId,
+            );
 
         const savedShared: SavedCustomTheme = {
           id: result.theme.id,
@@ -3071,17 +4219,21 @@ export function createAppController(deps: AppControllerDeps): AppController {
       if (state.session?.kind !== "ready" || currentRawKey === null) {
         return false;
       }
+      if (!guardNotArchived()) {
+        return false;
+      }
       if (state.isOffline || !deps.onlineStatus.isOnline()) {
         setState({ errorMessage: "Deleting a household theme requires an internet connection." });
         return false;
       }
 
+      const jarId = state.activeJarId;
       const household = state.session.household;
       const profile = state.session.profile;
       nextEpoch();
       setState({ busy: true, errorMessage: null });
       try {
-        const result = await deps.api.deleteCustomTheme(themeId, deps.createId());
+        const result = await deps.api.deleteCustomTheme(themeId, deps.createId(), jarId);
         const nextShared = state.sharedCustomThemes.filter((item) => item.id !== themeId);
         const themePatch = applyReconciledTheme(
           state.activeThemeSelection,

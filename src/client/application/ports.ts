@@ -1,4 +1,4 @@
-import type { SyncStateDto } from "../../shared/contracts/wire-schemas";
+import type { JarSyncStateDto, SyncStateDto } from "../../shared/contracts/wire-schemas";
 import type {
   ActivityEntry,
   ActivityReaction,
@@ -19,6 +19,13 @@ import type {
   RoleSwapBalanceMode,
 } from "../../shared/domain/household/household";
 import type { AuthenticatedMember, MemberSlot } from "../../shared/domain/household/member-slot";
+import type {
+  InstanceMember,
+  JarMember,
+  JarRole,
+  JarSnapshot,
+  JarSummary,
+} from "../../shared/domain/jars/jar";
 import type { MakeupPayload, MakeupSnapshot } from "../../shared/domain/makeups/makeup";
 import type {
   DiscreetModeConfig,
@@ -34,13 +41,71 @@ import type { RewardPayload, RewardSnapshot } from "../../shared/domain/rewards/
 import type { HouseRulePayload, HouseRuleSnapshot } from "../../shared/domain/rules/house-rule";
 import type { CustomThemeSnapshot } from "../../shared/domain/themes/custom-theme";
 
-export type { SyncStateDto };
+export type { JarSyncStateDto, SyncStateDto };
 
 export interface SyncWorkspaceOptions {
   readonly includeArchivedQuests?: boolean;
   readonly includeClearedMakeups?: boolean;
   readonly includeInactiveRewards?: boolean;
   readonly activityLimit?: number;
+}
+
+export interface MemberListDto {
+  readonly members: readonly InstanceMember[];
+}
+
+export interface MemberMutationDto {
+  readonly member: InstanceMember;
+}
+
+export interface JarListDto {
+  readonly jars: readonly JarSummary[];
+}
+
+export interface JarMutationDto {
+  readonly jar: JarSnapshot;
+}
+
+export interface DeleteJarDto {
+  readonly deleted: boolean;
+  readonly jarId: string;
+}
+
+export interface AddJarMemberDto {
+  readonly member: JarMember;
+  readonly members: readonly JarMember[];
+  readonly version: number;
+}
+
+export interface RemoveJarMemberDto {
+  readonly removed: boolean;
+  readonly members: readonly JarMember[];
+  readonly version: number;
+}
+
+export interface DecryptedJarSummaryItem {
+  readonly jar: JarSnapshot;
+  readonly role: JarRole;
+  readonly members: readonly JarMember[];
+  readonly pendingApprovalsCount: number;
+  readonly profile: HouseholdProfile | null;
+  readonly needsPairing: boolean;
+  readonly fallbackTitle: string;
+}
+
+interface CopyFromJarOptions {
+  readonly sourceJarId: string;
+  readonly copyTasks: boolean;
+  readonly copyRules: boolean;
+  readonly copyRewards: boolean;
+}
+
+export interface CreateNewJarInput {
+  readonly earnerMemberId?: string;
+  readonly earnerEmail?: string;
+  readonly coOrganizerIds?: readonly string[];
+  readonly profile: HouseholdProfile;
+  readonly copyFrom?: CopyFromJarOptions | null;
 }
 
 export type HouseholdStateDto =
@@ -174,6 +239,34 @@ export interface ClientApiPort {
   getDevMemberOverride(): MemberSlot;
   setDevMemberOverride(slot: MemberSlot): void;
   getCurrentMember(): Promise<AuthenticatedMember>;
+  listMembers(): Promise<MemberListDto>;
+  inviteMember(request: {
+    readonly email: string;
+    readonly canCreateJars?: boolean;
+  }): Promise<MemberMutationDto>;
+  updateMemberPermissions(
+    memberId: string,
+    request: { readonly canCreateJars: boolean },
+  ): Promise<MemberMutationDto>;
+  revokeMember(memberId: string): Promise<MemberMutationDto>;
+  listJars(): Promise<JarListDto>;
+  createJar(request: {
+    readonly id?: string;
+    readonly earnerMemberId?: string;
+    readonly earnerEmail?: string;
+    readonly coOrganizerIds?: readonly string[];
+    readonly keyFingerprint: string;
+    readonly encryptedProfile: CipherEnvelope;
+    readonly timezone: string;
+  }): Promise<JarSummary>;
+  archiveJar(jarId: string, archived: boolean): Promise<JarMutationDto>;
+  deleteJar(jarId: string): Promise<DeleteJarDto>;
+  addJarMember(
+    jarId: string,
+    request: { readonly memberId?: string; readonly email?: string },
+  ): Promise<AddJarMemberDto>;
+  removeJarMember(jarId: string, memberId: string): Promise<RemoveJarMemberDto>;
+  syncJarWorkspace(jarId: string, options?: SyncWorkspaceOptions): Promise<JarSyncStateDto>;
   syncWorkspace(options?: SyncWorkspaceOptions): Promise<SyncStateDto>;
   initializeHousehold(request: {
     readonly assignerSlot: MemberSlot;
@@ -181,42 +274,56 @@ export interface ClientApiPort {
     readonly encryptedProfile: CipherEnvelope;
     readonly timezone: string;
   }): Promise<HouseholdStateDto>;
-  updateHouseholdProfile(request: {
-    readonly encryptedProfile: CipherEnvelope;
-    readonly timezone?: string;
-  }): Promise<HouseholdStateDto>;
-  setPauseMode(paused: boolean): Promise<HouseholdStateDto>;
-  setPinnedReward(rewardId: string | null): Promise<HouseholdStateDto>;
-  swapRoles(request: {
-    readonly balanceMode: RoleSwapBalanceMode;
-    readonly resetEntryId: string;
-    readonly swapEntryId: string;
-    readonly idempotencyKey: string;
-  }): Promise<SwapRolesResponseDto>;
-  adjustPoints(request: {
-    readonly kind: PointAdjustmentKind;
-    readonly amount: number;
-    readonly entryId: string;
-    readonly encryptedMeta: CipherEnvelope | null;
-    readonly idempotencyKey: string;
-  }): Promise<AdjustPointsResponseDto>;
+  updateHouseholdProfile(
+    request: {
+      readonly encryptedProfile: CipherEnvelope;
+      readonly timezone?: string;
+    },
+    jarId?: string,
+  ): Promise<HouseholdStateDto>;
+  setPauseMode(paused: boolean, jarId?: string): Promise<HouseholdStateDto>;
+  setPinnedReward(rewardId: string | null, jarId?: string): Promise<HouseholdStateDto>;
+  swapRoles(
+    request: {
+      readonly balanceMode: RoleSwapBalanceMode;
+      readonly resetEntryId: string;
+      readonly swapEntryId: string;
+      readonly idempotencyKey: string;
+    },
+    jarId?: string,
+  ): Promise<SwapRolesResponseDto>;
+  adjustPoints(
+    request: {
+      readonly kind: PointAdjustmentKind;
+      readonly amount: number;
+      readonly entryId: string;
+      readonly encryptedMeta: CipherEnvelope | null;
+      readonly idempotencyKey: string;
+    },
+    jarId?: string,
+  ): Promise<AdjustPointsResponseDto>;
   reversePointAdjustment(
     targetEntryId: string,
     request: ReverseAdjustmentRequest,
+    jarId?: string,
   ): Promise<AdjustPointsResponseDto>;
   setActivityReaction(
     entryId: string,
     reaction: ActivityReaction | null,
+    jarId?: string,
   ): Promise<SetActivityReactionResponseDto>;
-  listActivity(limit?: number, beforeSeq?: number): Promise<ActivityPageDto>;
-  listQuests(includeArchived?: boolean): Promise<QuestListDto>;
-  createQuest(request: {
-    readonly id: string;
-    readonly encryptedPayload: CipherEnvelope;
-    readonly points: number;
-    readonly requiresApproval: boolean;
-    readonly recurrence: RecurrenceSchedule;
-  }): Promise<QuestMutationDto>;
+  listActivity(limit?: number, beforeSeq?: number, jarId?: string): Promise<ActivityPageDto>;
+  listQuests(includeArchived?: boolean, jarId?: string): Promise<QuestListDto>;
+  createQuest(
+    request: {
+      readonly id: string;
+      readonly encryptedPayload: CipherEnvelope;
+      readonly points: number;
+      readonly requiresApproval: boolean;
+      readonly recurrence: RecurrenceSchedule;
+    },
+    jarId?: string,
+  ): Promise<QuestMutationDto>;
   updateQuest(
     questId: string,
     request: {
@@ -225,8 +332,9 @@ export interface ClientApiPort {
       readonly requiresApproval: boolean;
       readonly recurrence: RecurrenceSchedule;
     },
+    jarId?: string,
   ): Promise<QuestMutationDto>;
-  archiveQuest(questId: string): Promise<QuestMutationDto>;
+  archiveQuest(questId: string, jarId?: string): Promise<QuestMutationDto>;
   completeQuest(
     questId: string,
     request: {
@@ -236,6 +344,7 @@ export interface ClientApiPort {
       readonly encryptedActivityMeta: CipherEnvelope | null;
       readonly idempotencyKey: string;
     },
+    jarId?: string,
   ): Promise<QuestActionResponseDto>;
   approveQuest(
     questId: string,
@@ -245,18 +354,23 @@ export interface ClientApiPort {
       readonly encryptedActivityMeta: CipherEnvelope | null;
       readonly idempotencyKey: string;
     },
+    jarId?: string,
   ): Promise<QuestActionResponseDto>;
   rejectQuest(
     questId: string,
     request: { readonly encryptedRejectionNote: CipherEnvelope | null },
+    jarId?: string,
   ): Promise<QuestActionResponseDto>;
-  listHouseRules(): Promise<HouseRuleListDto>;
-  createHouseRule(request: {
-    readonly id: string;
-    readonly encryptedPayload: CipherEnvelope;
-    readonly defaultBonusPoints: number | null;
-    readonly defaultDeductionPoints: number | null;
-  }): Promise<HouseRuleMutationDto>;
+  listHouseRules(jarId?: string): Promise<HouseRuleListDto>;
+  createHouseRule(
+    request: {
+      readonly id: string;
+      readonly encryptedPayload: CipherEnvelope;
+      readonly defaultBonusPoints: number | null;
+      readonly defaultDeductionPoints: number | null;
+    },
+    jarId?: string,
+  ): Promise<HouseRuleMutationDto>;
   updateHouseRule(
     ruleId: string,
     request: {
@@ -264,18 +378,23 @@ export interface ClientApiPort {
       readonly defaultBonusPoints: number | null;
       readonly defaultDeductionPoints: number | null;
     },
+    jarId?: string,
   ): Promise<HouseRuleMutationDto>;
-  deleteHouseRule(ruleId: string): Promise<DeleteHouseRuleDto>;
-  listMakeups(includeCleared?: boolean): Promise<MakeupListDto>;
-  createMakeup(request: {
-    readonly id: string;
-    readonly ruleId: string | null;
-    readonly encryptedPayload: CipherEnvelope;
-    readonly pointsRestored: number;
-  }): Promise<MakeupMutationDto>;
+  deleteHouseRule(ruleId: string, jarId?: string): Promise<DeleteHouseRuleDto>;
+  listMakeups(includeCleared?: boolean, jarId?: string): Promise<MakeupListDto>;
+  createMakeup(
+    request: {
+      readonly id: string;
+      readonly ruleId: string | null;
+      readonly encryptedPayload: CipherEnvelope;
+      readonly pointsRestored: number;
+    },
+    jarId?: string,
+  ): Promise<MakeupMutationDto>;
   submitMakeupDone(
     makeupId: string,
     request: { readonly encryptedNote: CipherEnvelope | null },
+    jarId?: string,
   ): Promise<MakeupActionResponseDto>;
   signOffMakeup(
     makeupId: string,
@@ -284,19 +403,24 @@ export interface ClientApiPort {
       readonly encryptedActivityMeta: CipherEnvelope | null;
       readonly idempotencyKey: string;
     },
+    jarId?: string,
   ): Promise<MakeupActionResponseDto>;
   sendBackMakeup(
     makeupId: string,
     request: { readonly encryptedFeedbackNote: CipherEnvelope | null },
+    jarId?: string,
   ): Promise<MakeupActionResponseDto>;
-  listShop(includeInactive?: boolean): Promise<ShopDto>;
-  createReward(request: {
-    readonly id: string;
-    readonly encryptedPayload: CipherEnvelope;
-    readonly cost: number;
-    readonly stockRemaining: number | null;
-    readonly cooldownHours: number | null;
-  }): Promise<RewardMutationDto>;
+  listShop(includeInactive?: boolean, jarId?: string): Promise<ShopDto>;
+  createReward(
+    request: {
+      readonly id: string;
+      readonly encryptedPayload: CipherEnvelope;
+      readonly cost: number;
+      readonly stockRemaining: number | null;
+      readonly cooldownHours: number | null;
+    },
+    jarId?: string,
+  ): Promise<RewardMutationDto>;
   updateReward(
     rewardId: string,
     request: {
@@ -306,6 +430,7 @@ export interface ClientApiPort {
       readonly cooldownHours: number | null;
       readonly active: boolean;
     },
+    jarId?: string,
   ): Promise<RewardMutationDto>;
   redeemReward(
     rewardId: string,
@@ -316,6 +441,7 @@ export interface ClientApiPort {
       readonly encryptedActivityMeta: CipherEnvelope | null;
       readonly idempotencyKey: string;
     },
+    jarId?: string,
   ): Promise<RedemptionActionResponseDto>;
   fulfillRedemption(
     redemptionId: string,
@@ -323,6 +449,7 @@ export interface ClientApiPort {
       readonly encryptedResolvedNote: CipherEnvelope | null;
       readonly idempotencyKey: string;
     },
+    jarId?: string,
   ): Promise<RedemptionActionResponseDto>;
   refundRedemption(
     redemptionId: string,
@@ -332,20 +459,29 @@ export interface ClientApiPort {
       readonly encryptedActivityMeta: CipherEnvelope | null;
       readonly idempotencyKey: string;
     },
+    jarId?: string,
   ): Promise<RedemptionActionResponseDto>;
-  createCustomTheme(request: {
-    readonly id: string;
-    readonly encryptedPayload: CipherEnvelope;
-    readonly idempotencyKey: string;
-  }): Promise<CustomThemeMutationDto>;
+  createCustomTheme(
+    request: {
+      readonly id: string;
+      readonly encryptedPayload: CipherEnvelope;
+      readonly idempotencyKey: string;
+    },
+    jarId?: string,
+  ): Promise<CustomThemeMutationDto>;
   updateCustomTheme(
     themeId: string,
     request: {
       readonly encryptedPayload: CipherEnvelope;
       readonly idempotencyKey: string;
     },
+    jarId?: string,
   ): Promise<CustomThemeMutationDto>;
-  deleteCustomTheme(themeId: string, idempotencyKey: string): Promise<DeleteCustomThemeDto>;
+  deleteCustomTheme(
+    themeId: string,
+    idempotencyKey: string,
+    jarId?: string,
+  ): Promise<DeleteCustomThemeDto>;
   getPushConfig(): Promise<PushConfigDto>;
   listPushSubscriptions(): Promise<readonly PushSubscriptionRecord[]>;
   savePushSubscription(request: SavePushSubscriptionRequest): Promise<PushSubscriptionRecord>;
@@ -371,7 +507,7 @@ export interface KeyStorePort {
 }
 
 export interface LiveSyncCallbacks {
-  onVersionChanged(version: number): void;
+  onVersionChanged(version: number, jarId?: string): void;
   onStatusChange(connected: boolean): void;
   onResume(): void;
 }
@@ -465,6 +601,9 @@ export interface SaveCustomThemeInput {
 
 export interface OfflineWorkspaceSnapshot {
   readonly member: AuthenticatedMember;
+  readonly jarId?: string;
+  readonly jarSummary?: DecryptedJarSummaryItem;
+  readonly jars?: readonly DecryptedJarSummaryItem[];
   readonly household: HouseholdSnapshot;
   readonly profile: HouseholdProfile;
   readonly quests: readonly DecryptedQuestItem[];
@@ -481,6 +620,8 @@ export interface OfflineWorkspaceSnapshot {
 export interface OfflineCachePort {
   saveLastMember(member: AuthenticatedMember): void;
   loadLastMember(): AuthenticatedMember | null;
+  saveActiveJarId(jarId: string): void;
+  loadActiveJarId(): string | null;
   save(scope: string, rawKey: Uint8Array, snapshot: OfflineWorkspaceSnapshot): Promise<void>;
   load(scope: string, rawKey: Uint8Array): Promise<OfflineWorkspaceSnapshot | null>;
   clear(scope: string): Promise<void>;

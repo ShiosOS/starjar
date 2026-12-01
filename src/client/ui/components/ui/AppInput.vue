@@ -4,8 +4,8 @@ withDefaults(
     id: string;
     label: string;
     modelValue: string;
-    type?: "text" | "password";
-    inputmode?: "text" | "numeric";
+    type?: "text" | "password" | "email";
+    inputmode?: "text" | "numeric" | "email";
     autocomplete?: string;
     placeholder?: string;
     maxlength?: number;

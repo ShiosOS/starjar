@@ -59,6 +59,14 @@ import type { RedemptionSnapshot } from "../../../src/shared/domain/rewards/rede
 import type { RewardSnapshot } from "../../../src/shared/domain/rewards/reward";
 import type { HouseRuleSnapshot } from "../../../src/shared/domain/rules/house-rule";
 import type { CustomThemeSnapshot } from "../../../src/shared/domain/themes/custom-theme";
+import {
+  PRIMARY_JAR_ID,
+  type InstanceMember,
+  type JarMember,
+  type JarSnapshot,
+  type JarSummary,
+} from "../../../src/shared/domain/jars/jar";
+import type { JarSyncStateDto } from "../../../src/shared/contracts/wire-schemas";
 
 interface FakeBackend {
   member: AuthenticatedMember;
@@ -101,6 +109,7 @@ function createTestHarness(
   const queuedMutations = new Map<string, readonly QueuedOfflineMutation[]>();
   const clearedCacheScopes: string[] = [];
   let lastMember: AuthenticatedMember | null = null;
+  let lastActiveJarId: string | null = null;
   let online = true;
   let onlineListener: ((nextOnline: boolean) => void) | null = null;
   let liveCallbacks: LiveSyncCallbacks | null = null;
@@ -182,6 +191,39 @@ function createTestHarness(
       return Promise.resolve(
         options.sharedBackend !== undefined ? { slot: deviceSlot, devMode: true } : backend.member,
       );
+    },
+    listMembers() {
+      return Promise.resolve({ members: [] });
+    },
+    inviteMember() {
+      return Promise.reject(new Error("Not implemented in single-Jar harness"));
+    },
+    updateMemberPermissions() {
+      return Promise.reject(new Error("Not implemented in single-Jar harness"));
+    },
+    revokeMember() {
+      return Promise.reject(new Error("Not implemented in single-Jar harness"));
+    },
+    listJars() {
+      return Promise.resolve({ jars: [] });
+    },
+    createJar() {
+      return Promise.reject(new Error("Not implemented in single-Jar harness"));
+    },
+    archiveJar() {
+      return Promise.reject(new Error("Not implemented in single-Jar harness"));
+    },
+    deleteJar() {
+      return Promise.reject(new Error("Not implemented in single-Jar harness"));
+    },
+    addJarMember() {
+      return Promise.reject(new Error("Not implemented in single-Jar harness"));
+    },
+    removeJarMember() {
+      return Promise.reject(new Error("Not implemented in single-Jar harness"));
+    },
+    syncJarWorkspace() {
+      return Promise.reject(new Error("Not implemented in single-Jar harness"));
     },
     async syncWorkspace(options: SyncWorkspaceOptions = {}): Promise<SyncStateDto> {
       backend.syncWorkspaceCalls += 1;
@@ -1025,6 +1067,12 @@ function createTestHarness(
     },
     loadLastMember() {
       return lastMember;
+    },
+    saveActiveJarId(jarId) {
+      lastActiveJarId = jarId;
+    },
+    loadActiveJarId() {
+      return lastActiveJarId;
     },
     save(scope, _rawKey, snapshot) {
       offlineSnapshots.set(scope, snapshot);
@@ -2028,7 +2076,7 @@ describe("AppController headless client workflows", () => {
       offlineState.questItems.find((q) => q.payload.title === "Clean Desk")?.lastApprovalNote,
     ).toBe("Looks spotless!");
 
-    const storedQueue = h.queuedMutations.get("dev:member_a") ?? [];
+    const storedQueue = h.queuedMutations.get("dev:member_a:jar:jar-primary") ?? [];
     expect(storedQueue).toHaveLength(4);
     const expectedKeys = storedQueue.map((item) => item.payload.idempotencyKey);
     expect(expectedKeys.every((key) => key.length > 0)).toBe(true);
@@ -2070,7 +2118,7 @@ describe("AppController headless client workflows", () => {
     expect(earnerOffline.rewardItems[0]?.reward.stockRemaining).toBe(1);
     expect(earnerOffline.redemptionItems[0]?.redemption.status).toBe("pending");
 
-    const earnerKeys = (h.queuedMutations.get("dev:member_b") ?? []).map(
+    const earnerKeys = (h.queuedMutations.get("dev:member_b:jar:jar-primary") ?? []).map(
       (item) => item.payload.idempotencyKey,
     );
 
@@ -2174,7 +2222,7 @@ describe("AppController headless client workflows", () => {
     const dismissId = h.controller.getState().syncConflicts[0]?.id ?? "";
     await h.controller.dismissSyncConflict(dismissId);
     expect(h.controller.getState().syncConflicts).toHaveLength(0);
-    expect(h.queuedMutations.get("dev:member_b")).toBeUndefined();
+    expect(h.queuedMutations.get("dev:member_b:jar:jar-primary")).toBeUndefined();
 
     h.controller.dispose();
   });
@@ -2188,16 +2236,16 @@ describe("AppController headless client workflows", () => {
     h.setOnline(false);
     await h.controller.adjustPoints({ kind: "bonus", amount: 5, note: "Queued offline" });
 
-    expect(h.keys.has("dev:member_a")).toBe(true);
-    expect(h.offlineSnapshots.has("dev:member_a")).toBe(true);
-    expect(h.queuedMutations.get("dev:member_a")).toHaveLength(1);
+    expect(h.keys.has("dev:member_a:jar:jar-primary")).toBe(true);
+    expect(h.offlineSnapshots.has("dev:member_a:jar:jar-primary")).toBe(true);
+    expect(h.queuedMutations.get("dev:member_a:jar:jar-primary")).toHaveLength(1);
 
     await h.controller.clearCacheAndReload();
 
-    expect(h.clearedCacheScopes).toEqual(["dev:member_a"]);
-    expect(h.offlineSnapshots.has("dev:member_a")).toBe(false);
-    expect(h.keys.has("dev:member_a")).toBe(true);
-    expect(h.queuedMutations.get("dev:member_a")).toHaveLength(1);
+    expect(h.clearedCacheScopes).toEqual(["dev:member_a:jar:jar-primary"]);
+    expect(h.offlineSnapshots.has("dev:member_a:jar:jar-primary")).toBe(false);
+    expect(h.keys.has("dev:member_a:jar:jar-primary")).toBe(true);
+    expect(h.queuedMutations.get("dev:member_a:jar:jar-primary")).toHaveLength(1);
 
     h.controller.dispose();
   });
@@ -2241,7 +2289,9 @@ describe("AppController headless client workflows", () => {
       expect(pausedState.session.household.pausedAt).not.toBeNull();
     }
     expect(h.backend.listQuestsCalls).toBe(listQuestsBeforePause);
-    expect(h.offlineSnapshots.get("dev:member_a")?.household.pausedAt).not.toBeNull();
+    expect(
+      h.offlineSnapshots.get("dev:member_a:jar:jar-primary")?.household.pausedAt,
+    ).not.toBeNull();
     expect(h.controller.exportHouseholdJson() ?? "").toContain('"pausedAt":');
 
     expect(await h.controller.setPauseMode(false)).toBe(true);
@@ -2253,7 +2303,7 @@ describe("AppController headless client workflows", () => {
     }
     expect(h.backend.listQuestsCalls).toBe(listQuestsBeforePause + 1);
     expect(resumedState.questItems[0]?.quest.status).toBe("open");
-    expect(h.offlineSnapshots.get("dev:member_a")?.household.pausedAt).toBeNull();
+    expect(h.offlineSnapshots.get("dev:member_a:jar:jar-primary")?.household.pausedAt).toBeNull();
 
     h.controller.dispose();
   });
@@ -2783,7 +2833,7 @@ describe("AppController headless client workflows", () => {
       }),
     ).toBe(true);
 
-    const cached = h.offlineSnapshots.get("dev:member_a");
+    const cached = h.offlineSnapshots.get("dev:member_a:jar:jar-primary");
     expect(cached?.localCustomThemes?.map((item) => item.payload.name)).toEqual(["Device Only"]);
     expect(cached?.sharedCustomThemes?.map((item) => item.payload.name)).toEqual([
       "Household Theme",
@@ -2819,6 +2869,993 @@ describe("AppController headless client workflows", () => {
       }),
     ).toBe(true);
     expect(h.controller.getState().localCustomThemes).toHaveLength(2);
+
+    h.controller.dispose();
+  });
+});
+
+interface MultiJarStoreEntry {
+  jar: JarSnapshot;
+  members: JarMember[];
+  quests: QuestSnapshot[];
+  rules: HouseRuleSnapshot[];
+  makeups: MakeupSnapshot[];
+  rewards: RewardSnapshot[];
+  redemptions: RedemptionSnapshot[];
+  themes: CustomThemeSnapshot[];
+  activity: ActivityEntry[];
+}
+
+function createMultiJarHarness(
+  options: {
+    readonly devMode?: boolean;
+    readonly initialMember?: AuthenticatedMember;
+  } = {},
+) {
+  const cipher = createWebCryptoCipher();
+  const keys = new Map<string, Uint8Array>();
+  const offlineSnapshots = new Map<string, OfflineWorkspaceSnapshot>();
+  const queuedMutations = new Map<string, readonly QueuedOfflineMutation[]>();
+  let lastMember: AuthenticatedMember | null = null;
+  let lastActiveJarId: string | null = null;
+  let online = true;
+  let nowMs = 1_700_000_000_000;
+  let idCounter = 0;
+  let seqCounter = 0;
+
+  let activeMember: AuthenticatedMember = options.initialMember ?? {
+    slot: "member_a",
+    devMode: options.devMode ?? true,
+    memberId: "member_a",
+    email: "parent@home.test",
+    isAdmin: true,
+    canCreateJars: true,
+  };
+
+  let instanceMembers: InstanceMember[] = [
+    {
+      id: "member_a",
+      email: "parent@home.test",
+      isAdmin: true,
+      canCreateJars: true,
+      invitedBy: null,
+      createdAt: nowMs,
+      revokedAt: null,
+    },
+    {
+      id: "member_b",
+      email: "kid-a@home.test",
+      isAdmin: false,
+      canCreateJars: false,
+      invitedBy: "member_a",
+      createdAt: nowMs,
+      revokedAt: null,
+    },
+    {
+      id: "member_charlie",
+      email: "charlie@home.test",
+      isAdmin: false,
+      canCreateJars: false,
+      invitedBy: "member_a",
+      createdAt: nowMs,
+      revokedAt: null,
+    },
+    {
+      id: "member_partner",
+      email: "partner@home.test",
+      isAdmin: false,
+      canCreateJars: true,
+      invitedBy: "member_a",
+      createdAt: nowMs,
+      revokedAt: null,
+    },
+  ];
+
+  const jars = new Map<string, MultiJarStoreEntry>();
+
+  function nextId(): string {
+    idCounter += 1;
+    return `mj-id-${idCounter}`;
+  }
+
+  function toHouseholdSnapshot(jar: JarSnapshot): HouseholdSnapshot {
+    return {
+      assignerSlot: jar.ownerMemberId === "member_b" ? "member_b" : "member_a",
+      balance: jar.balance,
+      keyFingerprint: jar.keyFingerprint,
+      encryptedProfile: jar.encryptedProfile,
+      timezone: jar.timezone,
+      pausedAt: jar.pausedAt,
+      pinnedRewardId: jar.pinnedRewardId,
+      version: jar.version,
+      updatedAt: jar.updatedAt,
+    };
+  }
+
+  function currentMemberId(): string {
+    return activeMember.memberId ?? activeMember.slot;
+  }
+
+  function requireJarEntry(jarId = PRIMARY_JAR_ID): MultiJarStoreEntry {
+    const entry = jars.get(jarId);
+    if (entry === undefined) {
+      throw new ApiHttpError("Not Found", 404, "NOT_FOUND");
+    }
+    return entry;
+  }
+
+  const api: ClientApiPort = {
+    getDevMemberOverride: () => activeMember.slot,
+    setDevMemberOverride(slot) {
+      activeMember = {
+        slot,
+        devMode: activeMember.devMode,
+        memberId: slot,
+        email: slot === "member_a" ? "parent@home.test" : "kid-a@home.test",
+        isAdmin: slot === "member_a",
+        canCreateJars: slot === "member_a",
+      };
+    },
+    getCurrentMember: () => Promise.resolve(activeMember),
+    listMembers: () => Promise.resolve({ members: [...instanceMembers] }),
+    inviteMember(req) {
+      nowMs += 1000;
+      const created: InstanceMember = {
+        id: nextId(),
+        email: req.email.trim().toLowerCase(),
+        isAdmin: false,
+        canCreateJars: req.canCreateJars ?? false,
+        invitedBy: currentMemberId(),
+        createdAt: nowMs,
+        revokedAt: null,
+      };
+      instanceMembers = [...instanceMembers, created];
+      return Promise.resolve({ member: created });
+    },
+    updateMemberPermissions(memberId, req) {
+      const target = instanceMembers.find((m) => m.id === memberId);
+      if (target === undefined) {
+        return Promise.reject(new ApiHttpError("Not found", 404, "NOT_FOUND"));
+      }
+      const updated: InstanceMember = { ...target, canCreateJars: req.canCreateJars };
+      instanceMembers = instanceMembers.map((m) => (m.id === memberId ? updated : m));
+      return Promise.resolve({ member: updated });
+    },
+    revokeMember(memberId) {
+      nowMs += 1000;
+      const target = instanceMembers.find((m) => m.id === memberId);
+      if (target === undefined) {
+        return Promise.reject(new ApiHttpError("Not found", 404, "NOT_FOUND"));
+      }
+      const revoked: InstanceMember = { ...target, revokedAt: nowMs };
+      instanceMembers = instanceMembers.map((m) => (m.id === memberId ? revoked : m));
+      return Promise.resolve({ member: revoked });
+    },
+    listJars() {
+      const me = currentMemberId();
+      const summaries: JarSummary[] = [];
+      for (const entry of jars.values()) {
+        const membership = entry.members.find((m) => m.memberId === me);
+        if (membership !== undefined) {
+          summaries.push({
+            jar: entry.jar,
+            role: membership.role,
+            members: [...entry.members],
+            pendingApprovalsCount: entry.quests.filter((q) => q.status === "pending_approval")
+              .length,
+          });
+        }
+      }
+      return Promise.resolve({ jars: summaries });
+    },
+    createJar(req) {
+      nowMs += 1000;
+      const jarId = req.id ?? nextId();
+      let earnerId = req.earnerMemberId;
+      if (earnerId === undefined && req.earnerEmail !== undefined) {
+        const normalized = req.earnerEmail.trim().toLowerCase();
+        const existing = instanceMembers.find((m) => m.email === normalized);
+        if (existing !== undefined) {
+          earnerId = existing.id;
+        } else {
+          const invited: InstanceMember = {
+            id: nextId(),
+            email: normalized,
+            isAdmin: false,
+            canCreateJars: false,
+            invitedBy: currentMemberId(),
+            createdAt: nowMs,
+            revokedAt: null,
+          };
+          instanceMembers = [...instanceMembers, invited];
+          earnerId = invited.id;
+        }
+      }
+      if (earnerId === undefined) {
+        return Promise.reject(new ApiHttpError("Earner required", 400, "INVALID_INPUT"));
+      }
+      const jar: JarSnapshot = {
+        id: jarId,
+        ownerMemberId: currentMemberId(),
+        earnerMemberId: earnerId,
+        balance: 0,
+        keyFingerprint: req.keyFingerprint,
+        encryptedProfile: req.encryptedProfile,
+        timezone: req.timezone,
+        status: "active",
+        pausedAt: null,
+        pinnedRewardId: null,
+        version: 1,
+        createdAt: nowMs,
+        updatedAt: nowMs,
+      };
+      const members: JarMember[] = [
+        { jarId, memberId: currentMemberId(), role: "owner", createdAt: nowMs },
+        { jarId, memberId: earnerId, role: "earner", createdAt: nowMs },
+        ...(req.coOrganizerIds ?? []).map((id): JarMember => ({
+          jarId,
+          memberId: id,
+          role: "organizer",
+          createdAt: nowMs,
+        })),
+      ];
+      jars.set(jarId, {
+        jar,
+        members,
+        quests: [],
+        rules: [],
+        makeups: [],
+        rewards: [],
+        redemptions: [],
+        themes: [],
+        activity: [],
+      });
+      return Promise.resolve({ jar, role: "owner", members, pendingApprovalsCount: 0 });
+    },
+    archiveJar(jarId, archived) {
+      nowMs += 1000;
+      const entry = requireJarEntry(jarId);
+      entry.jar = {
+        ...entry.jar,
+        status: archived ? "archived" : "active",
+        version: entry.jar.version + 1,
+        updatedAt: nowMs,
+      };
+      return Promise.resolve({ jar: entry.jar });
+    },
+    deleteJar(jarId) {
+      requireJarEntry(jarId);
+      jars.delete(jarId);
+      return Promise.resolve({ deleted: true, jarId });
+    },
+    addJarMember(jarId, req) {
+      nowMs += 1000;
+      const entry = requireJarEntry(jarId);
+      const targetId =
+        req.memberId ??
+        instanceMembers.find((m) => m.email === req.email?.trim().toLowerCase())?.id ??
+        nextId();
+      const added: JarMember = { jarId, memberId: targetId, role: "organizer", createdAt: nowMs };
+      entry.members = [...entry.members, added];
+      entry.jar = { ...entry.jar, version: entry.jar.version + 1, updatedAt: nowMs };
+      return Promise.resolve({
+        member: added,
+        members: [...entry.members],
+        version: entry.jar.version,
+      });
+    },
+    removeJarMember(jarId, memberId) {
+      nowMs += 1000;
+      const entry = requireJarEntry(jarId);
+      entry.members = entry.members.filter((m) => m.memberId !== memberId);
+      entry.jar = { ...entry.jar, version: entry.jar.version + 1, updatedAt: nowMs };
+      return Promise.resolve({
+        removed: true,
+        members: [...entry.members],
+        version: entry.jar.version,
+      });
+    },
+    syncJarWorkspace(jarId): Promise<JarSyncStateDto> {
+      const entry = requireJarEntry(jarId);
+      const membership = entry.members.find((m) => m.memberId === currentMemberId());
+      if (membership === undefined) {
+        return Promise.reject(new ApiHttpError("Not Found", 404, "NOT_FOUND"));
+      }
+      return Promise.resolve({
+        initialized: true,
+        jar: entry.jar,
+        role: membership.role,
+        members: [...entry.members],
+        household: toHouseholdSnapshot(entry.jar),
+        quests: [...entry.quests],
+        rules: [...entry.rules],
+        makeups: [...entry.makeups],
+        rewards: [...entry.rewards],
+        redemptions: [...entry.redemptions],
+        themes: [...entry.themes],
+        activity: { entries: [...entry.activity], hasMore: false },
+      });
+    },
+    syncWorkspace() {
+      const primary = jars.get(PRIMARY_JAR_ID);
+      if (primary === undefined) {
+        return Promise.resolve({ initialized: false });
+      }
+      return Promise.resolve({
+        initialized: true,
+        household: toHouseholdSnapshot(primary.jar),
+        quests: [...primary.quests],
+        rules: [...primary.rules],
+        makeups: [...primary.makeups],
+        rewards: [...primary.rewards],
+        redemptions: [...primary.redemptions],
+        themes: [...primary.themes],
+        activity: { entries: [...primary.activity], hasMore: false },
+      });
+    },
+    initializeHousehold(req) {
+      nowMs += 1000;
+      const ownerId = req.assignerSlot === "member_b" ? "member_b" : "member_a";
+      const earnerId = ownerId === "member_a" ? "member_b" : "member_a";
+      const jar: JarSnapshot = {
+        id: PRIMARY_JAR_ID,
+        ownerMemberId: ownerId,
+        earnerMemberId: earnerId,
+        balance: 0,
+        keyFingerprint: req.keyFingerprint,
+        encryptedProfile: req.encryptedProfile,
+        timezone: req.timezone,
+        status: "active",
+        pausedAt: null,
+        pinnedRewardId: null,
+        version: 1,
+        createdAt: nowMs,
+        updatedAt: nowMs,
+      };
+      jars.set(PRIMARY_JAR_ID, {
+        jar,
+        members: [
+          { jarId: PRIMARY_JAR_ID, memberId: ownerId, role: "owner", createdAt: nowMs },
+          { jarId: PRIMARY_JAR_ID, memberId: earnerId, role: "earner", createdAt: nowMs },
+        ],
+        quests: [],
+        rules: [],
+        makeups: [],
+        rewards: [],
+        redemptions: [],
+        themes: [],
+        activity: [],
+      });
+      return Promise.resolve({ initialized: true, household: toHouseholdSnapshot(jar) });
+    },
+    updateHouseholdProfile(req, jarId) {
+      nowMs += 1000;
+      const entry = requireJarEntry(jarId);
+      entry.jar = {
+        ...entry.jar,
+        encryptedProfile: req.encryptedProfile,
+        version: entry.jar.version + 1,
+        updatedAt: nowMs,
+      };
+      return Promise.resolve({ initialized: true, household: toHouseholdSnapshot(entry.jar) });
+    },
+    setPauseMode(paused, jarId) {
+      nowMs += 1000;
+      const entry = requireJarEntry(jarId);
+      entry.jar = {
+        ...entry.jar,
+        pausedAt: paused ? nowMs : null,
+        version: entry.jar.version + 1,
+        updatedAt: nowMs,
+      };
+      return Promise.resolve({ initialized: true, household: toHouseholdSnapshot(entry.jar) });
+    },
+    setPinnedReward(rewardId, jarId) {
+      nowMs += 1000;
+      const entry = requireJarEntry(jarId);
+      entry.jar = {
+        ...entry.jar,
+        pinnedRewardId: rewardId,
+        version: entry.jar.version + 1,
+        updatedAt: nowMs,
+      };
+      return Promise.resolve({ initialized: true, household: toHouseholdSnapshot(entry.jar) });
+    },
+    swapRoles() {
+      return Promise.reject(new Error("Unused"));
+    },
+    adjustPoints(req, jarId) {
+      nowMs += 1000;
+      seqCounter += 1;
+      const entry = requireJarEntry(jarId);
+      const delta = req.kind === "bonus" ? req.amount : -req.amount;
+      entry.jar = {
+        ...entry.jar,
+        balance: entry.jar.balance + delta,
+        version: entry.jar.version + 1,
+        updatedAt: nowMs,
+      };
+      const act: ActivityEntry = {
+        seq: seqCounter,
+        id: req.entryId,
+        entryType: req.kind === "bonus" ? "bonus_awarded" : "points_deducted",
+        delta,
+        balanceAfter: entry.jar.balance,
+        actorSlot: activeMember.slot,
+        actorMemberId: currentMemberId(),
+        refId: null,
+        encryptedMeta: req.encryptedMeta,
+        createdAt: nowMs,
+        reactions: [],
+      };
+      entry.activity = [act, ...entry.activity];
+      return Promise.resolve({ household: toHouseholdSnapshot(entry.jar), entry: act });
+    },
+    reversePointAdjustment() {
+      return Promise.reject(new Error("Unused"));
+    },
+    setActivityReaction() {
+      return Promise.reject(new Error("Unused"));
+    },
+    listActivity(_l, _b, jarId) {
+      const entry = requireJarEntry(jarId);
+      return Promise.resolve({ entries: [...entry.activity], hasMore: false });
+    },
+    listQuests(_inc, jarId) {
+      const entry = requireJarEntry(jarId);
+      return Promise.resolve({ quests: [...entry.quests] });
+    },
+    createQuest(req, jarId) {
+      nowMs += 1000;
+      const entry = requireJarEntry(jarId);
+      const quest: QuestSnapshot = {
+        id: req.id,
+        encryptedPayload: req.encryptedPayload,
+        points: req.points,
+        requiresApproval: req.requiresApproval,
+        recurrence: req.recurrence,
+        status: "open",
+        currentCycleKey: "2023-11-14",
+        streakCount: 0,
+        lastCompletedCycle: null,
+        pendingSubmissionId: null,
+        pendingNoteEnc: null,
+        lastRejectionNoteEnc: null,
+        lastApprovalNoteEnc: null,
+        sortOrder: entry.quests.length + 1,
+        createdAt: nowMs,
+        updatedAt: nowMs,
+      };
+      entry.quests = [...entry.quests, quest];
+      entry.jar = { ...entry.jar, version: entry.jar.version + 1, updatedAt: nowMs };
+      return Promise.resolve({ quest, version: entry.jar.version });
+    },
+    updateQuest() {
+      return Promise.reject(new Error("Unused"));
+    },
+    archiveQuest() {
+      return Promise.reject(new Error("Unused"));
+    },
+    completeQuest() {
+      return Promise.reject(new Error("Unused"));
+    },
+    approveQuest() {
+      return Promise.reject(new Error("Unused"));
+    },
+    rejectQuest() {
+      return Promise.reject(new Error("Unused"));
+    },
+    listHouseRules(jarId) {
+      const entry = requireJarEntry(jarId);
+      return Promise.resolve({ rules: [...entry.rules] });
+    },
+    createHouseRule(req, jarId) {
+      nowMs += 1000;
+      const entry = requireJarEntry(jarId);
+      const rule: HouseRuleSnapshot = {
+        id: req.id,
+        encryptedPayload: req.encryptedPayload,
+        defaultBonusPoints: req.defaultBonusPoints,
+        defaultDeductionPoints: req.defaultDeductionPoints,
+        sortOrder: entry.rules.length + 1,
+        createdAt: nowMs,
+        updatedAt: nowMs,
+      };
+      entry.rules = [...entry.rules, rule];
+      entry.jar = { ...entry.jar, version: entry.jar.version + 1, updatedAt: nowMs };
+      return Promise.resolve({ rule, version: entry.jar.version });
+    },
+    updateHouseRule() {
+      return Promise.reject(new Error("Unused"));
+    },
+    deleteHouseRule() {
+      return Promise.reject(new Error("Unused"));
+    },
+    listMakeups(_inc, jarId) {
+      const entry = requireJarEntry(jarId);
+      return Promise.resolve({ makeups: [...entry.makeups] });
+    },
+    createMakeup() {
+      return Promise.reject(new Error("Unused"));
+    },
+    submitMakeupDone() {
+      return Promise.reject(new Error("Unused"));
+    },
+    signOffMakeup() {
+      return Promise.reject(new Error("Unused"));
+    },
+    sendBackMakeup() {
+      return Promise.reject(new Error("Unused"));
+    },
+    listShop(_inc, jarId) {
+      const entry = requireJarEntry(jarId);
+      return Promise.resolve({ rewards: [...entry.rewards], redemptions: [...entry.redemptions] });
+    },
+    createReward(req, jarId) {
+      nowMs += 1000;
+      const entry = requireJarEntry(jarId);
+      const reward: RewardSnapshot = {
+        id: req.id,
+        encryptedPayload: req.encryptedPayload,
+        cost: req.cost,
+        stockRemaining: req.stockRemaining,
+        cooldownHours: req.cooldownHours,
+        lastRedeemedAt: null,
+        active: true,
+        sortOrder: entry.rewards.length + 1,
+        createdAt: nowMs,
+        updatedAt: nowMs,
+      };
+      entry.rewards = [...entry.rewards, reward];
+      entry.jar = { ...entry.jar, version: entry.jar.version + 1, updatedAt: nowMs };
+      return Promise.resolve({ reward, version: entry.jar.version });
+    },
+    updateReward() {
+      return Promise.reject(new Error("Unused"));
+    },
+    redeemReward() {
+      return Promise.reject(new Error("Unused"));
+    },
+    fulfillRedemption() {
+      return Promise.reject(new Error("Unused"));
+    },
+    refundRedemption() {
+      return Promise.reject(new Error("Unused"));
+    },
+    createCustomTheme() {
+      return Promise.reject(new Error("Unused"));
+    },
+    updateCustomTheme() {
+      return Promise.reject(new Error("Unused"));
+    },
+    deleteCustomTheme() {
+      return Promise.reject(new Error("Unused"));
+    },
+    getPushConfig: () => Promise.resolve({ vapidPublicKey: null, configured: false }),
+    listPushSubscriptions: () => Promise.resolve([]),
+    savePushSubscription: () => Promise.reject(new Error("Unused")),
+    deletePushSubscription: () => Promise.resolve(),
+    notifyPush: () => Promise.resolve({ sent: 0, pruned: 0, skipped: 0 }),
+  };
+
+  const controller = createAppController({
+    api,
+    cipher,
+    keyStore: {
+      loadKey: (scope) => Promise.resolve(keys.get(scope) ?? null),
+      saveKey: (scope, rawKey) => {
+        keys.set(scope, new Uint8Array(rawKey));
+        return Promise.resolve();
+      },
+      clearKey: (scope) => {
+        keys.delete(scope);
+        return Promise.resolve();
+      },
+    },
+    liveSync: {
+      connect: (callbacks) => {
+        callbacks.onStatusChange(true);
+        return () => undefined;
+      },
+    },
+    offlineCache: {
+      saveLastMember: (member) => {
+        lastMember = member;
+      },
+      loadLastMember: () => lastMember,
+      saveActiveJarId: (jarId) => {
+        lastActiveJarId = jarId;
+      },
+      loadActiveJarId: () => lastActiveJarId,
+      save: (scope, _rawKey, snapshot) => {
+        offlineSnapshots.set(scope, snapshot);
+        return Promise.resolve();
+      },
+      load: (scope) => Promise.resolve(offlineSnapshots.get(scope) ?? null),
+      clear: (scope) => {
+        offlineSnapshots.delete(scope);
+        return Promise.resolve();
+      },
+    },
+    offlineQueue: {
+      load: (scope) => Promise.resolve(queuedMutations.get(scope) ?? []),
+      save: (scope, _rawKey, items) => {
+        if (items.length === 0) {
+          queuedMutations.delete(scope);
+        } else {
+          queuedMutations.set(scope, [...items]);
+        }
+        return Promise.resolve();
+      },
+      clear: (scope) => {
+        queuedMutations.delete(scope);
+        return Promise.resolve();
+      },
+    },
+    cacheMaintenance: {
+      clearAppCachesAndReload: () => Promise.resolve(),
+    },
+    onlineStatus: {
+      isOnline: () => online,
+      subscribe: () => () => undefined,
+    },
+    themeStore: {
+      load: () => DEFAULT_THEME_PREFERENCE,
+      save: () => undefined,
+      apply: () => undefined,
+      loadSelection: () => ({
+        kind: "builtin",
+        preset: DEFAULT_THEME_PREFERENCE.preset,
+        mode: DEFAULT_THEME_PREFERENCE.mode,
+      }),
+      saveSelection: () => undefined,
+      loadLocalThemes: () => [],
+      saveLocalThemes: () => undefined,
+      applyDefinition: () => undefined,
+    },
+    privacyLockService: createPrivacyLockService({
+      load: () => Promise.resolve(DEFAULT_PRIVACY_LOCK_CONFIG),
+      save: () => Promise.resolve(),
+      generateSaltHex: () => "00112233445566778899aabbccddeeff",
+      hashPin: (pin, saltHex) => Promise.resolve(`hash:${saltHex}:${pin}`),
+    }),
+    discreetStore: {
+      load: () => Promise.resolve(DEFAULT_DISCREET_CONFIG),
+      save: () => Promise.resolve(),
+    },
+    qrGenerator: {
+      toDataUrl: (payload) => Promise.resolve(`data:image/png;base64,${payload}`),
+    },
+    platform: {
+      isIosNonStandalone: () => false,
+      detectTimezone: () => "UTC",
+      getAppVersion: () => "1.0.0",
+    },
+    createId: nextId,
+    now: () => nowMs,
+  });
+
+  return {
+    controller,
+    cipher,
+    jars,
+    keys,
+    offlineSnapshots,
+    queuedMutations,
+    setOnline(next: boolean) {
+      online = next;
+    },
+    setActiveMember(member: AuthenticatedMember) {
+      activeMember = member;
+    },
+  };
+}
+
+describe("Multi-Jar keystore, per-Jar AAD, Copy-from-Jar, and governance (#65)", () => {
+  it("migrates legacy household-key seamlessly to jar:jar-primary without re-pairing", async () => {
+    const h = createMultiJarHarness({
+      devMode: false,
+      initialMember: {
+        slot: "member_a",
+        devMode: false,
+        memberId: "member_a",
+        email: "parent@home.test",
+        isAdmin: true,
+        canCreateJars: true,
+      },
+    });
+    const legacyKey = h.cipher.generateRawKey();
+    const fingerprint = await h.cipher.computeFingerprint(legacyKey);
+    const encryptedProfile = await h.cipher.encryptJson(
+      legacyKey,
+      { entity: "household", id: "primary", field: "profile" },
+      { ...DEFAULT_HOUSEHOLD_PROFILE, memberAName: "LegacyParent", memberBName: "LegacyKid" },
+    );
+
+    h.keys.set("household-key", legacyKey);
+    h.jars.set(PRIMARY_JAR_ID, {
+      jar: {
+        id: PRIMARY_JAR_ID,
+        ownerMemberId: "member_a",
+        earnerMemberId: "member_b",
+        balance: 42,
+        keyFingerprint: fingerprint,
+        encryptedProfile,
+        timezone: "UTC",
+        status: "active",
+        pausedAt: null,
+        pinnedRewardId: null,
+        version: 1,
+        createdAt: 1000,
+        updatedAt: 1000,
+      },
+      members: [
+        { jarId: PRIMARY_JAR_ID, memberId: "member_a", role: "owner", createdAt: 1000 },
+        { jarId: PRIMARY_JAR_ID, memberId: "member_b", role: "earner", createdAt: 1000 },
+      ],
+      quests: [],
+      rules: [],
+      makeups: [],
+      rewards: [],
+      redemptions: [],
+      themes: [],
+      activity: [],
+    });
+
+    await h.controller.start();
+    const state = h.controller.getState();
+    expect(state.session?.kind).toBe("ready");
+    if (state.session?.kind === "ready") {
+      expect(state.session.profile.memberAName).toBe("LegacyParent");
+      expect(state.session.household.balance).toBe(42);
+    }
+    expect(state.activeJarId).toBe(PRIMARY_JAR_ID);
+    expect(state.jars[0]?.needsPairing).toBe(false);
+    h.controller.dispose();
+  });
+
+  it("isolates per-Jar keys and offline caches when creating and switching between Jars", async () => {
+    const h = createMultiJarHarness();
+    await h.controller.start();
+    expect(
+      await h.controller.initializeHousehold("member_a", {
+        ...DEFAULT_HOUSEHOLD_PROFILE,
+        memberAName: "Parent",
+        memberBName: "Alice",
+      }),
+    ).toBe(true);
+    expect(
+      await h.controller.adjustPoints({ kind: "bonus", amount: 15, note: "Alice bonus" }),
+    ).toBe(true);
+    const keyPrimary = h.controller.getRecoveryKey();
+
+    const created = await h.controller.createNewJar({
+      earnerMemberId: "member_charlie",
+      profile: {
+        ...DEFAULT_HOUSEHOLD_PROFILE,
+        memberAName: "Parent",
+        memberBName: "Charlie",
+        currencyName: "Coins",
+        currencyEmoji: "🪙",
+      },
+    });
+    expect(created).not.toBeNull();
+    const jarBId = created?.jarId ?? "";
+    expect(jarBId.length).toBeGreaterThan(0);
+    expect(created?.backupCode).not.toBe(keyPrimary);
+    expect(h.keys.has(`dev:member_a:jar:${PRIMARY_JAR_ID}`)).toBe(true);
+    expect(h.keys.has(`dev:member_a:jar:${jarBId}`)).toBe(true);
+
+    expect(
+      await h.controller.adjustPoints({ kind: "bonus", amount: 30, note: "Charlie bonus" }),
+    ).toBe(true);
+
+    h.setOnline(false);
+    await h.controller.selectJar(PRIMARY_JAR_ID);
+    expect(h.controller.getState().activeJarId).toBe(PRIMARY_JAR_ID);
+    const cachedPrimary = h.controller.getState().session;
+    expect(cachedPrimary?.kind).toBe("ready");
+    if (cachedPrimary?.kind === "ready") {
+      expect(cachedPrimary.profile.memberBName).toBe("Alice");
+      expect(cachedPrimary.household.balance).toBe(15);
+    }
+
+    await h.controller.selectJar(jarBId);
+    expect(h.controller.getState().activeJarId).toBe(jarBId);
+    const cachedB = h.controller.getState().session;
+    expect(cachedB?.kind).toBe("ready");
+    if (cachedB?.kind === "ready") {
+      expect(cachedB.profile.memberBName).toBe("Charlie");
+      expect(cachedB.household.balance).toBe(30);
+    }
+
+    h.controller.dispose();
+  });
+
+  it("opens needs_pairing scoped to an unpaired invited Jar's fingerprint and rejects wrong Jar keys", async () => {
+    const h = createMultiJarHarness();
+    await h.controller.start();
+    await h.controller.initializeHousehold("member_a");
+    const primaryKey = h.controller.getRecoveryKey() ?? "";
+
+    const created = await h.controller.createNewJar({
+      earnerMemberId: "member_charlie",
+      coOrganizerIds: ["member_partner"],
+      profile: { ...DEFAULT_HOUSEHOLD_PROFILE, memberBName: "Charlie" },
+    });
+    expect(created).not.toBeNull();
+    const jarBId = created?.jarId ?? "";
+    const jarBKey = created?.backupCode ?? "";
+
+    h.setActiveMember({
+      slot: "member_a",
+      devMode: true,
+      memberId: "member_charlie",
+      email: "charlie@home.test",
+      isAdmin: false,
+      canCreateJars: false,
+    });
+    await h.controller.start();
+
+    expect(h.controller.getState().activeJarId).toBe(jarBId);
+    expect(h.controller.getState().session?.kind).toBe("needs_pairing");
+    expect(h.controller.getState().jars[0]?.needsPairing).toBe(true);
+
+    expect(await h.controller.pairWithKeyInput(primaryKey)).toBe(false);
+    expect(h.controller.getState().session?.kind).toBe("needs_pairing");
+
+    expect(await h.controller.pairWithKeyInput(jarBKey)).toBe(true);
+    const unlocked = h.controller.getState().session;
+    expect(unlocked?.kind).toBe("ready");
+    if (unlocked?.kind === "ready") {
+      expect(unlocked.profile.memberBName).toBe("Charlie");
+    }
+
+    h.controller.dispose();
+  });
+
+  it("copies Tasks, House Rules, and Rewards from an existing Jar by re-encrypting under the new Jar key and AAD", async () => {
+    const h = createMultiJarHarness();
+    await h.controller.start();
+    await h.controller.initializeHousehold("member_a");
+
+    expect(
+      await h.controller.saveQuest(null, {
+        title: "Feed the Dog",
+        description: "Morning bowl",
+        points: 10,
+        requiresApproval: true,
+        recurrence: { type: "daily" },
+      }),
+    ).toBe(true);
+    expect(
+      await h.controller.saveHouseRule(null, {
+        title: "Kind Words",
+        detail: "Speak gently",
+        defaultBonusPoints: 5,
+        defaultDeductionPoints: 5,
+      }),
+    ).toBe(true);
+    expect(
+      await h.controller.saveReward(null, {
+        title: "Extra Story",
+        description: "One extra chapter",
+        cost: 20,
+        stockRemaining: 2,
+        cooldownHours: null,
+        active: true,
+      }),
+    ).toBe(true);
+
+    const created = await h.controller.createNewJar({
+      earnerMemberId: "member_charlie",
+      profile: { ...DEFAULT_HOUSEHOLD_PROFILE, memberBName: "Charlie" },
+      copyFrom: {
+        sourceJarId: PRIMARY_JAR_ID,
+        copyTasks: true,
+        copyRules: true,
+        copyRewards: true,
+      },
+    });
+    expect(created).not.toBeNull();
+    const jarBId = created?.jarId ?? "";
+
+    const stateB = h.controller.getState();
+    expect(stateB.activeJarId).toBe(jarBId);
+    expect(stateB.questItems.map((q) => q.payload.title)).toEqual(["Feed the Dog"]);
+    expect(stateB.ruleItems.map((r) => r.payload.title)).toEqual(["Kind Words"]);
+    expect(stateB.rewardItems.map((r) => r.payload.title)).toEqual(["Extra Story"]);
+
+    const sourceKey = h.keys.get(`dev:member_a:jar:${PRIMARY_JAR_ID}`);
+    const copiedQuest = h.jars.get(jarBId)?.quests[0];
+    expect(sourceKey).toBeDefined();
+    expect(copiedQuest).toBeDefined();
+    if (sourceKey !== undefined && copiedQuest !== undefined) {
+      await expect(
+        h.cipher.decryptJson(
+          sourceKey,
+          { entity: "quest", id: copiedQuest.id, field: "payload", jarId: PRIMARY_JAR_ID },
+          copiedQuest.encryptedPayload,
+        ),
+      ).rejects.toThrow();
+      await expect(
+        h.cipher.decryptJson(
+          sourceKey,
+          { entity: "quest", id: copiedQuest.id, field: "payload", jarId: jarBId },
+          copiedQuest.encryptedPayload,
+        ),
+      ).rejects.toThrow();
+    }
+
+    h.controller.dispose();
+  });
+
+  it("blocks mutations on archived Jars and supports Co-Organizer, Admin member, and Jar delete governance", async () => {
+    const h = createMultiJarHarness();
+    await h.controller.start();
+    await h.controller.initializeHousehold("member_a");
+
+    const created = await h.controller.createNewJar({
+      earnerMemberId: "member_charlie",
+      profile: { ...DEFAULT_HOUSEHOLD_PROFILE, memberBName: "Charlie" },
+    });
+    const jarBId = created?.jarId ?? "";
+
+    expect(await h.controller.addCoOrganizer(jarBId, { memberId: "member_partner" })).toBe(true);
+    expect(
+      h.controller
+        .getState()
+        .activeJarSummary?.members.some((m) => m.memberId === "member_partner"),
+    ).toBe(true);
+    expect(await h.controller.removeCoOrganizer(jarBId, "member_partner")).toBe(true);
+    expect(
+      h.controller
+        .getState()
+        .activeJarSummary?.members.some((m) => m.memberId === "member_partner"),
+    ).toBe(false);
+
+    expect(await h.controller.setJarArchived(jarBId, true)).toBe(true);
+    expect(h.controller.getState().activeJarSummary?.jar.status).toBe("archived");
+    expect(await h.controller.adjustPoints({ kind: "bonus", amount: 5, note: "Blocked" })).toBe(
+      false,
+    );
+    expect(h.controller.getState().errorMessage).toContain("archived");
+    expect(
+      await h.controller.saveQuest(null, {
+        title: "Blocked Task",
+        description: "",
+        points: 5,
+        requiresApproval: false,
+        recurrence: { type: "none" },
+      }),
+    ).toBe(false);
+
+    expect(await h.controller.setJarArchived(jarBId, false)).toBe(true);
+    expect(await h.controller.adjustPoints({ kind: "bonus", amount: 5, note: "Restored" })).toBe(
+      true,
+    );
+
+    expect(
+      await h.controller.inviteInstanceMember({ email: "grandma@home.test", canCreateJars: false }),
+    ).toBe(true);
+    const invited = h.controller
+      .getState()
+      .instanceMembers.find((m) => m.email === "grandma@home.test");
+    expect(invited).toBeDefined();
+    if (invited !== undefined) {
+      expect(await h.controller.setMemberCanCreateJars(invited.id, true)).toBe(true);
+      expect(
+        h.controller.getState().instanceMembers.find((m) => m.id === invited.id)?.canCreateJars,
+      ).toBe(true);
+      expect(await h.controller.revokeInstanceMember(invited.id)).toBe(true);
+      expect(
+        h.controller.getState().instanceMembers.find((m) => m.id === invited.id)?.revokedAt,
+      ).not.toBeNull();
+    }
+
+    expect(await h.controller.deleteJar(jarBId)).toBe(true);
+    expect(h.keys.has(`dev:member_a:jar:${jarBId}`)).toBe(false);
+    expect(h.controller.getState().activeJarId).toBe(PRIMARY_JAR_ID);
 
     h.controller.dispose();
   });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { AadContext } from "../../../src/shared/domain/privacy/cipher-envelope";
+import { formatAad, type AadContext } from "../../../src/shared/domain/privacy/cipher-envelope";
 import { createWebCryptoCipher } from "../../../src/client/adapters/web-crypto-cipher";
 
 describe("WebCrypto AES-256-GCM cipher with AAD binding", () => {
@@ -36,6 +36,58 @@ describe("WebCrypto AES-256-GCM cipher with AAD binding", () => {
 
     await expect(
       cipher.decryptJson(key, { entity: "reward", id: "quest-1", field: "payload" }, envelope),
+    ).rejects.toThrow();
+  });
+
+  it("keeps jar-primary AAD backwards compatible while cryptographically binding non-primary Jars", async () => {
+    expect(formatAad({ entity: "quest", id: "q1", field: "payload" })).toBe(
+      "starjar:v1:quest:q1:payload",
+    );
+    expect(formatAad({ entity: "quest", id: "q1", field: "payload", jarId: "jar-primary" })).toBe(
+      "starjar:v1:quest:q1:payload",
+    );
+    expect(formatAad({ entity: "quest", id: "q1", field: "payload", jarId: "jar-charlie" })).toBe(
+      "starjar:v1:jar:jar-charlie:quest:q1:payload",
+    );
+    expect(() =>
+      formatAad({ entity: "quest", id: "q1", field: "payload", jarId: "   " }),
+    ).toThrow();
+
+    const sharedKey = cipher.generateRawKey();
+    const primaryEnvelope = await cipher.encryptJson(
+      sharedKey,
+      { entity: "quest", id: "q1", field: "payload" },
+      { title: "Primary Jar Task" },
+    );
+
+    await expect(
+      cipher.decryptJson(
+        sharedKey,
+        { entity: "quest", id: "q1", field: "payload", jarId: "jar-primary" },
+        primaryEnvelope,
+      ),
+    ).resolves.toEqual({ title: "Primary Jar Task" });
+
+    await expect(
+      cipher.decryptJson(
+        sharedKey,
+        { entity: "quest", id: "q1", field: "payload", jarId: "jar-charlie" },
+        primaryEnvelope,
+      ),
+    ).rejects.toThrow();
+
+    const charlieEnvelope = await cipher.encryptJson(
+      sharedKey,
+      { entity: "quest", id: "q1", field: "payload", jarId: "jar-charlie" },
+      { title: "Charlie Jar Task" },
+    );
+
+    await expect(
+      cipher.decryptJson(
+        sharedKey,
+        { entity: "quest", id: "q1", field: "payload", jarId: "jar-dana" },
+        charlieEnvelope,
+      ),
     ).rejects.toThrow();
   });
 

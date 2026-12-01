@@ -5,12 +5,20 @@ import type { MemberSlot } from "../../shared/domain/household/member-slot";
 const wsEventSchema = v.object({
   type: v.literal("state_updated"),
   version: v.number(),
+  jarId: v.exactOptional(v.string()),
 });
 
-function parseStateUpdateVersion(raw: string): number | null {
+function parseStateUpdateEvent(
+  raw: string,
+): { readonly version: number; readonly jarId?: string } | null {
   try {
     const parsed = v.safeParse(wsEventSchema, JSON.parse(raw));
-    return parsed.success ? parsed.output.version : null;
+    if (!parsed.success) {
+      return null;
+    }
+    return parsed.output.jarId !== undefined
+      ? { version: parsed.output.version, jarId: parsed.output.jarId }
+      : { version: parsed.output.version };
   } catch (_error) {
     return null;
   }
@@ -76,9 +84,9 @@ export function createWebSocketLiveSync(getDevMember: () => MemberSlot): LiveSyn
             if (typeof event.data !== "string" || event.data === "pong") {
               return;
             }
-            const version = parseStateUpdateVersion(event.data);
-            if (version !== null) {
-              callbacks.onVersionChanged(version);
+            const parsed = parseStateUpdateEvent(event.data);
+            if (parsed !== null) {
+              callbacks.onVersionChanged(parsed.version, parsed.jarId);
             }
           });
           ws.addEventListener("close", () => {
