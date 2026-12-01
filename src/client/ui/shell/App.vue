@@ -6,17 +6,12 @@ import type {
   CustomThemeScope,
   SavedCustomTheme,
 } from "../../../shared/domain/device/device-preferences";
-import {
-  earnerDisplayName,
-  type HouseholdProfile,
-  type RoleSwapBalanceMode,
+import type {
+  HouseholdProfile,
+  RoleSwapBalanceMode,
 } from "../../../shared/domain/household/household";
 import type { MemberSlot } from "../../../shared/domain/household/member-slot";
-import {
-  actorSlotForJarRole,
-  assignerSlotForJar,
-  isJarOrganizerRole,
-} from "../../../shared/domain/jars/jar";
+import { actorSlotForJarRole, isJarOrganizerRole } from "../../../shared/domain/jars/jar";
 import type { AppController } from "../../application/app-controller";
 import type {
   BrowserPushPort,
@@ -41,6 +36,7 @@ import CreateJarSheet from "../components/CreateJarSheet.vue";
 import DevMemberSwitcher from "../components/DevMemberSwitcher.vue";
 import DiagnosticsSheet from "../components/DiagnosticsSheet.vue";
 import HeaderEmblem from "../components/HeaderEmblem.vue";
+import { jarDisplayLabel } from "../components/jar-display";
 import JarMembersSheet from "../components/JarMembersSheet.vue";
 import JarSwitcherSheet from "../components/JarSwitcherSheet.vue";
 import MakeupActionSheet from "../components/MakeupActionSheet.vue";
@@ -105,11 +101,10 @@ const jarSwitcherLabel = computed<string>(() => {
   if (active === null) {
     return "Jars";
   }
-  if (active.profile !== null) {
-    const name = earnerDisplayName(active.profile, assignerSlotForJar(active.jar));
-    return `${active.profile.currencyEmoji} ${name}`;
+  if (active.profile === null && active.needsPairing) {
+    return "Link Jar";
   }
-  return active.needsPairing ? "Link Jar" : active.fallbackTitle;
+  return jarDisplayLabel(active);
 });
 
 const otherJarsPendingCount = computed<number>(() =>
@@ -161,7 +156,7 @@ function handleUndoToastAnimationEnd(event: AnimationEvent): void {
 
 type ActiveSheetInput =
   | { readonly kind: "jar_switcher" }
-  | { readonly kind: "create_jar"; readonly createdBackupCode: string | null }
+  | { readonly kind: "create_jar"; readonly created: boolean }
   | { readonly kind: "jar_members" }
   | { readonly kind: "admin_members" }
   | { readonly kind: "adjust"; readonly initialKind: PointAdjustmentKind }
@@ -217,7 +212,7 @@ function handleSheetOpenChange(kind: ActiveSheet["kind"], open: boolean): void {
 
 function openCreateJarSheet(): void {
   void controller.loadInstanceMembers();
-  openSheet({ kind: "create_jar", createdBackupCode: null });
+  openSheet({ kind: "create_jar", created: false });
 }
 
 function openJarMembersSheet(): void {
@@ -242,7 +237,8 @@ async function handleCreateJar(input: CreateNewJarInput): Promise<void> {
   const result = await controller.createNewJar(input);
   if (result !== null) {
     activeTab.value = "tasks";
-    openSheet({ kind: "create_jar", createdBackupCode: result.backupCode });
+    sheetNonce += 1;
+    activeSheet.value = { kind: "create_jar", created: true, key: sheetNonce };
   }
 }
 
@@ -972,7 +968,7 @@ onUnmounted(() => {
           :initial-mode="state.resolvedTheme.mode"
           :profile="state.session.profile"
           :busy="state.busy"
-          :offline="state.isOffline"
+          :offline="state.isOffline || isArchivedJar"
           :error-message="state.errorMessage"
           @update:open="handleSheetOpenChange('theme_editor', $event)"
           @save="handleSaveCustomTheme"
@@ -1003,7 +999,7 @@ onUnmounted(() => {
         :copyable-jars="copyableJars"
         :busy="state.busy"
         :error-message="state.errorMessage"
-        :created-backup-code="activeSheet.createdBackupCode"
+        :created="activeSheet.created"
         @update:open="handleSheetOpenChange('create_jar', $event)"
         @submit="handleCreateJar"
         @done="closeActiveSheet"
@@ -1018,8 +1014,8 @@ onUnmounted(() => {
         :busy="state.busy"
         :offline="state.isOffline"
         :error-message="state.errorMessage"
+        :add-co-organizer="(payload) => controller.addCoOrganizer(state.activeJarId, payload)"
         @update:open="handleSheetOpenChange('jar_members', $event)"
-        @add-co-organizer="controller.addCoOrganizer(state.activeJarId, $event)"
         @remove-co-organizer="controller.removeCoOrganizer(state.activeJarId, $event)"
         @toggle-archive="controller.setJarArchived(state.activeJarId, $event)"
         @delete-jar="handleDeleteActiveJar"
@@ -1036,8 +1032,8 @@ onUnmounted(() => {
         :offline="state.isOffline"
         :error-message="state.errorMessage"
         :saved-notice="state.savedNotice"
+        :invite-member="(payload) => controller.inviteInstanceMember(payload)"
         @update:open="handleSheetOpenChange('admin_members', $event)"
-        @invite="controller.inviteInstanceMember($event)"
         @toggle-can-create-jars="
           controller.setMemberCanCreateJars($event.memberId, $event.canCreateJars)
         "
@@ -1065,7 +1061,7 @@ onUnmounted(() => {
               variant="secondary"
               size="sm"
               data-testid="undo-adjustment-button"
-              :disabled="state.busy || state.isOffline"
+              :disabled="state.busy || state.isOffline || isArchivedJar"
               @click="controller.undoLastAdjustment()"
             >
               <RotateCcw class="mr-1 h-3.5 w-3.5" />

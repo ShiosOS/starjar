@@ -2952,6 +2952,8 @@ function createMultiJarHarness(
   ];
 
   const jars = new Map<string, MultiJarStoreEntry>();
+  let liveCallbacks: LiveSyncCallbacks | null = null;
+  let failNextCreateReward = false;
 
   function nextId(): string {
     idCounter += 1;
@@ -3392,6 +3394,10 @@ function createMultiJarHarness(
       return Promise.resolve({ rewards: [...entry.rewards], redemptions: [...entry.redemptions] });
     },
     createReward(req, jarId) {
+      if (failNextCreateReward) {
+        failNextCreateReward = false;
+        return Promise.reject(new ApiHttpError("Simulated reward copy failure", 500, "INTERNAL"));
+      }
       nowMs += 1000;
       const entry = requireJarEntry(jarId);
       const reward: RewardSnapshot = {
@@ -3454,8 +3460,11 @@ function createMultiJarHarness(
     },
     liveSync: {
       connect: (callbacks) => {
+        liveCallbacks = callbacks;
         callbacks.onStatusChange(true);
-        return () => undefined;
+        return () => {
+          liveCallbacks = null;
+        };
       },
     },
     offlineCache: {
@@ -3547,6 +3556,12 @@ function createMultiJarHarness(
     },
     setActiveMember(member: AuthenticatedMember) {
       activeMember = member;
+    },
+    emitLiveResume() {
+      liveCallbacks?.onResume();
+    },
+    setFailNextCreateReward(fail: boolean) {
+      failNextCreateReward = fail;
     },
   };
 }
@@ -3814,8 +3829,14 @@ describe("Multi-Jar keystore, per-Jar AAD, Copy-from-Jar, and governance (#65)",
         .activeJarSummary?.members.some((m) => m.memberId === "member_partner"),
     ).toBe(false);
 
+    expect(
+      await h.controller.adjustPoints({ kind: "bonus", amount: 5, note: "Before archive" }),
+    ).toBe(true);
+    expect(h.controller.getState().undoableAdjustment).not.toBeNull();
+
     expect(await h.controller.setJarArchived(jarBId, true)).toBe(true);
     expect(h.controller.getState().activeJarSummary?.jar.status).toBe("archived");
+    expect(h.controller.getState().undoableAdjustment).toBeNull();
     expect(await h.controller.adjustPoints({ kind: "bonus", amount: 5, note: "Blocked" })).toBe(
       false,
     );
@@ -3856,6 +3877,187 @@ describe("Multi-Jar keystore, per-Jar AAD, Copy-from-Jar, and governance (#65)",
     expect(await h.controller.deleteJar(jarBId)).toBe(true);
     expect(h.keys.has(`dev:member_a:jar:${jarBId}`)).toBe(false);
     expect(h.controller.getState().activeJarId).toBe(PRIMARY_JAR_ID);
+
+    h.controller.dispose();
+  });
+
+  it("discovers a newly assigned Jar on silent refresh from no_jars without falling into jar-primary needs_pairing", async () => {
+    const h = createMultiJarHarness({
+      devMode: false,
+      initialMember: {
+        slot: "member_a",
+        devMode: false,
+        memberId: "member_charlie",
+        email: "charlie@home.test",
+        isAdmin: false,
+        canCreateJars: false,
+      },
+    });
+    const primaryKey = h.cipher.generateRawKey();
+    const primaryFp = await h.cipher.computeFingerprint(primaryKey);
+    const primaryProfile = await h.cipher.encryptJson(
+      primaryKey,
+      { entity: "household", id: "primary", field: "profile", jarId: PRIMARY_JAR_ID },
+      DEFAULT_HOUSEHOLD_PROFILE,
+    );
+    h.jars.set(PRIMARY_JAR_ID, {
+      jar: {
+        id: PRIMARY_JAR_ID,
+        ownerMemberId: "member_a",
+        earnerMemberId: "member_b",
+        balance: 0,
+        keyFingerprint: primaryFp,
+        encryptedProfile: primaryProfile,
+        timezone: "UTC",
+        status: "active",
+        pausedAt: null,
+        pinnedRewardId: null,
+        version: 1,
+        createdAt: 1000,
+        updatedAt: 1000,
+      },
+      members: [
+        { jarId: PRIMARY_JAR_ID, memberId: "member_a", role: "owner", createdAt: 1000 },
+        { jarId: PRIMARY_JAR_ID, memberId: "member_b", role: "earner", createdAt: 1000 },
+      ],
+      quests: [],
+      rules: [],
+      makeups: [],
+      rewards: [],
+      redemptions: [],
+      themes: [],
+      activity: [],
+    });
+
+    await h.controller.start();
+    expect(h.controller.getState().session?.kind).toBe("no_jars");
+    expect(h.controller.getState().jars).toHaveLength(0);
+
+    // Silent refresh while still having no Jars must remain in no_jars (never jar-primary needs_pairing)
+    h.emitLiveResume();
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    expect(h.controller.getState().session?.kind).toBe("no_jars");
+
+    // Organizer now assigns a dedicated Jar to Charlie
+    const charlieJarId = "jar-charlie";
+    const charlieKey = h.cipher.generateRawKey();
+    const charlieFp = await h.cipher.computeFingerprint(charlieKey);
+    const charlieProfile = await h.cipher.encryptJson(
+      charlieKey,
+      { entity: "household", id: "primary", field: "profile", jarId: charlieJarId },
+      { ...DEFAULT_HOUSEHOLD_PROFILE, memberBName: "Charlie" },
+    );
+    h.jars.set(charlieJarId, {
+      jar: {
+        id: charlieJarId,
+        ownerMemberId: "member_a",
+        earnerMemberId: "member_charlie",
+        balance: 0,
+        keyFingerprint: charlieFp,
+        encryptedProfile: charlieProfile,
+        timezone: "UTC",
+        status: "active",
+        pausedAt: null,
+        pinnedRewardId: null,
+        version: 1,
+        createdAt: 2000,
+        updatedAt: 2000,
+      },
+      members: [
+        { jarId: charlieJarId, memberId: "member_a", role: "owner", createdAt: 2000 },
+        { jarId: charlieJarId, memberId: "member_charlie", role: "earner", createdAt: 2000 },
+      ],
+      quests: [],
+      rules: [],
+      makeups: [],
+      rewards: [],
+      redemptions: [],
+      themes: [],
+      activity: [],
+    });
+
+    h.emitLiveResume();
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    const discovered = h.controller.getState();
+    expect(discovered.activeJarId).toBe(charlieJarId);
+    expect(discovered.session?.kind).toBe("needs_pairing");
+    expect(discovered.jars.map((item) => item.jar.id)).toEqual([charlieJarId]);
+    if (discovered.session?.kind === "needs_pairing") {
+      expect(discovered.session.household.keyFingerprint).toBe(charlieFp);
+    }
+
+    h.controller.dispose();
+  });
+
+  it("isolates Copy-from-Jar failures and key mismatches while still returning the new Jar backup code and switching to it", async () => {
+    const h = createMultiJarHarness();
+    await h.controller.start();
+    await h.controller.initializeHousehold("member_a");
+
+    expect(
+      await h.controller.saveQuest(null, {
+        title: "Make Bed",
+        description: "Morning tidy",
+        points: 10,
+        requiresApproval: false,
+        recurrence: { type: "daily" },
+      }),
+    ).toBe(true);
+    expect(
+      await h.controller.saveReward(null, {
+        title: "Movie Night",
+        description: "Pick the film",
+        cost: 30,
+        stockRemaining: null,
+        cooldownHours: null,
+        active: true,
+      }),
+    ).toBe(true);
+
+    // 1. Mid-copy request failure: Jar is still created, switched to, backupCode returned, warning surfaced
+    h.setFailNextCreateReward(true);
+    const createdWithPartialFail = await h.controller.createNewJar({
+      earnerMemberId: "member_charlie",
+      profile: { ...DEFAULT_HOUSEHOLD_PROFILE, memberBName: "Charlie" },
+      copyFrom: {
+        sourceJarId: PRIMARY_JAR_ID,
+        copyTasks: true,
+        copyRules: false,
+        copyRewards: true,
+      },
+    });
+    expect(createdWithPartialFail).not.toBeNull();
+    const partialJarId = createdWithPartialFail?.jarId ?? "";
+    expect(partialJarId.length).toBeGreaterThan(0);
+    expect((createdWithPartialFail?.backupCode ?? "").length).toBeGreaterThan(20);
+    expect(h.controller.getState().activeJarId).toBe(partialJarId);
+    expect(h.controller.getState().session?.kind).toBe("ready");
+    expect(h.controller.getState().questItems.map((q) => q.payload.title)).toEqual(["Make Bed"]);
+    expect(h.controller.getState().rewardItems).toHaveLength(0);
+    expect(h.controller.getState().errorMessage).toContain("Jar created");
+    expect(h.controller.getState().justInitialized).toBe(false);
+
+    // 2. Source Jar key mismatch: skip copying without writing garbage, still return new Jar & warning
+    const wrongKey = h.cipher.generateRawKey();
+    h.keys.set(`dev:member_a:jar:${PRIMARY_JAR_ID}`, wrongKey);
+    const createdWithMismatch = await h.controller.createNewJar({
+      earnerMemberId: "member_partner",
+      profile: { ...DEFAULT_HOUSEHOLD_PROFILE, memberBName: "Partner" },
+      copyFrom: {
+        sourceJarId: PRIMARY_JAR_ID,
+        copyTasks: true,
+        copyRules: false,
+        copyRewards: true,
+      },
+    });
+    expect(createdWithMismatch).not.toBeNull();
+    const mismatchJarId = createdWithMismatch?.jarId ?? "";
+    expect(h.controller.getState().activeJarId).toBe(mismatchJarId);
+    expect(h.controller.getState().session?.kind).toBe("ready");
+    expect(h.controller.getState().questItems).toHaveLength(0);
+    expect(h.controller.getState().rewardItems).toHaveLength(0);
+    expect(h.controller.getState().errorMessage).toContain("key did not match");
 
     h.controller.dispose();
   });

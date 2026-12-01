@@ -371,6 +371,36 @@ function countPendingApprovals(
   return pendingQuests + pendingMakeups + pendingRedemptions;
 }
 
+function withSyncedJarSummary(
+  summary: DecryptedJarSummaryItem,
+  household: HouseholdSnapshot,
+  profile: HouseholdProfile,
+  pendingApprovalsCount: number,
+): DecryptedJarSummaryItem {
+  return {
+    ...summary,
+    jar: {
+      ...summary.jar,
+      balance: household.balance,
+      pausedAt: household.pausedAt,
+      pinnedRewardId: household.pinnedRewardId,
+      version: household.version,
+      updatedAt: household.updatedAt,
+      encryptedProfile: household.encryptedProfile,
+    },
+    profile,
+    needsPairing: false,
+    pendingApprovalsCount,
+  };
+}
+
+function replaceJarSummary(
+  jars: readonly DecryptedJarSummaryItem[],
+  updated: DecryptedJarSummaryItem,
+): readonly DecryptedJarSummaryItem[] {
+  return jars.map((item) => (item.jar.id === updated.jar.id ? updated : item));
+}
+
 function errorText(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
@@ -479,27 +509,16 @@ export function createAppController(deps: AppControllerDeps): AppController {
         next.makeupItems,
         next.redemptionItems,
       );
-      const updatedSummary: DecryptedJarSummaryItem = {
-        ...next.activeJarSummary,
-        jar: {
-          ...next.activeJarSummary.jar,
-          balance: readySession.household.balance,
-          pausedAt: readySession.household.pausedAt,
-          pinnedRewardId: readySession.household.pinnedRewardId,
-          version: readySession.household.version,
-          updatedAt: readySession.household.updatedAt,
-          encryptedProfile: readySession.household.encryptedProfile,
-        },
-        profile: readySession.profile,
-        needsPairing: false,
+      const updatedSummary = withSyncedJarSummary(
+        next.activeJarSummary,
+        readySession.household,
+        readySession.profile,
         pendingApprovalsCount,
-      };
+      );
       next = {
         ...next,
         activeJarSummary: updatedSummary,
-        jars: next.jars.map((item) =>
-          item.jar.id === updatedSummary.jar.id ? updatedSummary : item,
-        ),
+        jars: replaceJarSummary(next.jars, updatedSummary),
       };
     }
 
@@ -521,6 +540,13 @@ export function createAppController(deps: AppControllerDeps): AppController {
       return deps.keyStore.loadKey(legacyPrimaryKeyScopeFor(member));
     }
     return null;
+  }
+
+  async function clearJarKey(member: AuthenticatedMember, jarId: string): Promise<void> {
+    await deps.keyStore.clearKey(jarKeyScopeFor(member, jarId));
+    if (jarId === PRIMARY_JAR_ID) {
+      await deps.keyStore.clearKey(legacyPrimaryKeyScopeFor(member));
+    }
   }
 
   function isActiveJarArchived(): boolean {
@@ -1052,7 +1078,17 @@ export function createAppController(deps: AppControllerDeps): AppController {
     if (epoch !== requestEpoch) {
       return;
     }
-    if (storedKey === null) {
+    let matchedKey: Uint8Array | null = null;
+    if (storedKey !== null) {
+      const fingerprint = await deps.cipher.computeFingerprint(storedKey);
+      if (epoch !== requestEpoch) {
+        return;
+      }
+      if (fingerprint === options.syncDto.household.keyFingerprint) {
+        matchedKey = storedKey;
+      }
+    }
+    if (matchedKey === null) {
       currentRawKey = null;
       setQueueState([]);
       setState({
@@ -1069,28 +1105,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       return;
     }
 
-    const fingerprint = await deps.cipher.computeFingerprint(storedKey);
-    if (epoch !== requestEpoch) {
-      return;
-    }
-    if (fingerprint !== options.syncDto.household.keyFingerprint) {
-      currentRawKey = null;
-      setQueueState([]);
-      setState({
-        member,
-        activeJarId: jarId,
-        activeJarSummary: activeSummary,
-        jars,
-        instanceMembers,
-        session: { kind: "needs_pairing", household: options.syncDto.household },
-        isOffline: false,
-        undoableAdjustment: null,
-        ...(options.clearCollectionsWhenNotReady ? EMPTY_COLLECTIONS : {}),
-      });
-      return;
-    }
-
-    const queued = await deps.offlineQueue.load(jarDataScopeFor(member, jarId), storedKey);
+    const queued = await deps.offlineQueue.load(jarDataScopeFor(member, jarId), matchedKey);
     if (epoch !== requestEpoch) {
       return;
     }
@@ -1099,7 +1114,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
     let effectiveSyncDto: Extract<SyncStateDto, { readonly initialized: true }> = options.syncDto;
     let wentOffline = false;
     if (queued.some((item) => item.status === "pending")) {
-      wentOffline = await replayOfflineQueue(member, jarId, storedKey, epoch);
+      wentOffline = await replayOfflineQueue(member, jarId, matchedKey, epoch);
       if (epoch !== requestEpoch) {
         return;
       }
@@ -1144,8 +1159,8 @@ export function createAppController(deps: AppControllerDeps): AppController {
           ? isJarOrganizerRole(activeSummary.role)
           : member.slot === effectiveSyncDto.household.assignerSlot;
       const [profile, collections] = await Promise.all([
-        codec.decryptProfile(storedKey, effectiveSyncDto.household.encryptedProfile, jarId),
-        decryptSyncCollections(storedKey, effectiveSyncDto, includeInactiveRewards, jarId),
+        codec.decryptProfile(matchedKey, effectiveSyncDto.household.encryptedProfile, jarId),
+        decryptSyncCollections(matchedKey, effectiveSyncDto, includeInactiveRewards, jarId),
       ]);
       if (epoch !== requestEpoch) {
         return;
@@ -1162,34 +1177,18 @@ export function createAppController(deps: AppControllerDeps): AppController {
           ? applyPendingMutations(baseWorkspace, offlineMutations)
           : baseWorkspace;
 
-      currentRawKey = storedKey;
+      currentRawKey = matchedKey;
       const pendingApprovalsCount = countPendingApprovals(
         overlaid.questItems,
         collections.makeupItems,
         overlaid.redemptionItems,
       );
-      let updatedSummary: DecryptedJarSummaryItem | null = activeSummary;
-      if (updatedSummary !== null) {
-        updatedSummary = {
-          ...updatedSummary,
-          jar: {
-            ...updatedSummary.jar,
-            balance: overlaid.household.balance,
-            pausedAt: overlaid.household.pausedAt,
-            pinnedRewardId: overlaid.household.pinnedRewardId,
-            version: overlaid.household.version,
-            updatedAt: overlaid.household.updatedAt,
-            encryptedProfile: overlaid.household.encryptedProfile,
-          },
-          profile,
-          needsPairing: false,
-          pendingApprovalsCount,
-        };
-      }
+      const updatedSummary: DecryptedJarSummaryItem | null =
+        activeSummary !== null
+          ? withSyncedJarSummary(activeSummary, overlaid.household, profile, pendingApprovalsCount)
+          : null;
       const nextJars: readonly DecryptedJarSummaryItem[] =
-        updatedSummary !== null
-          ? jars.map((item) => (item.jar.id === updatedSummary.jar.id ? updatedSummary : item))
-          : jars;
+        updatedSummary !== null ? replaceJarSummary(jars, updatedSummary) : jars;
 
       const themePatch = applyReconciledTheme(
         state.activeThemeSelection,
@@ -1244,7 +1243,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
   ): Promise<void> {
     if (
       options.skipJarListIfEmpty === true &&
-      state.jars.length === 0 &&
+      state.session?.kind === "ready" &&
       state.activeJarSummary === null
     ) {
       const syncDto = await deps.api.syncWorkspace({
@@ -1963,7 +1962,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       }
       const member = state.member;
       const epoch = nextEpoch();
-      setState({ busy: true, errorMessage: null, savedNotice: null });
+      setState({ busy: true, errorMessage: null, savedNotice: null, justInitialized: false });
       try {
         const validated = validateHouseholdProfile(input.profile);
         const newJarId = deps.createId();
@@ -1988,92 +1987,108 @@ export function createAppController(deps: AppControllerDeps): AppController {
         });
 
         await deps.keyStore.saveKey(jarKeyScopeFor(member, created.jar.id), rawKey);
+        const backupCode = encodeRecoveryKey(rawKey);
 
+        let copyWarning: string | null = null;
         if (input.copyFrom !== undefined && input.copyFrom !== null) {
           const { sourceJarId, copyTasks, copyRules, copyRewards } = input.copyFrom;
           if (copyTasks || copyRules || copyRewards) {
-            const sourceKey = await loadJarKey(member, sourceJarId);
-            if (sourceKey !== null) {
-              const sourceSync = await deps.api.syncJarWorkspace(sourceJarId, {
-                includeArchivedQuests: false,
-                includeClearedMakeups: false,
-                includeInactiveRewards: false,
-                activityLimit: 1,
-              });
-              if (copyTasks) {
-                const sourceQuests = await codec.decryptQuests(
-                  sourceKey,
-                  sourceSync.quests,
-                  sourceJarId,
-                );
-                for (const item of sourceQuests) {
-                  const copiedQuestId = deps.createId();
-                  const encryptedPayload = await deps.cipher.encryptJson(
-                    rawKey,
-                    questPayloadAad(copiedQuestId, created.jar.id),
-                    item.payload,
-                  );
-                  await deps.api.createQuest(
-                    {
-                      id: copiedQuestId,
-                      encryptedPayload,
-                      points: item.quest.points,
-                      requiresApproval: item.quest.requiresApproval,
-                      recurrence: item.quest.recurrence,
-                    },
-                    created.jar.id,
-                  );
+            try {
+              const sourceKey = await loadJarKey(member, sourceJarId);
+              if (sourceKey === null) {
+                copyWarning =
+                  "Jar created, but items could not be copied because the source Jar is not linked on this device.";
+              } else {
+                const sourceSync = await deps.api.syncJarWorkspace(sourceJarId, {
+                  includeArchivedQuests: false,
+                  includeClearedMakeups: false,
+                  includeInactiveRewards: false,
+                  activityLimit: 1,
+                });
+                const sourceFingerprint = await deps.cipher.computeFingerprint(sourceKey);
+                if (sourceFingerprint !== sourceSync.jar.keyFingerprint) {
+                  copyWarning =
+                    "Jar created, but items could not be copied because the source Jar key did not match.";
+                } else {
+                  if (copyTasks) {
+                    const sourceQuests = await codec.decryptQuests(
+                      sourceKey,
+                      sourceSync.quests,
+                      sourceJarId,
+                    );
+                    for (const item of sourceQuests) {
+                      const copiedQuestId = deps.createId();
+                      const encryptedPayload = await deps.cipher.encryptJson(
+                        rawKey,
+                        questPayloadAad(copiedQuestId, created.jar.id),
+                        item.payload,
+                      );
+                      await deps.api.createQuest(
+                        {
+                          id: copiedQuestId,
+                          encryptedPayload,
+                          points: item.quest.points,
+                          requiresApproval: item.quest.requiresApproval,
+                          recurrence: item.quest.recurrence,
+                        },
+                        created.jar.id,
+                      );
+                    }
+                  }
+                  if (copyRules) {
+                    const sourceRules = await codec.decryptHouseRules(
+                      sourceKey,
+                      sourceSync.rules,
+                      sourceJarId,
+                    );
+                    for (const item of sourceRules) {
+                      const copiedRuleId = deps.createId();
+                      const encryptedPayload = await deps.cipher.encryptJson(
+                        rawKey,
+                        rulePayloadAad(copiedRuleId, created.jar.id),
+                        item.payload,
+                      );
+                      await deps.api.createHouseRule(
+                        {
+                          id: copiedRuleId,
+                          encryptedPayload,
+                          defaultBonusPoints: item.rule.defaultBonusPoints,
+                          defaultDeductionPoints: item.rule.defaultDeductionPoints,
+                        },
+                        created.jar.id,
+                      );
+                    }
+                  }
+                  if (copyRewards) {
+                    const sourceRewards = await codec.decryptRewards(
+                      sourceKey,
+                      sourceSync.rewards.filter((reward) => reward.active),
+                      sourceJarId,
+                    );
+                    for (const item of sourceRewards) {
+                      const copiedRewardId = deps.createId();
+                      const encryptedPayload = await deps.cipher.encryptJson(
+                        rawKey,
+                        rewardPayloadAad(copiedRewardId, created.jar.id),
+                        item.payload,
+                      );
+                      await deps.api.createReward(
+                        {
+                          id: copiedRewardId,
+                          encryptedPayload,
+                          cost: item.reward.cost,
+                          stockRemaining: item.reward.stockRemaining,
+                          cooldownHours: item.reward.cooldownHours,
+                        },
+                        created.jar.id,
+                      );
+                    }
+                  }
                 }
               }
-              if (copyRules) {
-                const sourceRules = await codec.decryptHouseRules(
-                  sourceKey,
-                  sourceSync.rules,
-                  sourceJarId,
-                );
-                for (const item of sourceRules) {
-                  const copiedRuleId = deps.createId();
-                  const encryptedPayload = await deps.cipher.encryptJson(
-                    rawKey,
-                    rulePayloadAad(copiedRuleId, created.jar.id),
-                    item.payload,
-                  );
-                  await deps.api.createHouseRule(
-                    {
-                      id: copiedRuleId,
-                      encryptedPayload,
-                      defaultBonusPoints: item.rule.defaultBonusPoints,
-                      defaultDeductionPoints: item.rule.defaultDeductionPoints,
-                    },
-                    created.jar.id,
-                  );
-                }
-              }
-              if (copyRewards) {
-                const sourceRewards = await codec.decryptRewards(
-                  sourceKey,
-                  sourceSync.rewards.filter((reward) => reward.active),
-                  sourceJarId,
-                );
-                for (const item of sourceRewards) {
-                  const copiedRewardId = deps.createId();
-                  const encryptedPayload = await deps.cipher.encryptJson(
-                    rawKey,
-                    rewardPayloadAad(copiedRewardId, created.jar.id),
-                    item.payload,
-                  );
-                  await deps.api.createReward(
-                    {
-                      id: copiedRewardId,
-                      encryptedPayload,
-                      cost: item.reward.cost,
-                      stockRemaining: item.reward.stockRemaining,
-                      cooldownHours: item.reward.cooldownHours,
-                    },
-                    created.jar.id,
-                  );
-                }
-              }
+            } catch (_copyError) {
+              copyWarning =
+                "Jar created, but some items could not be copied from the source Jar. You can add them manually.";
             }
           }
         }
@@ -2083,10 +2098,10 @@ export function createAppController(deps: AppControllerDeps): AppController {
           clearCollectionsWhenNotReady: true,
           preferredJarId: created.jar.id,
         });
-        if (epoch === requestEpoch) {
-          setState({ justInitialized: true });
+        if (epoch === requestEpoch && copyWarning !== null) {
+          setState({ errorMessage: copyWarning });
         }
-        return { jarId: created.jar.id, backupCode: encodeRecoveryKey(rawKey) };
+        return { jarId: created.jar.id, backupCode };
       } catch (error) {
         setState({ errorMessage: errorText(error, "Failed to create Jar.") });
         return null;
@@ -2110,6 +2125,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
       setState({ busy: true, errorMessage: null, savedNotice: null });
       try {
         await deps.api.archiveJar(jarId, archived);
+        if (archived && jarId === state.activeJarId) {
+          setState({ undoableAdjustment: null });
+        }
         await resolveAndApplySync(member, epoch, {
           clearCollectionsWhenNotReady: false,
           preferredJarId: state.activeJarId,
@@ -2149,7 +2167,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       try {
         await deps.api.deleteJar(jarId);
         await Promise.all([
-          deps.keyStore.clearKey(jarKeyScopeFor(member, jarId)),
+          clearJarKey(member, jarId),
           deps.offlineCache.clear(jarDataScopeFor(member, jarId)),
           deps.offlineQueue.clear(jarDataScopeFor(member, jarId)),
         ]);

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Shield, UserMinus, UserPlus } from "@lucide/vue";
 import { computed, ref } from "vue";
-import type { InstanceMember } from "../../../shared/domain/jars/jar";
+import { parseMemberEmail, type InstanceMember } from "../../../shared/domain/jars/jar";
 import AppButton from "./ui/AppButton.vue";
 import AppInput from "./ui/AppInput.vue";
 import AppSheet from "./ui/AppSheet.vue";
@@ -15,11 +15,14 @@ const props = defineProps<{
   offline: boolean;
   errorMessage: string | null;
   savedNotice: string | null;
+  inviteMember: (payload: {
+    readonly email: string;
+    readonly canCreateJars: boolean;
+  }) => Promise<boolean>;
 }>();
 
 const emit = defineEmits<{
   "update:open": [value: boolean];
-  invite: [payload: { email: string; canCreateJars: boolean }];
   toggleCanCreateJars: [payload: { memberId: string; canCreateJars: boolean }];
   revoke: [memberId: string];
 }>();
@@ -31,6 +34,7 @@ const pendingRevokeId = ref<string | null>(null);
 const activeMembers = computed(() => props.members.filter((item) => item.revokedAt === null));
 const revokedMembers = computed(() => props.members.filter((item) => item.revokedAt !== null));
 const activeAdminCount = computed(() => activeMembers.value.filter((item) => item.isAdmin).length);
+const isInviteEmailValid = computed(() => parseMemberEmail(emailInput.value) !== null);
 
 function canRevokeMember(member: InstanceMember): boolean {
   if (member.id === props.currentMemberId) {
@@ -42,14 +46,19 @@ function canRevokeMember(member: InstanceMember): boolean {
   return true;
 }
 
-function handleInvite(): void {
-  const trimmed = emailInput.value.trim();
-  if (!trimmed.includes("@")) {
+async function handleInvite(): Promise<void> {
+  const normalized = parseMemberEmail(emailInput.value);
+  if (normalized === null) {
     return;
   }
-  emit("invite", { email: trimmed, canCreateJars: inviteCanCreateJars.value });
-  emailInput.value = "";
-  inviteCanCreateJars.value = false;
+  const ok = await props.inviteMember({
+    email: normalized,
+    canCreateJars: inviteCanCreateJars.value,
+  });
+  if (ok) {
+    emailInput.value = "";
+    inviteCanCreateJars.value = false;
+  }
 }
 
 function confirmRevoke(memberId: string): void {
@@ -107,7 +116,7 @@ function confirmRevoke(memberId: string): void {
           type="submit"
           block
           data-testid="invite-member-submit"
-          :disabled="busy || offline || !emailInput.trim().includes('@')"
+          :disabled="busy || offline || !isInviteEmailValid"
         >
           <UserPlus class="mr-1.5 h-4 w-4" />
           {{ busy ? "Inviting..." : "Invite Member" }}

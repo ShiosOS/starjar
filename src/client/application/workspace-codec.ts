@@ -82,8 +82,8 @@ export function redemptionAad(
   return withJarId({ entity: "redemption", id: redemptionId, field }, jarId);
 }
 
-export function pushPayloadAad(eventId: string, jarId?: string): AadContext {
-  return withJarId({ entity: "push", id: eventId, field: "payload" }, jarId);
+export function pushPayloadAad(eventId: string): AadContext {
+  return { entity: "push", id: eventId, field: "payload" };
 }
 
 export function themePayloadAad(themeId: string, jarId?: string): AadContext {

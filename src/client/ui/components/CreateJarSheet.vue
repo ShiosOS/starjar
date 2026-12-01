@@ -3,12 +3,12 @@ import { Copy, Sparkles, UserPlus } from "@lucide/vue";
 import { computed, ref } from "vue";
 import {
   DEFAULT_HOUSEHOLD_PROFILE,
-  earnerDisplayName,
   type HouseholdProfile,
 } from "../../../shared/domain/household/household";
-import { assignerSlotForJar, type InstanceMember } from "../../../shared/domain/jars/jar";
+import { parseMemberEmail, type InstanceMember } from "../../../shared/domain/jars/jar";
 import type { CreateNewJarInput, DecryptedJarSummaryItem } from "../../application/ports";
 import HouseholdProfileFields from "./HouseholdProfileFields.vue";
+import { jarDisplayLabel } from "./jar-display";
 import PairingKeyModal from "./PairingKeyModal.vue";
 import AppButton from "./ui/AppButton.vue";
 import AppInput from "./ui/AppInput.vue";
@@ -21,7 +21,7 @@ const props = defineProps<{
   copyableJars: readonly DecryptedJarSummaryItem[];
   busy: boolean;
   errorMessage: string | null;
-  createdBackupCode: string | null;
+  created: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -49,9 +49,19 @@ const copyTasks = ref(true);
 const copyRules = ref(true);
 const copyRewards = ref(true);
 
+const effectiveEarnerId = computed<string>(() => {
+  if (
+    selectedEarnerId.value.length > 0 &&
+    eligibleMembers.value.some((member) => member.id === selectedEarnerId.value)
+  ) {
+    return selectedEarnerId.value;
+  }
+  return eligibleMembers.value[0]?.id ?? "";
+});
+
 const coOrganizerCandidates = computed(() =>
   eligibleMembers.value.filter(
-    (member) => earnerMode.value !== "existing" || member.id !== selectedEarnerId.value,
+    (member) => earnerMode.value !== "existing" || member.id !== effectiveEarnerId.value,
   ),
 );
 
@@ -60,17 +70,10 @@ const canSubmit = computed(() => {
     return false;
   }
   if (earnerMode.value === "existing") {
-    return selectedEarnerId.value.trim().length > 0;
+    return effectiveEarnerId.value.trim().length > 0;
   }
-  return earnerEmail.value.trim().includes("@");
+  return parseMemberEmail(earnerEmail.value) !== null;
 });
-
-function jarLabel(item: DecryptedJarSummaryItem): string {
-  if (item.profile === null) {
-    return item.fallbackTitle;
-  }
-  return `${item.profile.currencyEmoji} ${earnerDisplayName(item.profile, assignerSlotForJar(item.jar))}`;
-}
 
 function toggleCoOrganizer(memberId: string): void {
   if (selectedCoOrganizerIds.value.includes(memberId)) {
@@ -90,8 +93,16 @@ function handleEarnerSelectionChange(event: Event): void {
 }
 
 function handleSubmit(): void {
+  const earnerId = effectiveEarnerId.value;
+  const parsedEmail = parseMemberEmail(earnerEmail.value);
+  if (earnerMode.value === "existing" && earnerId.trim().length === 0) {
+    return;
+  }
+  if (earnerMode.value === "email" && parsedEmail === null) {
+    return;
+  }
   const coOrganizerIds = selectedCoOrganizerIds.value.filter(
-    (id) => earnerMode.value !== "existing" || id !== selectedEarnerId.value,
+    (id) => earnerMode.value !== "existing" || id !== earnerId,
   );
   const copyFrom =
     sourceJarId.value.trim().length > 0
@@ -105,8 +116,8 @@ function handleSubmit(): void {
 
   emit("submit", {
     ...(earnerMode.value === "existing"
-      ? { earnerMemberId: selectedEarnerId.value }
-      : { earnerEmail: earnerEmail.value.trim() }),
+      ? { earnerMemberId: earnerId }
+      : { earnerEmail: parsedEmail ?? earnerEmail.value.trim() }),
     ...(coOrganizerIds.length > 0 ? { coOrganizerIds } : {}),
     profile: { ...profileDraft.value },
     ...(copyFrom !== null ? { copyFrom } : {}),
@@ -117,15 +128,22 @@ function handleSubmit(): void {
 <template>
   <AppSheet
     :open="open"
-    :title="createdBackupCode !== null ? 'Jar Ready to Link' : 'New Jar'"
+    :title="created ? 'Jar Ready to Link' : 'New Jar'"
     :description="
-      createdBackupCode !== null
+      created
         ? 'Share this QR code or Backup Code with the other device to unlock this Jar.'
         : 'Pick who earns points, customize labels, and start fresh or copy from another Jar.'
     "
     @update:open="emit('update:open', $event)"
   >
-    <div v-if="createdBackupCode !== null" class="space-y-4">
+    <div v-if="created" class="space-y-4">
+      <p
+        v-if="errorMessage !== null"
+        role="alert"
+        class="rounded-2xl border border-warning/40 bg-warning-soft px-3.5 py-2.5 text-xs text-warning"
+      >
+        {{ errorMessage }}
+      </p>
       <PairingKeyModal @close="emit('done')" />
       <AppButton block data-testid="create-jar-done-button" @click="emit('done')">Done</AppButton>
     </div>
@@ -168,7 +186,7 @@ function handleSubmit(): void {
           <select
             id="create-jar-earner-select"
             data-testid="create-jar-earner-select"
-            :value="selectedEarnerId"
+            :value="effectiveEarnerId"
             :disabled="busy"
             class="w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-ink outline-none focus:border-accent"
             @change="handleEarnerSelectionChange"
@@ -239,7 +257,7 @@ function handleSubmit(): void {
         >
           <option value="">Start fresh</option>
           <option v-for="jarItem in copyableJars" :key="jarItem.jar.id" :value="jarItem.jar.id">
-            {{ jarLabel(jarItem) }}
+            {{ jarDisplayLabel(jarItem) }}
           </option>
         </select>
 

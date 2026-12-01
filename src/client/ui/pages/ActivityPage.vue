@@ -91,12 +91,19 @@ const latestReversibleEntryId = computed<string | null>(() => {
 });
 
 function actorName(entry: ActivityEntry): string {
-  if (!hasMultipleOrganizers.value || entry.actorMemberId === undefined) {
+  if (
+    entry.actorMemberId === undefined ||
+    props.jarMembers === undefined ||
+    props.jarMembers.length === 0
+  ) {
     return memberDisplayName(props.profile, entry.actorSlot);
   }
-  const jarMember = props.jarMembers?.find((member) => member.memberId === entry.actorMemberId);
+  const jarMember = props.jarMembers.find((member) => member.memberId === entry.actorMemberId);
   if (jarMember?.role === "earner") {
     return earnerDisplayName(props.profile, props.household.assignerSlot);
+  }
+  if (jarMember?.role === "owner" && !hasMultipleOrganizers.value) {
+    return memberDisplayName(props.profile, entry.actorSlot);
   }
   const directoryMember = props.instanceMembers?.find(
     (member) => member.id === entry.actorMemberId,
@@ -117,7 +124,7 @@ function actorName(entry: ActivityEntry): string {
   if (jarMember?.role === "organizer") {
     return `Co-${props.profile.assignerRoleLabel}`;
   }
-  return memberDisplayName(props.profile, entry.actorSlot);
+  return "Former Co-Organizer";
 }
 
 function titleForType(type: ActivityType): string {

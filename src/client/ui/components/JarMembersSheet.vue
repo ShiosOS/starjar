@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { Archive, ArchiveRestore, Trash2, UserMinus, UserPlus, Users } from "@lucide/vue";
 import { computed, ref } from "vue";
-import type { InstanceMember, JarMember } from "../../../shared/domain/jars/jar";
+import {
+  parseMemberEmail,
+  type InstanceMember,
+  type JarMember,
+} from "../../../shared/domain/jars/jar";
 import type { DecryptedJarSummaryItem } from "../../application/ports";
 import AppButton from "./ui/AppButton.vue";
 import AppInput from "./ui/AppInput.vue";
@@ -14,11 +18,14 @@ const props = defineProps<{
   busy: boolean;
   offline: boolean;
   errorMessage: string | null;
+  addCoOrganizer: (payload: {
+    readonly memberId?: string;
+    readonly email?: string;
+  }) => Promise<boolean>;
 }>();
 
 const emit = defineEmits<{
   "update:open": [value: boolean];
-  addCoOrganizer: [payload: { memberId?: string; email?: string }];
   removeCoOrganizer: [memberId: string];
   toggleArchive: [archived: boolean];
   deleteJar: [];
@@ -42,6 +49,18 @@ const effectiveAddMode = computed<"existing" | "email">(() =>
   availableCandidates.value.length > 0 ? addMode.value : "email",
 );
 
+const effectiveMemberId = computed<string>(() => {
+  if (
+    selectedMemberId.value.length > 0 &&
+    availableCandidates.value.some((member) => member.id === selectedMemberId.value)
+  ) {
+    return selectedMemberId.value;
+  }
+  return availableCandidates.value[0]?.id ?? "";
+});
+
+const isInviteEmailValid = computed(() => parseMemberEmail(inviteEmail.value) !== null);
+
 function memberLabel(member: JarMember): string {
   const match = props.instanceMembers.find((item) => item.id === member.memberId);
   return match?.email ?? member.memberId;
@@ -57,25 +76,26 @@ function roleLabel(role: JarMember["role"]): string {
   return "Earner";
 }
 
-function handleAddSubmit(): void {
+async function handleAddSubmit(): Promise<void> {
   if (effectiveAddMode.value === "existing") {
-    const id =
-      selectedMemberId.value.length > 0
-        ? selectedMemberId.value
-        : (availableCandidates.value[0]?.id ?? "");
+    const id = effectiveMemberId.value;
     if (id.length === 0) {
       return;
     }
-    emit("addCoOrganizer", { memberId: id });
-    selectedMemberId.value = "";
+    const ok = await props.addCoOrganizer({ memberId: id });
+    if (ok) {
+      selectedMemberId.value = "";
+    }
     return;
   }
-  const trimmed = inviteEmail.value.trim();
-  if (trimmed.length === 0) {
+  const normalized = parseMemberEmail(inviteEmail.value);
+  if (normalized === null) {
     return;
   }
-  emit("addCoOrganizer", { email: trimmed });
-  inviteEmail.value = "";
+  const ok = await props.addCoOrganizer({ email: normalized });
+  if (ok) {
+    inviteEmail.value = "";
+  }
 }
 
 function handleSelectCandidate(event: Event): void {
@@ -165,8 +185,8 @@ function handleSelectCandidate(event: Event): void {
 
         <form class="space-y-2.5" @submit.prevent="handleAddSubmit">
           <select
-            v-if="effectiveAddMode === 'existing' && availableCandidates.length > 0"
-            :value="selectedMemberId || availableCandidates[0]?.id || ''"
+            v-if="effectiveAddMode === 'existing'"
+            :value="effectiveMemberId"
             :disabled="busy || offline"
             class="w-full rounded-xl border border-border bg-surface px-3 py-2 text-xs text-ink outline-none focus:border-accent"
             @change="handleSelectCandidate"
@@ -197,9 +217,7 @@ function handleSelectCandidate(event: Event): void {
             size="sm"
             block
             data-testid="add-coorg-submit"
-            :disabled="
-              busy || offline || (effectiveAddMode === 'email' && !inviteEmail.trim().includes('@'))
-            "
+            :disabled="busy || offline || (effectiveAddMode === 'email' && !isInviteEmailValid)"
           >
             <UserPlus class="mr-1.5 h-3.5 w-3.5" />
             Add Co-Organizer
