@@ -1,7 +1,41 @@
 import { DomainError } from "../shared/errors";
 
-export type ThemePreset = "warm" | "minimal";
+export type ThemePreset = "warm" | "minimal" | "lottie";
 export type ThemeMode = "dark" | "light";
+export type ThemeFontStyle = "sans" | "serif" | "rounded";
+export type ThemeCardStyle = "clean" | "porcelain" | "soft";
+export type ThemeBackdropPattern = "none" | "fawn_spots" | "starlight";
+export type ThemeHeaderEmblem = "star" | "antler_star" | "heart" | "leaf";
+export type ThemeSurfaceMood = "crisp" | "warm_linen" | "parchment" | "velvet" | "midnight";
+
+export interface ThemePaletteTokens {
+  readonly surface: string;
+  readonly surfaceCard: string;
+  readonly surfaceMuted: string;
+  readonly ink: string;
+  readonly inkMuted: string;
+  readonly inkSubtle: string;
+  readonly border: string;
+  readonly accent: string;
+  readonly accentInk: string;
+  readonly accentSoft: string;
+  readonly positive: string;
+  readonly positiveSoft: string;
+  readonly danger: string;
+  readonly dangerSoft: string;
+  readonly warning: string;
+  readonly warningSoft: string;
+  readonly warningBorder: string;
+}
+
+export interface ThemeDefinition {
+  readonly mode: ThemeMode;
+  readonly tokens: ThemePaletteTokens;
+  readonly fontStyle: ThemeFontStyle;
+  readonly cardStyle: ThemeCardStyle;
+  readonly backdropPattern: ThemeBackdropPattern;
+  readonly headerEmblem: ThemeHeaderEmblem;
+}
 
 export interface ThemePreference {
   readonly preset: ThemePreset;
@@ -20,23 +54,187 @@ export function defaultThemePreferenceForSystem(prefersDark: boolean): ThemePref
   };
 }
 
-const THEME_SURFACE_COLORS: Readonly<Record<ThemePreset, Readonly<Record<ThemeMode, string>>>> = {
+export const BUILT_IN_THEME_DEFINITIONS: Readonly<
+  Record<ThemePreset, Readonly<Record<ThemeMode, ThemeDefinition>>>
+> = {
   minimal: {
-    dark: "#141413",
-    light: "#faf9f7",
+    dark: {
+      mode: "dark",
+      fontStyle: "sans",
+      cardStyle: "clean",
+      backdropPattern: "none",
+      headerEmblem: "star",
+      tokens: {
+        surface: "#141413",
+        surfaceCard: "#1c1b1a",
+        surfaceMuted: "#262523",
+        ink: "#f5f5f4",
+        inkMuted: "#d6d3d1",
+        inkSubtle: "#a8a29e",
+        border: "#2e2d2a",
+        accent: "#2dd4bf",
+        accentInk: "#0c1a18",
+        accentSoft: "#133834",
+        positive: "#4ade80",
+        positiveSoft: "#11301e",
+        danger: "#fb7185",
+        dangerSoft: "#3b1822",
+        warning: "#fbbf24",
+        warningSoft: "#3a2912",
+        warningBorder: "#78551f",
+      },
+    },
+    light: {
+      mode: "light",
+      fontStyle: "sans",
+      cardStyle: "clean",
+      backdropPattern: "none",
+      headerEmblem: "star",
+      tokens: {
+        surface: "#faf9f7",
+        surfaceCard: "#ffffff",
+        surfaceMuted: "#f2f0ec",
+        ink: "#1c1917",
+        inkMuted: "#57534e",
+        inkSubtle: "#78716c",
+        border: "#e7e5e0",
+        accent: "#0f766e",
+        accentInk: "#ffffff",
+        accentSoft: "#ccfbf1",
+        positive: "#15803d",
+        positiveSoft: "#dcfce7",
+        danger: "#be123c",
+        dangerSoft: "#ffe4e6",
+        warning: "#b45309",
+        warningSoft: "#fef3c7",
+        warningBorder: "#f59e0b",
+      },
+    },
   },
   warm: {
-    dark: "#17121b",
-    light: "#fdf8f4",
+    dark: {
+      mode: "dark",
+      fontStyle: "sans",
+      cardStyle: "clean",
+      backdropPattern: "none",
+      headerEmblem: "heart",
+      tokens: {
+        surface: "#17121b",
+        surfaceCard: "#221a28",
+        surfaceMuted: "#2e2336",
+        ink: "#fef7f2",
+        inkMuted: "#e5d5cf",
+        inkSubtle: "#b69ea8",
+        border: "#3d2e45",
+        accent: "#f472b6",
+        accentInk: "#17121b",
+        accentSoft: "#50203c",
+        positive: "#34d399",
+        positiveSoft: "#12382c",
+        danger: "#fb7185",
+        dangerSoft: "#431826",
+        warning: "#fbbf24",
+        warningSoft: "#3f2b14",
+        warningBorder: "#8a5a24",
+      },
+    },
+    light: {
+      mode: "light",
+      fontStyle: "sans",
+      cardStyle: "clean",
+      backdropPattern: "none",
+      headerEmblem: "heart",
+      tokens: {
+        surface: "#fdf8f4",
+        surfaceCard: "#ffffff",
+        surfaceMuted: "#f7ede7",
+        ink: "#2a1822",
+        inkMuted: "#5c3d4c",
+        inkSubtle: "#8c6978",
+        border: "#ebd7ce",
+        accent: "#e11d74",
+        accentInk: "#ffffff",
+        accentSoft: "#fce7f3",
+        positive: "#059669",
+        positiveSoft: "#d1fae5",
+        danger: "#e11d48",
+        dangerSoft: "#ffe4e6",
+        warning: "#d97706",
+        warningSoft: "#fef3c7",
+        warningBorder: "#f59e0b",
+      },
+    },
+  },
+  lottie: {
+    light: {
+      mode: "light",
+      fontStyle: "serif",
+      cardStyle: "porcelain",
+      backdropPattern: "fawn_spots",
+      headerEmblem: "antler_star",
+      tokens: {
+        surface: "#f6efe6",
+        surfaceCard: "#fffcf7",
+        surfaceMuted: "#ece2d4",
+        ink: "#2f241f",
+        inkMuted: "#5c4a40",
+        inkSubtle: "#766256",
+        border: "#dfd1bf",
+        accent: "#9c5a3c",
+        accentInk: "#fffcf7",
+        accentSoft: "#f1dfd2",
+        positive: "#3f6a4f",
+        positiveSoft: "#dfece2",
+        danger: "#a33b4a",
+        dangerSoft: "#f7dfe3",
+        warning: "#9a6318",
+        warningSoft: "#faebd1",
+        warningBorder: "#d39d45",
+      },
+    },
+    dark: {
+      mode: "dark",
+      fontStyle: "serif",
+      cardStyle: "porcelain",
+      backdropPattern: "fawn_spots",
+      headerEmblem: "antler_star",
+      tokens: {
+        surface: "#1b1619",
+        surfaceCard: "#261f23",
+        surfaceMuted: "#332a2f",
+        ink: "#f5ede4",
+        inkMuted: "#d8c8ba",
+        inkSubtle: "#b4a193",
+        border: "#46393f",
+        accent: "#d9a06c",
+        accentInk: "#1b1619",
+        accentSoft: "#453023",
+        positive: "#7eb78f",
+        positiveSoft: "#1f3528",
+        danger: "#e07a8a",
+        dangerSoft: "#422129",
+        warning: "#e4b25c",
+        warningSoft: "#3d2e17",
+        warningBorder: "#8e682b",
+      },
+    },
   },
 };
 
+export function resolveBuiltInThemeDefinition(preference: ThemePreference): ThemeDefinition {
+  return BUILT_IN_THEME_DEFINITIONS[preference.preset][preference.mode];
+}
+
+export function resolveThemeColorMetaFromDefinition(definition: ThemeDefinition): string {
+  return definition.tokens.surface;
+}
+
 export function resolveThemeColorMeta(preference: ThemePreference): string {
-  return THEME_SURFACE_COLORS[preference.preset][preference.mode];
+  return resolveThemeColorMetaFromDefinition(resolveBuiltInThemeDefinition(preference));
 }
 
 export function parseThemePreset(raw: string): ThemePreset | null {
-  if (raw === "warm" || raw === "minimal") {
+  if (raw === "warm" || raw === "minimal" || raw === "lottie") {
     return raw;
   }
   return null;
@@ -47,6 +245,278 @@ export function parseThemeMode(raw: string): ThemeMode | null {
     return raw;
   }
   return null;
+}
+
+const HEX_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/;
+const WCAG_AA_CONTRAST_RATIO = 4.5;
+
+interface RgbChannels {
+  readonly r: number;
+  readonly g: number;
+  readonly b: number;
+}
+
+export function isValidHexColor(raw: string): boolean {
+  return HEX_COLOR_PATTERN.test(raw.trim());
+}
+
+export function normalizeHexColor(raw: string): string {
+  const trimmed = raw.trim();
+  if (!HEX_COLOR_PATTERN.test(trimmed)) {
+    throw new DomainError("INVALID_INPUT", "Color must be a 6-digit hex value like #9c5a3c.");
+  }
+  return trimmed.toLowerCase();
+}
+
+function hexToRgb(hex: string): RgbChannels {
+  const normalized = normalizeHexColor(hex);
+  const value = Number.parseInt(normalized.slice(1), 16);
+  return {
+    r: (value >> 16) & 0xff,
+    g: (value >> 8) & 0xff,
+    b: value & 0xff,
+  };
+}
+
+function clampByte(value: number): number {
+  return Math.max(0, Math.min(255, Math.round(value)));
+}
+
+function rgbToHex(rgb: RgbChannels): string {
+  const toHex = (channel: number): string => clampByte(channel).toString(16).padStart(2, "0");
+  return `#${toHex(rgb.r)}${toHex(rgb.g)}${toHex(rgb.b)}`;
+}
+
+function mixHexColors(baseHex: string, targetHex: string, targetWeight: number): string {
+  const base = hexToRgb(baseHex);
+  const target = hexToRgb(targetHex);
+  const clamped = Math.max(0, Math.min(1, targetWeight));
+  const baseWeight = 1 - clamped;
+  return rgbToHex({
+    r: base.r * baseWeight + target.r * clamped,
+    g: base.g * baseWeight + target.g * clamped,
+    b: base.b * baseWeight + target.b * clamped,
+  });
+}
+
+function linearizeSrgbChannel(channel: number): number {
+  const normalized = channel / 255;
+  return normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
+}
+
+export function relativeLuminance(hex: string): number {
+  const rgb = hexToRgb(hex);
+  return (
+    0.2126 * linearizeSrgbChannel(rgb.r) +
+    0.7152 * linearizeSrgbChannel(rgb.g) +
+    0.0722 * linearizeSrgbChannel(rgb.b)
+  );
+}
+
+export function contrastRatio(hexA: string, hexB: string): number {
+  const lumA = relativeLuminance(hexA);
+  const lumB = relativeLuminance(hexB);
+  const lighter = Math.max(lumA, lumB);
+  const darker = Math.min(lumA, lumB);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+export function meetsWcagAA(foregroundHex: string, backgroundHex: string): boolean {
+  return contrastRatio(foregroundHex, backgroundHex) >= WCAG_AA_CONTRAST_RATIO;
+}
+
+interface SurfaceMoodBase {
+  readonly surface: string;
+  readonly surfaceCard: string;
+  readonly surfaceMuted: string;
+  readonly ink: string;
+  readonly inkMuted: string;
+  readonly inkSubtle: string;
+  readonly border: string;
+}
+
+const SURFACE_MOOD_BASES: Readonly<
+  Record<ThemeSurfaceMood, Readonly<Record<ThemeMode, SurfaceMoodBase>>>
+> = {
+  crisp: {
+    light: {
+      surface: "#faf9f7",
+      surfaceCard: "#ffffff",
+      surfaceMuted: "#f2f0ec",
+      ink: "#1c1917",
+      inkMuted: "#57534e",
+      inkSubtle: "#736c66",
+      border: "#e5e3de",
+    },
+    dark: {
+      surface: "#141413",
+      surfaceCard: "#1c1b1a",
+      surfaceMuted: "#262523",
+      ink: "#f5f5f4",
+      inkMuted: "#d6d3d1",
+      inkSubtle: "#a8a29e",
+      border: "#2e2d2a",
+    },
+  },
+  warm_linen: {
+    light: {
+      surface: "#fbf6f0",
+      surfaceCard: "#fffdf9",
+      surfaceMuted: "#f2e8dd",
+      ink: "#281e1a",
+      inkMuted: "#59473f",
+      inkSubtle: "#756056",
+      border: "#e4d5c6",
+    },
+    dark: {
+      surface: "#191514",
+      surfaceCard: "#231e1c",
+      surfaceMuted: "#2f2825",
+      ink: "#f8f1ea",
+      inkMuted: "#dacbc0",
+      inkSubtle: "#b5a296",
+      border: "#3f3530",
+    },
+  },
+  parchment: {
+    light: {
+      surface: "#f6efe6",
+      surfaceCard: "#fffcf7",
+      surfaceMuted: "#ece2d4",
+      ink: "#2f241f",
+      inkMuted: "#5c4a40",
+      inkSubtle: "#766256",
+      border: "#dfd1bf",
+    },
+    dark: {
+      surface: "#1c1714",
+      surfaceCard: "#27201c",
+      surfaceMuted: "#342b25",
+      ink: "#f5ede4",
+      inkMuted: "#d8c8ba",
+      inkSubtle: "#b4a193",
+      border: "#473b33",
+    },
+  },
+  velvet: {
+    light: {
+      surface: "#f9f3f6",
+      surfaceCard: "#fffbfd",
+      surfaceMuted: "#efe4ea",
+      ink: "#291b24",
+      inkMuted: "#5b4150",
+      inkSubtle: "#785a6c",
+      border: "#e2ceda",
+    },
+    dark: {
+      surface: "#1b1619",
+      surfaceCard: "#261f23",
+      surfaceMuted: "#332a2f",
+      ink: "#f5ede4",
+      inkMuted: "#d8c8ba",
+      inkSubtle: "#b4a193",
+      border: "#46393f",
+    },
+  },
+  midnight: {
+    light: {
+      surface: "#f3f6fa",
+      surfaceCard: "#ffffff",
+      surfaceMuted: "#e5ecf4",
+      ink: "#152030",
+      inkMuted: "#415269",
+      inkSubtle: "#5d6f87",
+      border: "#d1dce9",
+    },
+    dark: {
+      surface: "#111622",
+      surfaceCard: "#192030",
+      surfaceMuted: "#232c40",
+      ink: "#f0f4fa",
+      inkMuted: "#c8d4e6",
+      inkSubtle: "#9eb0c9",
+      border: "#313e57",
+    },
+  },
+};
+
+interface SemanticPaletteTokens {
+  readonly positive: string;
+  readonly positiveSoft: string;
+  readonly danger: string;
+  readonly dangerSoft: string;
+  readonly warning: string;
+  readonly warningSoft: string;
+  readonly warningBorder: string;
+}
+
+const SEMANTIC_TOKENS_BY_MODE: Readonly<Record<ThemeMode, SemanticPaletteTokens>> = {
+  light: {
+    positive: "#1d6f42",
+    positiveSoft: "#dff2e6",
+    danger: "#b4233c",
+    dangerSoft: "#fde2e7",
+    warning: "#9a5b13",
+    warningSoft: "#fdf0d5",
+    warningBorder: "#d99b38",
+  },
+  dark: {
+    positive: "#6ee7a8",
+    positiveSoft: "#163526",
+    danger: "#fb7185",
+    dangerSoft: "#3e1b24",
+    warning: "#fbbf24",
+    warningSoft: "#3c2b14",
+    warningBorder: "#876022",
+  },
+};
+
+function pickReadableAccentInk(accentHex: string): string {
+  const lightCandidate = "#ffffff";
+  const softDarkCandidate = "#141413";
+  const lightRatio = contrastRatio(lightCandidate, accentHex);
+  const softDarkRatio = contrastRatio(softDarkCandidate, accentHex);
+
+  if (lightRatio >= softDarkRatio && lightRatio >= WCAG_AA_CONTRAST_RATIO) {
+    return lightCandidate;
+  }
+  if (softDarkRatio > lightRatio && softDarkRatio >= WCAG_AA_CONTRAST_RATIO) {
+    return softDarkCandidate;
+  }
+  const pureDarkCandidate = "#000000";
+  return contrastRatio(pureDarkCandidate, accentHex) >= lightRatio
+    ? pureDarkCandidate
+    : lightCandidate;
+}
+
+export function deriveGuidedThemePalette(input: {
+  readonly mode: ThemeMode;
+  readonly accentHex: string;
+  readonly surfaceMood: ThemeSurfaceMood;
+}): ThemePaletteTokens {
+  const accent = normalizeHexColor(input.accentHex);
+  const base = SURFACE_MOOD_BASES[input.surfaceMood][input.mode];
+  const semantics = SEMANTIC_TOKENS_BY_MODE[input.mode];
+
+  return {
+    surface: base.surface,
+    surfaceCard: base.surfaceCard,
+    surfaceMuted: base.surfaceMuted,
+    ink: base.ink,
+    inkMuted: base.inkMuted,
+    inkSubtle: base.inkSubtle,
+    border: mixHexColors(base.border, accent, input.mode === "light" ? 0.12 : 0.16),
+    accent,
+    accentInk: pickReadableAccentInk(accent),
+    accentSoft: mixHexColors(base.surfaceCard, accent, input.mode === "light" ? 0.16 : 0.24),
+    positive: semantics.positive,
+    positiveSoft: semantics.positiveSoft,
+    danger: semantics.danger,
+    dangerSoft: semantics.dangerSoft,
+    warning: semantics.warning,
+    warningSoft: semantics.warningSoft,
+    warningBorder: semantics.warningBorder,
+  };
 }
 
 export interface PrivacyLockConfig {

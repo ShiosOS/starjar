@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { AlertTriangle, RotateCcw, Settings, Sparkles, X } from "@lucide/vue";
+import { AlertTriangle, RotateCcw, Settings, X } from "@lucide/vue";
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import type { PointAdjustmentKind } from "../../../shared/domain/activity/activity-entry";
+import { resolveBuiltInThemeDefinition } from "../../../shared/domain/device/device-preferences";
 import type {
   HouseholdProfile,
   RoleSwapBalanceMode,
@@ -26,6 +27,7 @@ import BalanceHeader from "../components/BalanceHeader.vue";
 import BottomTabBar from "../components/BottomTabBar.vue";
 import DevMemberSwitcher from "../components/DevMemberSwitcher.vue";
 import DiagnosticsSheet from "../components/DiagnosticsSheet.vue";
+import HeaderEmblem from "../components/HeaderEmblem.vue";
 import MakeupActionSheet from "../components/MakeupActionSheet.vue";
 import MakeupFormSheet from "../components/MakeupFormSheet.vue";
 import type { AppTab } from "../components/navigation";
@@ -60,6 +62,8 @@ const { controller, state } = provideAppController({
   browserPush: props.browserPush,
   qrDecoder: props.qrDecoder,
 });
+
+const activeThemeDefinition = computed(() => resolveBuiltInThemeDefinition(state.value.theme));
 
 const pinnedGoal = computed<DecryptedRewardItem | null>(() => {
   if (state.value.session?.kind !== "ready") {
@@ -353,7 +357,7 @@ onUnmounted(() => {
             <div
               class="flex h-10 w-10 items-center justify-center rounded-2xl bg-accent-soft text-warning shadow-md"
             >
-              <Sparkles class="h-5 w-5" />
+              <HeaderEmblem :emblem="activeThemeDefinition.headerEmblem" class="h-5 w-5" />
             </div>
             <h1 class="text-lg font-semibold tracking-tight text-ink">Starjar</h1>
           </div>
