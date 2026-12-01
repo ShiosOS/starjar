@@ -3,6 +3,7 @@ import {
   assertMemberCanInvite,
   assertMemberIsAdmin,
   normalizeMemberEmail,
+  parseMemberEmail,
   validateMemberId,
   type InstanceMember,
   type MemberId,
@@ -47,17 +48,6 @@ export interface RevokeMemberCommand {
   readonly targetMemberId: MemberId;
 }
 
-function tryNormalizeEmail(raw: string | undefined): string | null {
-  if (raw === undefined || raw.trim() === "") {
-    return null;
-  }
-  try {
-    return normalizeMemberEmail(raw);
-  } catch (_error) {
-    return null;
-  }
-}
-
 function seedBootstrapMember(
   repo: MultiJarRepository,
   id: MemberId,
@@ -96,9 +86,9 @@ function ensureBootstrapMembers(
   config: BootstrapMembersConfig,
   nowMs: number,
 ): void {
-  const adminEmail = tryNormalizeEmail(config.adminEmail);
-  const memberAEmail = tryNormalizeEmail(config.memberAEmail);
-  const memberBEmail = tryNormalizeEmail(config.memberBEmail);
+  const adminEmail = parseMemberEmail(config.adminEmail ?? "");
+  const memberAEmail = parseMemberEmail(config.memberAEmail ?? "");
+  const memberBEmail = parseMemberEmail(config.memberBEmail ?? "");
 
   if (adminEmail !== null && memberAEmail !== null && adminEmail !== memberAEmail) {
     seedBootstrapMember(repo, "member_a", memberAEmail, false, true, nowMs);
@@ -119,7 +109,10 @@ function ensureBootstrapMembers(
   }
 }
 
-function requireActiveActor(repo: MultiJarRepository, actorMemberId: MemberId): InstanceMember {
+export function requireActiveMember(
+  repo: MultiJarRepository,
+  actorMemberId: MemberId,
+): InstanceMember {
   const actor = repo.getMemberById(actorMemberId);
   if (actor?.revokedAt !== null) {
     throw new DomainError("UNAUTHORIZED_ROLE", "Active member account required.");
@@ -158,7 +151,7 @@ export function listInstanceMembers(
   actorMemberId: MemberId,
 ): MemberListDto {
   return uow.runMultiJar((repo) => {
-    const actor = requireActiveActor(repo, actorMemberId);
+    const actor = requireActiveMember(repo, actorMemberId);
     assertMemberCanInvite(actor);
     return {
       members: repo.listMembers(actor.isAdmin),
@@ -172,7 +165,7 @@ export function inviteInstanceMember(
   nowMs: number,
 ): MemberMutationDto {
   return uow.runMultiJar((repo) => {
-    const actor = requireActiveActor(repo, command.actorMemberId);
+    const actor = requireActiveMember(repo, command.actorMemberId);
     assertMemberCanInvite(actor);
 
     const requestedCanCreateJars = command.canCreateJars ?? false;
@@ -224,7 +217,7 @@ export function updateInstanceMember(
   command: UpdateMemberCommand,
 ): MemberMutationDto {
   return uow.runMultiJar((repo) => {
-    const actor = requireActiveActor(repo, command.actorMemberId);
+    const actor = requireActiveMember(repo, command.actorMemberId);
     assertMemberIsAdmin(actor);
 
     const targetId = validateMemberId(command.targetMemberId);
@@ -251,7 +244,7 @@ export function revokeInstanceMember(
   nowMs: number,
 ): MemberMutationDto {
   return uow.runMultiJar((repo) => {
-    const actor = requireActiveActor(repo, command.actorMemberId);
+    const actor = requireActiveMember(repo, command.actorMemberId);
     assertMemberIsAdmin(actor);
 
     const targetId = validateMemberId(command.targetMemberId);

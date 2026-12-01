@@ -27,6 +27,7 @@ import {
 import type { CipherEnvelope } from "../../shared/domain/privacy/cipher-envelope";
 import { DomainError } from "../../shared/domain/shared/errors";
 import { getSyncState, swapRoles, type GetSyncStateOptions } from "./household";
+import { requireActiveMember } from "./members";
 import type {
   HouseholdUnitOfWork,
   MultiJarRepository,
@@ -125,14 +126,6 @@ export interface JarExecutionContext {
   readonly repo: MultiJarRepository;
 }
 
-function requireActiveInstanceMember(repo: MultiJarRepository, memberId: MemberId): InstanceMember {
-  const member = repo.getMemberById(memberId);
-  if (member?.revokedAt !== null) {
-    throw new DomainError("UNAUTHORIZED_ROLE", "Active member account required.");
-  }
-  return member;
-}
-
 function resolveOrInviteMember(
   repo: MultiJarRepository,
   actor: InstanceMember,
@@ -220,7 +213,7 @@ export function withJarAccess<T>(
 
 export function listMemberJars(uow: MultiJarUnitOfWork, actorMemberId: MemberId): JarListDto {
   return uow.runMultiJar((repo) => {
-    requireActiveInstanceMember(repo, actorMemberId);
+    requireActiveMember(repo, actorMemberId);
     return {
       jars: repo.listJarsForMember(actorMemberId),
     };
@@ -233,7 +226,7 @@ export function createJar(
   nowMs: number,
 ): JarSummary {
   return uow.runMultiJar((repo) => {
-    const actor = requireActiveInstanceMember(repo, command.actorMemberId);
+    const actor = requireActiveMember(repo, command.actorMemberId);
     assertMemberCanInvite(actor);
 
     const jarId = validateJarId(command.jarId);
@@ -352,7 +345,7 @@ export function addJarMember(
     command.actorMemberId,
     { requireActive: true, requireRole: "owner" },
     ({ jar, repo }) => {
-      const actor = requireActiveInstanceMember(repo, command.actorMemberId);
+      const actor = requireActiveMember(repo, command.actorMemberId);
       const target = resolveOrInviteMember(repo, actor, {
         memberId: command.memberId,
         email: command.email,

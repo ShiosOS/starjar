@@ -153,16 +153,12 @@ export function setActivityReaction(
     repo.setActivityReaction(existing.id, command.actor, command.reaction, nowMs);
     household.touchVersion(nowMs);
     repo.save(household);
-    const remaining = existing.reactions.filter((record) => record.memberSlot !== command.actor);
-    const updatedReactions =
-      command.reaction === null
-        ? remaining
-        : [
-            ...remaining,
-            { memberSlot: command.actor, reaction: command.reaction, updatedAt: nowMs },
-          ].sort((a, b) => a.updatedAt - b.updatedAt || a.memberSlot.localeCompare(b.memberSlot));
+    const updated = repo.getActivityEntry(existing.id);
+    if (updated === null) {
+      throw new Error("Activity entry disappeared after setting reaction.");
+    }
     return {
-      entry: { ...existing, reactions: updatedReactions },
+      entry: updated,
       version: household.toSnapshot().version,
     };
   });

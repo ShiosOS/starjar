@@ -215,8 +215,6 @@ export class HouseholdDurableObject extends DurableObject<Env> {
     return createHealthStatus(row.ok);
   }
 
-  /* --- Authentication & Member Directory --- */
-
   public resolveAuthenticatedMember(
     identity: AuthIdentity,
     config: BootstrapMembersConfig,
@@ -239,8 +237,6 @@ export class HouseholdDurableObject extends DurableObject<Env> {
   public revokeMember(command: RevokeMemberCommand): DoResult<MemberMutationDto> {
     return this.#runAction(() => revokeInstanceMember(this.#uow, command, Date.now()));
   }
-
-  /* --- Jar Lifecycle & Membership --- */
 
   public listJars(actorMemberId: MemberId): DoResult<JarListDto> {
     return this.#runAction(() => listMemberJars(this.#uow, actorMemberId));
@@ -281,8 +277,6 @@ export class HouseholdDurableObject extends DurableObject<Env> {
       command.jarId,
     );
   }
-
-  /* --- Jar-Scoped Workspace Operations --- */
 
   public getJarSyncState(
     jarId: string,
@@ -889,8 +883,6 @@ export class HouseholdDurableObject extends DurableObject<Env> {
       jarId,
     );
   }
-
-  /* --- Legacy Single-Jar (jar-primary) Operations --- */
 
   public getHousehold(): DoResult<HouseholdStateDto> {
     return this.#runAction(() => getHouseholdState(this.#uow));

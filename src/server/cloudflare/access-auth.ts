@@ -9,7 +9,7 @@ import {
   parseMemberSlot,
   type AuthenticatedMember,
 } from "../../shared/domain/household/member-slot";
-import { normalizeMemberEmail } from "../../shared/domain/jars/jar";
+import { parseMemberEmail } from "../../shared/domain/jars/jar";
 import type { AuthIdentity } from "../use-cases/members";
 
 export interface AuthEnvConfig {
@@ -46,17 +46,6 @@ function normalizeTeamDomain(raw: string): string {
     .trim()
     .replace(/^https?:\/\//i, "")
     .replace(/\/+$/g, "");
-}
-
-function tryNormalizeOptionalEmail(raw: string | undefined): string | null {
-  if (raw === undefined || raw.trim() === "") {
-    return null;
-  }
-  try {
-    return normalizeMemberEmail(raw);
-  } catch (_error) {
-    return null;
-  }
 }
 
 function toJoseJwks(document: JwksDocument): JSONWebKeySet {
@@ -106,11 +95,8 @@ export class AccessJwtAuthenticator {
       const rawEmail =
         request.headers.get("X-Dev-Member-Email") ?? url.searchParams.get("devMemberEmail");
       if (rawEmail !== null && rawEmail.trim() !== "") {
-        try {
-          return { kind: "email", email: normalizeMemberEmail(rawEmail), devMode: true };
-        } catch (_error) {
-          return null;
-        }
+        const parsed = parseMemberEmail(rawEmail);
+        return parsed !== null ? { kind: "email", email: parsed, devMode: true } : null;
       }
 
       const rawMemberId =
@@ -155,9 +141,13 @@ export class AccessJwtAuthenticator {
       if (typeof email !== "string") {
         return null;
       }
+      const parsedEmail = parseMemberEmail(email);
+      if (parsedEmail === null) {
+        return null;
+      }
       return {
         kind: "email",
-        email: normalizeMemberEmail(email),
+        email: parsedEmail,
         devMode: false,
       };
     } catch (_error) {
@@ -211,9 +201,9 @@ export class AccessJwtAuthenticator {
       return null;
     }
 
-    const adminEmail = tryNormalizeOptionalEmail(env.ADMIN_EMAIL);
-    const memberAEmail = tryNormalizeOptionalEmail(env.MEMBER_A_EMAIL);
-    const memberBEmail = tryNormalizeOptionalEmail(env.MEMBER_B_EMAIL);
+    const adminEmail = parseMemberEmail(env.ADMIN_EMAIL ?? "");
+    const memberAEmail = parseMemberEmail(env.MEMBER_A_EMAIL ?? "");
+    const memberBEmail = parseMemberEmail(env.MEMBER_B_EMAIL ?? "");
 
     if (memberAEmail !== null && identity.email === memberAEmail) {
       const hasDistinctAdmin = adminEmail !== null && adminEmail !== memberAEmail;

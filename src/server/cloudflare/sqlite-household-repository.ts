@@ -944,32 +944,25 @@ export class SqliteHouseholdUnitOfWork implements MultiJarUnitOfWork {
     };
 
     const countPendingApprovals = (jarId: string): number => {
-      let total = 0;
-      if (getTableCreateSql(sql, "quests").length > 0) {
-        total += sql
-          .exec<CountRow>(
-            "SELECT COUNT(*) AS count FROM quests WHERE jar_id = ? AND status = 'pending_approval'",
-            jarId,
-          )
-          .one().count;
-      }
-      if (getTableCreateSql(sql, "makeups").length > 0) {
-        total += sql
-          .exec<CountRow>(
-            "SELECT COUNT(*) AS count FROM makeups WHERE jar_id = ? AND status = 'pending_signoff'",
-            jarId,
-          )
-          .one().count;
-      }
-      if (getTableCreateSql(sql, "redemptions").length > 0) {
-        total += sql
-          .exec<CountRow>(
-            "SELECT COUNT(*) AS count FROM redemptions WHERE jar_id = ? AND status = 'pending'",
-            jarId,
-          )
-          .one().count;
-      }
-      return total;
+      const pendingQuests = sql
+        .exec<CountRow>(
+          "SELECT COUNT(*) AS count FROM quests WHERE jar_id = ? AND status = 'pending_approval'",
+          jarId,
+        )
+        .one().count;
+      const pendingMakeups = sql
+        .exec<CountRow>(
+          "SELECT COUNT(*) AS count FROM makeups WHERE jar_id = ? AND status = 'pending_signoff'",
+          jarId,
+        )
+        .one().count;
+      const pendingRedemptions = sql
+        .exec<CountRow>(
+          "SELECT COUNT(*) AS count FROM redemptions WHERE jar_id = ? AND status = 'pending'",
+          jarId,
+        )
+        .one().count;
+      return pendingQuests + pendingMakeups + pendingRedemptions;
     };
 
     return {
@@ -1130,20 +1123,13 @@ export class SqliteHouseholdUnitOfWork implements MultiJarUnitOfWork {
         if (existing.length === 0) {
           return false;
         }
-        if (
-          getTableCreateSql(sql, "activity_reactions").length > 0 &&
-          getTableCreateSql(sql, "activity_entries").length > 0
-        ) {
-          sql.exec(
-            `DELETE FROM activity_reactions
-             WHERE entry_id IN (SELECT id FROM activity_entries WHERE jar_id = ?)`,
-            jarId,
-          );
-        }
+        sql.exec(
+          `DELETE FROM activity_reactions
+           WHERE entry_id IN (SELECT id FROM activity_entries WHERE jar_id = ?)`,
+          jarId,
+        );
         for (const table of JAR_PARTITIONED_TABLES) {
-          if (getTableCreateSql(sql, table).length > 0) {
-            sql.exec(`DELETE FROM ${table} WHERE jar_id = ?`, jarId);
-          }
+          sql.exec(`DELETE FROM ${table} WHERE jar_id = ?`, jarId);
         }
         sql.exec("DELETE FROM jar_members WHERE jar_id = ?", jarId);
         sql.exec("DELETE FROM jars WHERE id = ?", jarId);

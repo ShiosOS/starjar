@@ -190,7 +190,6 @@ describe("Issue #64: Zero-Maintenance Access Auth, Member Invites, & Multi-Jar B
   it("enforces fail-closed 404 for uninvited and revoked Cloudflare Access emails and admin-only permissions", async () => {
     const { app, workerEnv, authHeaders } = createProdAppAndEnv();
 
-    // Uninvited user with a valid Cloudflare Access JWT fails closed with 404
     const strangerRes = await app.request(
       "http://example.com/api/me",
       { headers: await authHeaders("stranger@family.test") },
@@ -198,7 +197,6 @@ describe("Issue #64: Zero-Maintenance Access Auth, Member Invites, & Multi-Jar B
     );
     expect(strangerRes.status).toBe(404);
 
-    // Bootstrapped ADMIN_EMAIL signs in without MEMBER_A_EMAIL/MEMBER_B_EMAIL
     const aliceMeRes = await app.request(
       "http://example.com/api/me",
       { headers: await authHeaders("ALICE@family.test") },
@@ -212,7 +210,6 @@ describe("Issue #64: Zero-Maintenance Access Auth, Member Invites, & Multi-Jar B
     const aliceId = aliceMe.memberId ?? "";
     expect(aliceId.length).toBeGreaterThan(0);
 
-    // Admin cannot self-revoke as the last active Admin
     const selfRevokeRes = await app.request(
       `http://example.com/api/members/${aliceId}`,
       { method: "DELETE", headers: await authHeaders("alice@family.test") },
@@ -220,7 +217,6 @@ describe("Issue #64: Zero-Maintenance Access Auth, Member Invites, & Multi-Jar B
     );
     expect(selfRevokeRes.status).toBe(409);
 
-    // Admin invites Bob as a regular member (canCreateJars = false)
     const inviteBobRes = await app.request(
       "http://example.com/api/members",
       {
@@ -239,7 +235,6 @@ describe("Issue #64: Zero-Maintenance Access Auth, Member Invites, & Multi-Jar B
     expect(invitedBob.isAdmin).toBe(false);
     expect(invitedBob.canCreateJars).toBe(false);
 
-    // Bob immediately authenticates via Cloudflare Access JWT
     const bobMeRes = await app.request(
       "http://example.com/api/me",
       { headers: await authHeaders("bob@family.test") },
@@ -249,7 +244,6 @@ describe("Issue #64: Zero-Maintenance Access Auth, Member Invites, & Multi-Jar B
     const bobMe = v.parse(authenticatedMemberSchema, await bobMeRes.json());
     expect(bobMe.memberId).toBe(invitedBob.id);
 
-    // Restricted member cannot list/invite members or create Jars (403)
     expect(
       (
         await app.request(
@@ -297,7 +291,6 @@ describe("Issue #64: Zero-Maintenance Access Auth, Member Invites, & Multi-Jar B
       ).status,
     ).toBe(403);
 
-    // Admin grants Bob canCreateJars = true
     const promoteBobRes = await app.request(
       `http://example.com/api/members/${invitedBob.id}`,
       {
@@ -315,7 +308,6 @@ describe("Issue #64: Zero-Maintenance Access Auth, Member Invites, & Multi-Jar B
       true,
     );
 
-    // Bob can list active members and invite Charlie, but CANNOT grant canCreateJars: true
     expect(
       (
         await app.request(
@@ -342,7 +334,6 @@ describe("Issue #64: Zero-Maintenance Access Auth, Member Invites, & Multi-Jar B
       ).status,
     ).toBe(403);
 
-    // Admin revokes Bob -> Bob immediately fails closed with 404 on next request
     const revokeBobRes = await app.request(
       `http://example.com/api/members/${invitedBob.id}`,
       { method: "DELETE", headers: await authHeaders("alice@family.test") },
@@ -394,7 +385,6 @@ describe("Issue #64: Zero-Maintenance Access Auth, Member Invites, & Multi-Jar B
       );
     }
 
-    // Seed dev admin (member-a@dev.local = Alice) and invite Bob with canCreateJars
     const meAlice = v.parse(authenticatedMemberSchema, await (await req("/api/me", null)).json());
     const aliceEmail = meAlice.email ?? "member-a@dev.local";
     const aliceId = meAlice.memberId ?? "member_a";
@@ -409,7 +399,6 @@ describe("Issue #64: Zero-Maintenance Access Auth, Member Invites, & Multi-Jar B
       ).json(),
     ).member;
 
-    // Alice creates Jar 1 (Alice -> Bob)
     const jar1Res = await req("/api/jars", aliceEmail, {
       method: "POST",
       body: {
@@ -422,7 +411,6 @@ describe("Issue #64: Zero-Maintenance Access Auth, Member Invites, & Multi-Jar B
     });
     expect(jar1Res.status).toBe(201);
 
-    // Bob creates Jar 2 (Bob -> Charlie, inviting Charlie inline via earnerEmail)
     const jar2Res = await req("/api/jars", "bob@chain.test", {
       method: "POST",
       body: {
@@ -437,7 +425,6 @@ describe("Issue #64: Zero-Maintenance Access Auth, Member Invites, & Multi-Jar B
     const jar2 = v.parse(jarSummarySchema, await jar2Res.json());
     expect(jar2.jar.id).toBe("jar-bob-charlie");
 
-    // GET /api/jars isolates visibility strictly by jar_members
     const aliceJars = v.parse(jarListSchema, await (await req("/api/jars", aliceEmail)).json());
     expect(aliceJars.jars.map((j) => j.jar.id)).toEqual(["jar-alice-bob"]);
 
@@ -455,7 +442,6 @@ describe("Issue #64: Zero-Maintenance Access Auth, Member Invites, & Multi-Jar B
       "jar-bob-charlie:earner",
     ]);
 
-    // Alice (even as Instance Admin!) gets neutral 404 on Charlie's Jar until added
     expect((await req("/api/jars/jar-bob-charlie/sync", aliceEmail)).status).toBe(404);
     expect((await req("/api/jars/jar-bob-charlie/quests", aliceEmail)).status).toBe(404);
     expect(
@@ -473,7 +459,6 @@ describe("Issue #64: Zero-Maintenance Access Auth, Member Invites, & Multi-Jar B
       ).status,
     ).toBe(404);
 
-    // Bob adds Alice as Co-Organizer on Jar 2
     const addAliceRes = await req("/api/jars/jar-bob-charlie/members", "bob@chain.test", {
       method: "POST",
       body: { memberId: aliceId },
@@ -482,7 +467,6 @@ describe("Issue #64: Zero-Maintenance Access Auth, Member Invites, & Multi-Jar B
     const added = v.parse(addJarMemberResponseSchema, await addAliceRes.json());
     expect(added.member.role).toBe("organizer");
 
-    // Alice can now read Jar 2 sync and award points in Jar 2
     const aliceSyncJar2Res = await req("/api/jars/jar-bob-charlie/sync", aliceEmail);
     expect(aliceSyncJar2Res.status).toBe(200);
     const aliceSyncJar2 = v.parse(jarSyncStateDtoSchema, await aliceSyncJar2Res.json());
@@ -536,7 +520,6 @@ describe("Issue #64: Zero-Maintenance Access Auth, Member Invites, & Multi-Jar B
       );
     }
 
-    // Bootstrap dev admin and invite Mom (canCreateJars), Dad, and Kid
     const adminMe = v.parse(authenticatedMemberSchema, await (await req("/api/me", null)).json());
     const adminEmail = adminMe.email ?? "member-a@dev.local";
     const mom = v.parse(
@@ -567,7 +550,6 @@ describe("Issue #64: Zero-Maintenance Access Auth, Member Invites, & Multi-Jar B
       ).json(),
     ).member;
 
-    // Mom creates Jar with Dad as Co-Organizer and Kid as Earner
     const createRes = await req("/api/jars", "mom@home.test", {
       method: "POST",
       body: {
@@ -583,7 +565,6 @@ describe("Issue #64: Zero-Maintenance Access Auth, Member Invites, & Multi-Jar B
     const createdJar = v.parse(jarSummarySchema, await createRes.json());
     expect(createdJar.members).toHaveLength(3);
 
-    // Mom awards +20 stars; Dad creates a quest & awards +10 stars
     const momBonus = v.parse(
       adjustPointsResponseSchema,
       await (
@@ -609,7 +590,6 @@ describe("Issue #64: Zero-Maintenance Access Auth, Member Invites, & Multi-Jar B
     expect(dadBonus.entry.actorMemberId).toBe(dad.id);
     expect(dadBonus.household.balance).toBe(30);
 
-    // Both Mom and Dad react to e-dad-bonus without overwriting each other!
     const momReact = v.parse(
       setActivityReactionResponseSchema,
       await (
@@ -632,7 +612,6 @@ describe("Issue #64: Zero-Maintenance Access Auth, Member Invites, & Multi-Jar B
     expect(dadReact.entry.reactions).toHaveLength(2);
     expect(dadReact.entry.reactions.map((r) => r.memberId).sort()).toEqual([dad.id, mom.id].sort());
 
-    // Dad creates an approval-required quest; Kid submits; Mom approves!
     const questRes = await req("/api/jars/jar-kid/quests", "dad@home.test", {
       method: "POST",
       body: {
@@ -658,7 +637,6 @@ describe("Issue #64: Zero-Maintenance Access Auth, Member Invites, & Multi-Jar B
     });
     expect(kidSubmitRes.status).toBe(200);
 
-    // Pending approvals count reflects the pending quest in GET /api/jars
     const momJarsWithPending = v.parse(
       jarListSchema,
       await (await req("/api/jars", "mom@home.test")).json(),
@@ -679,7 +657,6 @@ describe("Issue #64: Zero-Maintenance Access Auth, Member Invites, & Multi-Jar B
     expect(approved.entry?.actorMemberId).toBe(mom.id);
     expect(approved.household.balance).toBe(45);
 
-    // Dad creates a reward; Kid redeems it; Dad fulfills it!
     const rewardRes = await req("/api/jars/jar-kid/rewards", "dad@home.test", {
       method: "POST",
       body: {
@@ -720,7 +697,6 @@ describe("Issue #64: Zero-Maintenance Access Auth, Member Invites, & Multi-Jar B
     );
     expect(fulfillRes.status).toBe(200);
 
-    // Dad creates a custom theme in the Jar
     const themeRes = await req("/api/jars/jar-kid/themes", "dad@home.test", {
       method: "POST",
       idempotencyKey: "dad-theme-1",
@@ -731,7 +707,6 @@ describe("Issue #64: Zero-Maintenance Access Auth, Member Invites, & Multi-Jar B
       v.parse(customThemeMutationDtoSchema, await themeRes.json()).theme.createdByMemberId,
     ).toBe(dad.id);
 
-    // Dad (Co-Organizer) CANNOT perform Owner-only operations (403)
     expect(
       (
         await req("/api/jars/jar-kid/members", "dad@home.test", {
@@ -763,7 +738,6 @@ describe("Issue #64: Zero-Maintenance Access Auth, Member Invites, & Multi-Jar B
       ).status,
     ).toBe(403);
 
-    // Role swap is blocked on multi-organizer Jars (409)
     expect(
       (
         await req("/api/jars/jar-kid/swap-roles", "mom@home.test", {
@@ -778,7 +752,6 @@ describe("Issue #64: Zero-Maintenance Access Auth, Member Invites, & Multi-Jar B
       ).status,
     ).toBe(409);
 
-    // Mom cannot remove herself (owner) or Kid (earner) (409)
     expect(
       (await req(`/api/jars/jar-kid/members/${mom.id}`, "mom@home.test", { method: "DELETE" }))
         .status,
@@ -788,7 +761,6 @@ describe("Issue #64: Zero-Maintenance Access Auth, Member Invites, & Multi-Jar B
         .status,
     ).toBe(409);
 
-    // Mom removes Dad -> Dad immediately gets 404 on Jar endpoints
     const removeDadRes = await req(`/api/jars/jar-kid/members/${dad.id}`, "mom@home.test", {
       method: "DELETE",
     });
@@ -807,7 +779,6 @@ describe("Issue #64: Zero-Maintenance Access Auth, Member Invites, & Multi-Jar B
       ).status,
     ).toBe(404);
 
-    // Archive Jar: reads succeed (200), ALL mutations fail with 409!
     const archiveRes = await req("/api/jars/jar-kid/archive", "mom@home.test", {
       method: "PATCH",
       body: { archived: true },
@@ -857,7 +828,6 @@ describe("Issue #64: Zero-Maintenance Access Auth, Member Invites, & Multi-Jar B
       ).status,
     ).toBe(409);
 
-    // Unarchive Jar -> now 1-on-1 (Mom + Kid), so Role Swap SUCCEEDS!
     expect(
       (
         await req("/api/jars/jar-kid/archive", "mom@home.test", {
@@ -881,7 +851,6 @@ describe("Issue #64: Zero-Maintenance Access Auth, Member Invites, & Multi-Jar B
     expect(swapped.jar.ownerMemberId).toBe(kid.id);
     expect(swapped.jar.earnerMemberId).toBe(mom.id);
 
-    // Kid (now Owner) can award bonus to Mom (now Earner) and inspect activity
     const kidBonusRes = await req("/api/jars/jar-kid/points/adjust", "kid@home.test", {
       method: "POST",
       idempotencyKey: "kid-owner-bonus",
@@ -894,7 +863,6 @@ describe("Issue #64: Zero-Maintenance Access Auth, Member Invites, & Multi-Jar B
     );
     expect(activity.entries[0]?.actorMemberId).toBe(kid.id);
 
-    // Kid (now Owner) deletes the Jar -> all subsequent accesses return 404
     const deleteRes = await req("/api/jars/jar-kid", "kid@home.test", { method: "DELETE" });
     expect(deleteRes.status).toBe(200);
     expect(v.parse(deleteJarResponseSchema, await deleteRes.json())).toEqual({
@@ -904,7 +872,6 @@ describe("Issue #64: Zero-Maintenance Access Auth, Member Invites, & Multi-Jar B
     expect((await req("/api/jars/jar-kid/sync", "kid@home.test")).status).toBe(404);
     expect((await req("/api/jars/jar-kid/sync", "mom@home.test")).status).toBe(404);
 
-    // Verify member list is still intact for Admin
     const allMembers = v.parse(
       memberListSchema,
       await (await req("/api/members", adminEmail)).json(),

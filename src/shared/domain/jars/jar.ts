@@ -74,14 +74,14 @@ export function parseJarStatus(raw: string): JarStatus | null {
   return null;
 }
 
-export function normalizeMemberEmail(raw: string): string {
+export function parseMemberEmail(raw: string): string | null {
   const normalized = raw.trim().toLowerCase();
   if (normalized.length === 0 || normalized.length > MAX_EMAIL_LENGTH || normalized.includes(" ")) {
-    throw new DomainError("INVALID_INPUT", "Please enter a valid email address.");
+    return null;
   }
   const atIndex = normalized.indexOf("@");
   if (atIndex <= 0 || atIndex !== normalized.lastIndexOf("@")) {
-    throw new DomainError("INVALID_INPUT", "Please enter a valid email address.");
+    return null;
   }
   const domain = normalized.slice(atIndex + 1);
   if (
@@ -90,9 +90,17 @@ export function normalizeMemberEmail(raw: string): string {
     domain.startsWith(".") ||
     domain.endsWith(".")
   ) {
-    throw new DomainError("INVALID_INPUT", "Please enter a valid email address.");
+    return null;
   }
   return normalized;
+}
+
+export function normalizeMemberEmail(raw: string): string {
+  const parsed = parseMemberEmail(raw);
+  if (parsed === null) {
+    throw new DomainError("INVALID_INPUT", "Please enter a valid email address.");
+  }
+  return parsed;
 }
 
 export function validateJarId(raw: string): string {

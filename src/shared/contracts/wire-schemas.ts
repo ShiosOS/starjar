@@ -240,8 +240,6 @@ export const apiErrorBodySchema = v.object({
   message: v.string(),
 });
 
-/* --- HTTP Request Body Schemas --- */
-
 export const initializeHouseholdBodySchema = v.object({
   assignerSlot: memberSlotSchema,
   keyFingerprint: v.pipe(v.string(), v.regex(/^[0-9a-f]{32}$/)),
@@ -513,8 +511,6 @@ export const syncStateDtoSchema = v.variant("initialized", [
 ]);
 
 export type SyncStateDto = v.InferOutput<typeof syncStateDtoSchema>;
-
-/* --- Multi-Jar & Member Wire Schemas --- */
 
 export const instanceMemberSchema: v.GenericSchema<InstanceMember> = v.object({
   id: v.string(),

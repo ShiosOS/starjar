@@ -1602,9 +1602,6 @@ function buildWorkerApp(authOptions: AccessAuthenticatorOptions = {}): WorkerHon
       return c.text("Not Found", 404);
     }
     c.set("member", member);
-    if (stub !== null) {
-      c.set("householdDo", stub);
-    }
     await next();
     return;
   });
