@@ -399,3 +399,19 @@ export const signOffMakeupBodySchema = v.object({
 export const sendBackMakeupBodySchema = v.object({
   encryptedFeedbackNote: v.nullable(cipherEnvelopeSchema),
 });
+
+export const syncStateDtoSchema = v.variant("initialized", [
+  v.object({ initialized: v.literal(false) }),
+  v.object({
+    initialized: v.literal(true),
+    household: householdSnapshotSchema,
+    quests: v.array(questSnapshotSchema),
+    rules: v.array(houseRuleSnapshotSchema),
+    makeups: v.array(makeupSnapshotSchema),
+    rewards: v.array(rewardSnapshotSchema),
+    redemptions: v.array(redemptionSnapshotSchema),
+    activity: activityPageDtoSchema,
+  }),
+]);
+
+export type SyncStateDto = v.InferOutput<typeof syncStateDtoSchema>;
