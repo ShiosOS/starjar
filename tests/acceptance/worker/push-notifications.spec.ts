@@ -9,7 +9,10 @@ import {
 import type { PushSubscriptionRecord } from "../../../src/shared/domain/notifications/notification-event";
 import type { CipherEnvelope } from "../../../src/shared/domain/privacy/cipher-envelope";
 import { createWorkerApp, type WorkerEnv } from "../../../src/server/cloudflare/worker";
-import type { SqliteHouseholdUnitOfWork } from "../../../src/server/cloudflare/sqlite-household-repository";
+import type {
+  HouseholdRepository,
+  HouseholdUnitOfWork,
+} from "../../../src/server/use-cases/household-repository";
 
 const subscriptionListSchema = v.object({
   subscriptions: v.array(
@@ -23,12 +26,10 @@ const subscriptionListSchema = v.object({
   ),
 });
 
-function createInMemoryPushUow(stored: Map<string, PushSubscriptionRecord>): {
-  run<T>(work: (repo: Parameters<Parameters<SqliteHouseholdUnitOfWork["run"]>[0]>[0]) => T): T;
-} {
+function createInMemoryPushUow(stored: Map<string, PushSubscriptionRecord>): HouseholdUnitOfWork {
   return {
-    run<T>(work: (repo: Parameters<Parameters<SqliteHouseholdUnitOfWork["run"]>[0]>[0]) => T): T {
-      const repo: Parameters<Parameters<SqliteHouseholdUnitOfWork["run"]>[0]>[0] = {
+    run<T>(work: (repo: HouseholdRepository) => T): T {
+      const repo: HouseholdRepository = {
         get: () => null,
         save: () => undefined,
         appendActivity: () => {
@@ -265,7 +266,6 @@ describe("Story 4.1: Locally Decrypted VAPID Web Push, Quiet Hours & Per-Device 
     const stored = new Map<string, PushSubscriptionRecord>();
     const uow = createInMemoryPushUow(stored);
 
-    // Device 1: UTC quiet hours 22:00 - 07:00
     registerPushSubscription(
       uow,
       {
@@ -290,7 +290,6 @@ describe("Story 4.1: Locally Decrypted VAPID Web Push, Quiet Hours & Per-Device 
       },
     };
 
-    // 23:30 UTC: Device 1 is inside quiet hours -> skipped without calling delivery port
     const quietNowMs = Date.UTC(2026, 11, 1, 23, 30, 0);
     const quietOnly = await dispatchEncryptedPush(
       uow,
@@ -306,7 +305,6 @@ describe("Story 4.1: Locally Decrypted VAPID Web Push, Quiet Hours & Per-Device 
     expect(quietOnly).toEqual({ sent: 0, pruned: 0, skipped: 1 });
     expect(deliveredTo).toEqual([]);
 
-    // Register Device 2 in America/Los_Angeles (15:30 PST at 23:30 UTC -> awake!)
     registerPushSubscription(
       uow,
       {

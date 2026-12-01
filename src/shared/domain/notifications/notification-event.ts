@@ -110,10 +110,7 @@ export function validateQuietHours(input: QuietHoursConfig): QuietHoursConfig {
   };
 }
 
-export function isWithinQuietHours(
-  subscription: Pick<PushSubscriptionRecord, "quietStartMinutes" | "quietEndMinutes" | "timezone">,
-  nowMs: number,
-): boolean {
+export function isWithinQuietHours(subscription: QuietHoursConfig, nowMs: number): boolean {
   const { quietStartMinutes: start, quietEndMinutes: end, timezone } = subscription;
   if (start === null || end === null || timezone === null || start === end) {
     return false;
@@ -136,9 +133,6 @@ export function isWithinQuietHours(
   }
   const rawHour = Number(hourStr);
   const minute = Number(minuteStr);
-  if (!Number.isInteger(rawHour) || !Number.isInteger(minute)) {
-    return false;
-  }
   const hour = rawHour === 24 ? 0 : rawHour;
   const localMinutes = hour * 60 + minute;
   if (start > end) {

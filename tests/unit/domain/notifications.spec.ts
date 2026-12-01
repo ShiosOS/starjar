@@ -96,7 +96,6 @@ describe("Notifications domain policy (Discreet Mode, Quiet Hours & Server Event
     expect(isWithinQuietHours(sameDay, Date.UTC(2026, 10, 30, 14, 59))).toBe(true);
     expect(isWithinQuietHours(sameDay, Date.UTC(2026, 10, 30, 15, 0))).toBe(false);
 
-    // Equal start and end disables quiet hours
     expect(
       isWithinQuietHours(
         { quietStartMinutes: 600, quietEndMinutes: 600, timezone: "UTC" },
@@ -104,24 +103,19 @@ describe("Notifications domain policy (Discreet Mode, Quiet Hours & Server Event
       ),
     ).toBe(false);
 
-    // America/Los_Angeles: PST (-8) in Dec vs PDT (-7) in Jul
     const laSub: PushSubscriptionRecord = {
       ...sampleSub,
       quietStartMinutes: 22 * 60,
       quietEndMinutes: 7 * 60,
       timezone: "America/Los_Angeles",
     };
-    // 2026-12-01 06:30 UTC = 22:30 PST (inside quiet hours)
     const pstQuiet = Date.UTC(2026, 11, 1, 6, 30);
-    // 2026-12-01 16:00 UTC = 08:00 PST (outside quiet hours)
     const pstAwake = Date.UTC(2026, 11, 1, 16, 0);
-    // 2026-07-01 05:30 UTC = 22:30 PDT (inside quiet hours during DST)
     const pdtQuiet = Date.UTC(2026, 6, 1, 5, 30);
     expect(isWithinQuietHours(laSub, pstQuiet)).toBe(true);
     expect(isWithinQuietHours(laSub, pstAwake)).toBe(false);
     expect(isWithinQuietHours(laSub, pdtQuiet)).toBe(true);
 
-    // Asia/Tokyo (+9): 2026-12-01 14:30 UTC = 23:30 JST (inside quiet hours)
     const tokyoQuiet = {
       quietStartMinutes: 22 * 60,
       quietEndMinutes: 7 * 60,
@@ -130,7 +124,6 @@ describe("Notifications domain policy (Discreet Mode, Quiet Hours & Server Event
     expect(isWithinQuietHours(tokyoQuiet, Date.UTC(2026, 11, 1, 14, 30))).toBe(true);
     expect(isWithinQuietHours(tokyoQuiet, Date.UTC(2026, 11, 1, 22, 0))).toBe(false);
 
-    // shouldDeliverPush suppresses regular events in quiet hours, delivers outside, and always allows test_push
     expect(shouldDeliverPush(laSub, "quest_approved", pstQuiet)).toBe(false);
     expect(shouldDeliverPush(laSub, "quest_approved", pstAwake)).toBe(true);
     expect(shouldDeliverPush(laSub, "test_push", pstQuiet)).toBe(true);
@@ -154,7 +147,6 @@ describe("Notifications domain policy (Discreet Mode, Quiet Hours & Server Event
       url: "/",
     });
 
-    // Discreet ON masks decrypted content
     expect(
       resolveNotificationDisplay({
         discreet: { enabled: true, coverTitle: "Calendar", coverBody: "Event reminder" },
@@ -166,7 +158,6 @@ describe("Notifications domain policy (Discreet Mode, Quiet Hours & Server Event
       url: "/",
     });
 
-    // Key unavailable / decryption failed still shows neutral cover text (iOS APNs compliance)
     expect(
       resolveNotificationDisplay({
         discreet: DEFAULT_DISCREET_CONFIG,

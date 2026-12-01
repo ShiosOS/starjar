@@ -157,15 +157,12 @@ describe("Vacation / Streak Pause Mode", () => {
 
       setPauseMode(uow, { actor: "member_a", paused: true }, pauseAt);
 
-      // Sync & list during vacation do NOT reset streak or advance cycle
       const midSync = getSyncState(uow, midVacation);
       const midList = listQuests(uow, midVacation);
 
-      // Resume after a week away -> cycle advances to Dec 6, streak preserved at 2
       setPauseMode(uow, { actor: "member_a", paused: false }, resumeAt);
       const afterResumeList = listQuests(uow, resumeAt);
 
-      // Completing on Dec 6 increments streak from 2 -> 3
       const completedAfterResume = completeQuest(
         uow,
         {
