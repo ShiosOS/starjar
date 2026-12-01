@@ -20,7 +20,7 @@ const props = defineProps<{
   currentBalance: number;
   profile: HouseholdProfile;
   busy: boolean;
-  offline?: boolean;
+  offline: boolean;
   errorMessage: string | null;
 }>();
 

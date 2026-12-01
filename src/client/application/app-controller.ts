@@ -386,7 +386,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
     setState({ replayingQueue: true });
     let wentOffline = false;
     try {
-      let working: readonly QueuedOfflineMutation[] = [...loaded];
+      let working: readonly QueuedOfflineMutation[] = loaded;
       for (const item of loaded) {
         if (item.status !== "pending") {
           continue;
@@ -740,25 +740,17 @@ export function createAppController(deps: AppControllerDeps): AppController {
       if (epoch !== requestEpoch) {
         return;
       }
+      const baseWorkspace: OptimisticWorkspaceState = {
+        household: effectiveSyncDto.household,
+        questItems: collections.questItems,
+        rewardItems: collections.rewardItems,
+        redemptionItems: collections.redemptionItems,
+        activityItems: collections.activityItems,
+      };
       const overlaid: OptimisticWorkspaceState =
         wentOffline && offlineMutations.some((item) => item.status === "pending")
-          ? applyPendingMutations(
-              {
-                household: effectiveSyncDto.household,
-                questItems: collections.questItems,
-                rewardItems: collections.rewardItems,
-                redemptionItems: collections.redemptionItems,
-                activityItems: collections.activityItems,
-              },
-              offlineMutations,
-            )
-          : {
-              household: effectiveSyncDto.household,
-              questItems: collections.questItems,
-              rewardItems: collections.rewardItems,
-              redemptionItems: collections.redemptionItems,
-              activityItems: collections.activityItems,
-            };
+          ? applyPendingMutations(baseWorkspace, offlineMutations)
+          : baseWorkspace;
 
       currentRawKey = storedKey;
       setState({
@@ -789,6 +781,18 @@ export function createAppController(deps: AppControllerDeps): AppController {
           loadingActivity: false,
         });
       }
+    }
+  }
+
+  async function syncWorkspaceOrPersistCache(
+    rawKey: Uint8Array,
+    assignerSlot: MemberSlot,
+    epoch: number,
+  ): Promise<void> {
+    try {
+      await syncWorkspaceData(rawKey, currentMemberIsAssigner(assignerSlot), epoch);
+    } catch (_syncError) {
+      await persistOfflineCache();
     }
   }
 
@@ -1602,15 +1606,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
               url: "/",
             });
           }
-          try {
-            await syncWorkspaceData(
-              key,
-              currentMemberIsAssigner(response.household.assignerSlot),
-              epoch,
-            );
-          } catch (_syncError) {
-            await persistOfflineCache();
-          }
+          await syncWorkspaceOrPersistCache(key, response.household.assignerSlot, epoch);
         },
       });
     },
@@ -1680,15 +1676,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
             body: payload.approvalNote ?? `Approved: ${payload.questTitle}`,
             url: "/",
           });
-          try {
-            await syncWorkspaceData(
-              key,
-              currentMemberIsAssigner(response.household.assignerSlot),
-              epoch,
-            );
-          } catch (_syncError) {
-            await persistOfflineCache();
-          }
+          await syncWorkspaceOrPersistCache(key, response.household.assignerSlot, epoch);
         },
       });
     },
@@ -2209,15 +2197,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
             body: `${payload.rewardSnapshot.title} (-${payload.cost} ${currentProfile.currencyName})`,
             url: "/",
           });
-          try {
-            await syncWorkspaceData(
-              key,
-              currentMemberIsAssigner(response.household.assignerSlot),
-              epoch,
-            );
-          } catch (_syncError) {
-            await persistOfflineCache();
-          }
+          await syncWorkspaceOrPersistCache(key, response.household.assignerSlot, epoch);
         },
       });
     },

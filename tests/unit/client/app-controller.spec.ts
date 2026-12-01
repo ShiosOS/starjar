@@ -1640,7 +1640,6 @@ describe("AppController headless client workflows", () => {
       note: "Optimistic bonus",
     });
 
-    // Wait a microtask for encryption to finish and optimistic patch to emit before server settles
     await new Promise((resolve) => setTimeout(resolve, 10));
     const midSession = h.controller.getState().session;
     expect(midSession?.kind).toBe("ready");
@@ -1650,7 +1649,6 @@ describe("AppController headless client workflows", () => {
     expect(h.controller.getState().activityItems[0]?.note).toBe("Optimistic bonus");
     expect(h.controller.getState().pendingQueueCount).toBe(0);
 
-    // Reject with 403 ApiHttpError -> must roll back balance & activity and surface errorMessage
     expect(deferred.reject).not.toBeNull();
     deferred.reject?.(
       new ApiHttpError("Only the Organizer can award points.", 403, "UNAUTHORIZED_ROLE"),
@@ -1676,7 +1674,6 @@ describe("AppController headless client workflows", () => {
     await h.controller.initializeHousehold("member_a");
     const recoveryKey = h.controller.getRecoveryKey() ?? "";
 
-    // Seed a direct task, an approval task, a house rule, and a reward while online
     expect(
       await h.controller.saveQuest(null, {
         title: "Make Bed",
@@ -1714,7 +1711,6 @@ describe("AppController headless client workflows", () => {
       }),
     ).toBe(true);
 
-    // Pair member_b and have member_b submit Clean Desk so member_a has a pending approval ready
     await h.controller.switchDevMember("member_b");
     expect(await h.controller.pairWithKeyInput(recoveryKey)).toBe(true);
     const approvalQuest = h.controller
@@ -1725,7 +1721,6 @@ describe("AppController headless client workflows", () => {
       expect(await h.controller.completeQuest(approvalQuest, "All clean")).toBe(true);
     }
 
-    // Switch to member_a and go offline
     await h.controller.switchDevMember("member_a");
     h.backend.replayedIdempotencyKeys = [];
     h.setOnline(false);
@@ -1737,14 +1732,11 @@ describe("AppController headless client workflows", () => {
     expect(rule).toBeDefined();
     expect(pendingApprove).toBeDefined();
 
-    // 1. Offline adjustPoints (+20)
     expect(
       await h.controller.adjustPoints({ kind: "bonus", amount: 20, note: "Offline bonus" }),
     ).toBe(true);
-    // 2. Offline rule bonus (+8)
     if (rule !== undefined) {
       expect(await h.controller.recordRuleBonus(rule)).toBe(true);
-      // 3. Offline rule slip without make-up (-3)
       expect(
         await h.controller.recordRuleSlip(rule, {
           amount: 3,
@@ -1755,7 +1747,6 @@ describe("AppController headless client workflows", () => {
           makeupPointsRestored: 0,
         }),
       ).toBe(true);
-      // Offline rule slip WITH make-up is blocked cleanly
       expect(
         await h.controller.recordRuleSlip(rule, {
           amount: 5,
@@ -1767,12 +1758,10 @@ describe("AppController headless client workflows", () => {
         }),
       ).toBe(false);
     }
-    // 4. Offline approveQuest (+15)
     if (pendingApprove !== undefined) {
       expect(await h.controller.approveQuest(pendingApprove, "Looks spotless!")).toBe(true);
     }
 
-    // Verify immediate optimistic local state: 20 + 8 - 3 + 15 = 40
     const offlineState = h.controller.getState();
     expect(offlineState.isOffline).toBe(true);
     expect(offlineState.pendingQueueCount).toBe(4);
@@ -1792,7 +1781,6 @@ describe("AppController headless client workflows", () => {
     const expectedKeys = storedQueue.map((item) => item.payload.idempotencyKey);
     expect(expectedKeys.every((key) => key.length > 0)).toBe(true);
 
-    // Reconnect -> queue replays strictly FIFO with original Idempotency-Keys and empties cleanly
     h.setOnline(true);
     await new Promise((resolve) => setTimeout(resolve, 30));
 
@@ -1807,7 +1795,6 @@ describe("AppController headless client workflows", () => {
     }
     expect(h.backend.activity).toHaveLength(4);
 
-    // Switch to earner (member_b), go offline, complete direct quest (+10) & redeem reward (-12)
     await h.controller.switchDevMember("member_b");
     h.backend.replayedIdempotencyKeys = [];
     h.setOnline(false);
@@ -1835,7 +1822,6 @@ describe("AppController headless client workflows", () => {
       (item) => item.payload.idempotencyKey,
     );
 
-    // Reconnect via online event -> both replay FIFO without duplication
     h.setOnline(true);
     await new Promise((resolve) => setTimeout(resolve, 30));
 
@@ -1868,11 +1854,9 @@ describe("AppController headless client workflows", () => {
     ).toBe(true);
     expect(await h.controller.adjustPoints({ kind: "bonus", amount: 25, note: "Seed" })).toBe(true);
 
-    // Pair member_b
     await h.controller.switchDevMember("member_b");
     expect(await h.controller.pairWithKeyInput(recoveryKey)).toBe(true);
 
-    // Simulate a sudden network drop while online during redeemReward
     h.backend.redeemRewardHook = () => Promise.reject(new TypeError("Failed to fetch"));
     const reward = h.controller.getState().rewardItems[0];
     expect(reward).toBeDefined();
@@ -1886,7 +1870,6 @@ describe("AppController headless client workflows", () => {
       expect(afterDrop.household.balance).toBe(5);
     }
 
-    // While member_b was offline, server balance dropped to 5 (insufficient for 20-star reward!)
     h.backend.redeemRewardHook = null;
     if (h.backend.household !== null) {
       h.backend.household = {
@@ -1896,7 +1879,6 @@ describe("AppController headless client workflows", () => {
       };
     }
 
-    // Reconnect -> replay hits 409 ApiHttpError and surfaces conflict cleanly
     h.setOnline(true);
     await new Promise((resolve) => setTimeout(resolve, 30));
 
@@ -1908,11 +1890,9 @@ describe("AppController headless client workflows", () => {
 
     const conflictId = conflictState.syncConflicts[0]?.id ?? "";
 
-    // Retry while balance is still 5 -> remains in syncConflicts
     await h.controller.retrySyncConflict(conflictId);
     expect(h.controller.getState().syncConflicts).toHaveLength(1);
 
-    // Organizer tops up balance to 25 -> Retry succeeds and clears conflict!
     if (h.backend.household !== null) {
       h.backend.household = {
         ...h.backend.household,
@@ -1928,7 +1908,6 @@ describe("AppController headless client workflows", () => {
       expect(postRetrySession.household.balance).toBe(5);
     }
 
-    // Create a second conflict and dismiss it explicitly
     h.setOnline(false);
     h.backend.redeemRewardHook = () =>
       Promise.reject(new ApiHttpError("Reward is out of stock.", 409, "OUT_OF_STOCK"));
