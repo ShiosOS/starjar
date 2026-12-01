@@ -17,6 +17,7 @@ import { requireInitializedHousehold, runIdempotentCommand } from "./idempotent-
 
 export interface CreateCustomThemeCommand {
   readonly actor: MemberSlot;
+  readonly actorMemberId?: string;
   readonly id: string;
   readonly encryptedPayload: CipherEnvelope;
   readonly idempotencyKey: string;
@@ -89,6 +90,9 @@ export function createCustomTheme(
         id,
         encryptedPayload: command.encryptedPayload,
         createdBy: command.actor,
+        ...(command.actorMemberId !== undefined
+          ? { createdByMemberId: command.actorMemberId }
+          : {}),
         nowMs,
       });
       repo.saveCustomTheme(theme);

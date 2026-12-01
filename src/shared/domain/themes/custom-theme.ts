@@ -9,6 +9,7 @@ export interface CustomThemeSnapshot {
   readonly id: string;
   readonly encryptedPayload: CipherEnvelope;
   readonly createdBy: MemberSlot;
+  readonly createdByMemberId?: string;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -17,6 +18,7 @@ export interface CreateCustomThemeRecordInput {
   readonly id: string;
   readonly encryptedPayload: CipherEnvelope;
   readonly createdBy: MemberSlot;
+  readonly createdByMemberId?: string;
   readonly nowMs: number;
 }
 
@@ -43,6 +45,9 @@ export function createCustomThemeRecord(input: CreateCustomThemeRecordInput): Cu
     id,
     encryptedPayload: input.encryptedPayload,
     createdBy: input.createdBy,
+    ...(input.createdByMemberId !== undefined
+      ? { createdByMemberId: input.createdByMemberId }
+      : {}),
     createdAt: input.nowMs,
     updatedAt: input.nowMs,
   };
@@ -53,6 +58,9 @@ export function updateCustomThemeRecord(input: UpdateCustomThemeRecordInput): Cu
     id: input.existing.id,
     encryptedPayload: input.encryptedPayload,
     createdBy: input.existing.createdBy,
+    ...(input.existing.createdByMemberId !== undefined
+      ? { createdByMemberId: input.existing.createdByMemberId }
+      : {}),
     createdAt: input.existing.createdAt,
     updatedAt: input.nowMs,
   };

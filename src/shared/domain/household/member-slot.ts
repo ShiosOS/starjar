@@ -7,6 +7,10 @@ export type MemberSlot = (typeof MEMBER_SLOTS)[number];
 export interface AuthenticatedMember {
   readonly slot: MemberSlot;
   readonly devMode: boolean;
+  readonly memberId?: string;
+  readonly email?: string;
+  readonly isAdmin?: boolean;
+  readonly canCreateJars?: boolean;
 }
 
 export function otherMemberSlot(slot: MemberSlot): MemberSlot {

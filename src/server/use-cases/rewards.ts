@@ -30,6 +30,7 @@ export interface UpdateRewardCommand {
 
 export interface RedeemRewardCommand {
   readonly actor: MemberSlot;
+  readonly actorMemberId?: string;
   readonly rewardId: string;
   readonly redemptionId: string;
   readonly entryId: string;
@@ -183,6 +184,9 @@ export function redeemReward(
         encryptedSnapshot: command.encryptedSnapshot,
         cost: rewardBefore.cost,
         redeemedBy: command.actor,
+        ...(command.actorMemberId !== undefined
+          ? { redeemedByMemberId: command.actorMemberId }
+          : {}),
         nowMs,
       });
 

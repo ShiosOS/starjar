@@ -104,8 +104,10 @@ try {
   console.log("");
 
   const domain = await promptRequired(rl, "Custom domain (e.g. starjar.yourdomain.com)");
-  const memberAEmail = await promptRequired(rl, "Member A email (Cloudflare Access allowlist)");
-  const memberBEmail = await promptRequired(rl, "Member B email (Cloudflare Access allowlist)");
+  const adminEmail = await promptRequired(
+    rl,
+    "Admin email (first member; invite others in-app later)",
+  );
   const accessAud = await promptRequired(rl, "Cloudflare Access Application AUD tag");
   const accessTeamDomain = await promptRequired(
     rl,
@@ -129,10 +131,9 @@ try {
   runOrExit("pnpm", ["wrangler", "deploy", "--config", "wrangler.local.jsonc"]);
 
   const secrets = [
-    ["MEMBER_A_EMAIL", memberAEmail],
-    ["MEMBER_B_EMAIL", memberBEmail],
+    ["ADMIN_EMAIL", adminEmail],
     ["CF_ACCESS_AUD", accessAud],
-    ["ACCESS_TEAM_DOMAIN", accessTeamDomain],
+    ["CF_ACCESS_TEAM_DOMAIN", accessTeamDomain],
     ["VAPID_PUBLIC_KEY", vapid.publicKey],
     ["VAPID_PRIVATE_KEY", vapid.privateKey],
     ["VAPID_SUBJECT", vapidSubject],
@@ -149,7 +150,9 @@ try {
   }
 
   console.log("");
-  console.log(`Done! Open https://${domain} on both phones, add to Home Screen, and pair.`);
+  console.log(
+    `Done! Open https://${domain}, sign in as ${adminEmail}, and invite additional members in-app.`,
+  );
   console.log(
     "For future updates: git pull && pnpm install && pnpm build && pnpm wrangler deploy --config wrangler.local.jsonc",
   );

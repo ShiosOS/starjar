@@ -1,6 +1,7 @@
 export type DomainErrorCode =
   | "INVALID_MEMBER_EMAILS"
   | "UNAUTHORIZED_ROLE"
+  | "NOT_FOUND"
   | "INSUFFICIENT_POINTS"
   | "OUT_OF_STOCK"
   | "COOLDOWN_ACTIVE"

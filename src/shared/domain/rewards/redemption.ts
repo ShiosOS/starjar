@@ -22,6 +22,7 @@ export interface RedemptionSnapshot {
   readonly cost: number;
   readonly status: RedemptionStatus;
   readonly redeemedBy: MemberSlot;
+  readonly redeemedByMemberId?: string;
   readonly resolvedNoteEnc: CipherEnvelope | null;
   readonly createdAt: number;
   readonly resolvedAt: number | null;
@@ -33,6 +34,7 @@ export interface CreatePendingRedemptionInput {
   readonly encryptedSnapshot: CipherEnvelope;
   readonly cost: number;
   readonly redeemedBy: MemberSlot;
+  readonly redeemedByMemberId?: string;
   readonly nowMs: number;
 }
 
@@ -51,6 +53,7 @@ export class Redemption {
   readonly #cost: number;
   #status: RedemptionStatus;
   readonly #redeemedBy: MemberSlot;
+  readonly #redeemedByMemberId: string | undefined;
   #resolvedNoteEnc: CipherEnvelope | null;
   readonly #createdAt: number;
   #resolvedAt: number | null;
@@ -62,6 +65,7 @@ export class Redemption {
     this.#cost = snapshot.cost;
     this.#status = snapshot.status;
     this.#redeemedBy = snapshot.redeemedBy;
+    this.#redeemedByMemberId = snapshot.redeemedByMemberId;
     this.#resolvedNoteEnc = snapshot.resolvedNoteEnc;
     this.#createdAt = snapshot.createdAt;
     this.#resolvedAt = snapshot.resolvedAt;
@@ -75,6 +79,9 @@ export class Redemption {
       cost: validatePositivePointAmount(input.cost),
       status: "pending",
       redeemedBy: input.redeemedBy,
+      ...(input.redeemedByMemberId !== undefined
+        ? { redeemedByMemberId: input.redeemedByMemberId }
+        : {}),
       resolvedNoteEnc: null,
       createdAt: input.nowMs,
       resolvedAt: null,
@@ -117,6 +124,9 @@ export class Redemption {
       cost: this.#cost,
       status: this.#status,
       redeemedBy: this.#redeemedBy,
+      ...(this.#redeemedByMemberId !== undefined
+        ? { redeemedByMemberId: this.#redeemedByMemberId }
+        : {}),
       resolvedNoteEnc: this.#resolvedNoteEnc,
       createdAt: this.#createdAt,
       resolvedAt: this.#resolvedAt,

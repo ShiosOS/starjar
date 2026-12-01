@@ -28,7 +28,44 @@ import {
   type SwapRolesResult,
   type UpdateHouseholdProfileCommand,
 } from "../use-cases/household";
-import type { SyncStateDto } from "../../shared/contracts/wire-schemas";
+import {
+  addJarMember,
+  createJar,
+  deleteJar,
+  getJarSyncState,
+  listMemberJars,
+  removeJarMember,
+  setJarArchived,
+  swapJarRoles,
+  withJarAccess,
+  type AddJarMemberCommand,
+  type AddJarMemberDto,
+  type ArchiveJarCommand,
+  type CreateJarCommand,
+  type DeleteJarCommand,
+  type DeleteJarDto,
+  type JarListDto,
+  type JarMutationDto,
+  type RemoveJarMemberCommand,
+  type RemoveJarMemberDto,
+  type SwapJarRolesCommand,
+  type SwapJarRolesResult,
+} from "../use-cases/jars";
+import {
+  bootstrapAndResolveMember,
+  inviteInstanceMember,
+  listInstanceMembers,
+  revokeInstanceMember,
+  updateInstanceMember,
+  type AuthIdentity,
+  type BootstrapMembersConfig,
+  type InviteMemberCommand,
+  type MemberListDto,
+  type MemberMutationDto,
+  type RevokeMemberCommand,
+  type UpdateMemberCommand,
+} from "../use-cases/members";
+import type { JarSyncStateDto, SyncStateDto } from "../../shared/contracts/wire-schemas";
 import {
   createMakeup,
   listMakeups,
@@ -111,7 +148,14 @@ import {
   type DeleteCustomThemeResult,
   type UpdateCustomThemeCommand,
 } from "../use-cases/themes";
-import type { MemberSlot } from "../../shared/domain/household/member-slot";
+import type { AuthenticatedMember, MemberSlot } from "../../shared/domain/household/member-slot";
+import {
+  assertCanSwapJarRoles,
+  assertJarActive,
+  PRIMARY_JAR_ID,
+  type JarSummary,
+  type MemberId,
+} from "../../shared/domain/jars/jar";
 import type { PushSubscriptionRecord } from "../../shared/domain/notifications/notification-event";
 import { DomainError, type DomainErrorCode } from "../../shared/domain/shared/errors";
 import { createHealthStatus, type HealthStatus } from "../../shared/domain/shared/health";
@@ -121,6 +165,8 @@ import { createVapidPushDelivery, type VapidEnvConfig } from "./vapid-push-adapt
 export type DoResult<T> =
   | { readonly ok: true; readonly data: T }
   | { readonly ok: false; readonly code: DomainErrorCode; readonly message: string };
+
+type WithoutActor<T> = Omit<T, "actor">;
 
 export class HouseholdDurableObject extends DurableObject<Env> {
   readonly #uow: SqliteHouseholdUnitOfWork;
@@ -169,6 +215,683 @@ export class HouseholdDurableObject extends DurableObject<Env> {
     return createHealthStatus(row.ok);
   }
 
+  /* --- Authentication & Member Directory --- */
+
+  public resolveAuthenticatedMember(
+    identity: AuthIdentity,
+    config: BootstrapMembersConfig,
+  ): AuthenticatedMember | null {
+    return bootstrapAndResolveMember(this.#uow, identity, config, Date.now());
+  }
+
+  public listMembers(actorMemberId: MemberId): DoResult<MemberListDto> {
+    return this.#runAction(() => listInstanceMembers(this.#uow, actorMemberId));
+  }
+
+  public inviteMember(command: InviteMemberCommand): DoResult<MemberMutationDto> {
+    return this.#runAction(() => inviteInstanceMember(this.#uow, command, Date.now()));
+  }
+
+  public updateMember(command: UpdateMemberCommand): DoResult<MemberMutationDto> {
+    return this.#runAction(() => updateInstanceMember(this.#uow, command));
+  }
+
+  public revokeMember(command: RevokeMemberCommand): DoResult<MemberMutationDto> {
+    return this.#runAction(() => revokeInstanceMember(this.#uow, command, Date.now()));
+  }
+
+  /* --- Jar Lifecycle & Membership --- */
+
+  public listJars(actorMemberId: MemberId): DoResult<JarListDto> {
+    return this.#runAction(() => listMemberJars(this.#uow, actorMemberId));
+  }
+
+  public createJar(command: CreateJarCommand): DoResult<JarSummary> {
+    return this.#runMutation(
+      (nowMs) => createJar(this.#uow, command, nowMs),
+      (data) => data.jar.version,
+      command.jarId,
+    );
+  }
+
+  public setJarArchived(command: ArchiveJarCommand): DoResult<JarMutationDto> {
+    return this.#runMutation(
+      (nowMs) => setJarArchived(this.#uow, command, nowMs),
+      (data) => data.jar.version,
+      command.jarId,
+    );
+  }
+
+  public deleteJar(command: DeleteJarCommand): DoResult<DeleteJarDto> {
+    return this.#runAction(() => deleteJar(this.#uow, command));
+  }
+
+  public addJarMember(command: AddJarMemberCommand): DoResult<AddJarMemberDto> {
+    return this.#runMutation(
+      (nowMs) => addJarMember(this.#uow, command, nowMs),
+      (data) => data.version,
+      command.jarId,
+    );
+  }
+
+  public removeJarMember(command: RemoveJarMemberCommand): DoResult<RemoveJarMemberDto> {
+    return this.#runMutation(
+      (nowMs) => removeJarMember(this.#uow, command, nowMs),
+      (data) => data.version,
+      command.jarId,
+    );
+  }
+
+  /* --- Jar-Scoped Workspace Operations --- */
+
+  public getJarSyncState(
+    jarId: string,
+    actorMemberId: MemberId,
+    options?: GetSyncStateOptions,
+  ): DoResult<JarSyncStateDto> {
+    return this.#runAction(() =>
+      getJarSyncState(this.#uow, jarId, actorMemberId, Date.now(), options),
+    );
+  }
+
+  public updateJarProfile(
+    jarId: string,
+    actorMemberId: MemberId,
+    command: WithoutActor<UpdateHouseholdProfileCommand>,
+  ): DoResult<HouseholdStateDto> {
+    return this.#runMutation(
+      (nowMs) =>
+        withJarAccess(
+          this.#uow,
+          jarId,
+          actorMemberId,
+          { requireActive: true, requireRole: "organizer" },
+          ({ actorSlot, jarUow }) =>
+            updateHouseholdProfile(jarUow, { actor: actorSlot, ...command }, nowMs),
+        ),
+      (data) => (data.initialized ? data.household.version : null),
+      jarId,
+    );
+  }
+
+  public setJarPauseMode(
+    jarId: string,
+    actorMemberId: MemberId,
+    paused: boolean,
+  ): DoResult<HouseholdStateDto> {
+    return this.#runMutation(
+      (nowMs) =>
+        withJarAccess(
+          this.#uow,
+          jarId,
+          actorMemberId,
+          { requireActive: true, requireRole: "organizer" },
+          ({ actorSlot, jarUow }) => setPauseMode(jarUow, { actor: actorSlot, paused }, nowMs),
+        ),
+      (data) => (data.initialized ? data.household.version : null),
+      jarId,
+    );
+  }
+
+  public setJarPinnedReward(
+    jarId: string,
+    actorMemberId: MemberId,
+    rewardId: string | null,
+  ): DoResult<HouseholdStateDto> {
+    return this.#runMutation(
+      (nowMs) =>
+        withJarAccess(
+          this.#uow,
+          jarId,
+          actorMemberId,
+          { requireActive: true },
+          ({ actorSlot, jarUow }) => setPinnedReward(jarUow, { actor: actorSlot, rewardId }, nowMs),
+        ),
+      (data) => (data.initialized ? data.household.version : null),
+      jarId,
+    );
+  }
+
+  public swapJarRoles(command: SwapJarRolesCommand): DoResult<SwapJarRolesResult> {
+    return this.#runMutation(
+      (nowMs) => swapJarRoles(this.#uow, command, nowMs),
+      (data) => (data.replayed ? null : data.household.version),
+      command.jarId,
+    );
+  }
+
+  public adjustJarPoints(
+    jarId: string,
+    actorMemberId: MemberId,
+    command: WithoutActor<AdjustPointsCommand>,
+  ): DoResult<AdjustPointsResult> {
+    return this.#runMutation(
+      (nowMs) =>
+        withJarAccess(
+          this.#uow,
+          jarId,
+          actorMemberId,
+          { requireActive: true, requireRole: "organizer" },
+          ({ actorSlot, jarUow }) => adjustPoints(jarUow, { actor: actorSlot, ...command }, nowMs),
+        ),
+      (data) => (data.replayed ? null : data.household.version),
+      jarId,
+    );
+  }
+
+  public listJarActivity(
+    jarId: string,
+    actorMemberId: MemberId,
+    limit?: number,
+    beforeSeq?: number,
+  ): DoResult<ActivityPageDto> {
+    return this.#runAction(() =>
+      withJarAccess(this.#uow, jarId, actorMemberId, {}, ({ jarUow }) =>
+        listActivity(jarUow, limit, beforeSeq),
+      ),
+    );
+  }
+
+  public reverseJarPointAdjustment(
+    jarId: string,
+    actorMemberId: MemberId,
+    command: WithoutActor<ReversePointAdjustmentCommand>,
+  ): DoResult<AdjustPointsResult> {
+    return this.#runMutation(
+      (nowMs) =>
+        withJarAccess(
+          this.#uow,
+          jarId,
+          actorMemberId,
+          { requireActive: true, requireRole: "organizer" },
+          ({ actorSlot, jarUow }) =>
+            reversePointAdjustment(jarUow, { actor: actorSlot, ...command }, nowMs),
+        ),
+      (data) => (data.replayed ? null : data.household.version),
+      jarId,
+    );
+  }
+
+  public setJarActivityReaction(
+    jarId: string,
+    actorMemberId: MemberId,
+    command: WithoutActor<SetActivityReactionCommand>,
+  ): DoResult<SetActivityReactionResult> {
+    return this.#runMutation(
+      (nowMs) =>
+        withJarAccess(
+          this.#uow,
+          jarId,
+          actorMemberId,
+          { requireActive: true },
+          ({ actorSlot, jarUow }) =>
+            setActivityReaction(jarUow, { actor: actorSlot, ...command }, nowMs),
+        ),
+      (data) => data.version,
+      jarId,
+    );
+  }
+
+  public listJarQuests(
+    jarId: string,
+    actorMemberId: MemberId,
+    includeArchived?: boolean,
+  ): DoResult<QuestListDto> {
+    return this.#runAction(() =>
+      withJarAccess(this.#uow, jarId, actorMemberId, {}, ({ jarUow }) =>
+        listQuests(jarUow, Date.now(), includeArchived),
+      ),
+    );
+  }
+
+  public createJarQuest(
+    jarId: string,
+    actorMemberId: MemberId,
+    command: WithoutActor<CreateQuestCommand>,
+  ): DoResult<QuestMutationDto> {
+    return this.#runMutation(
+      (nowMs) =>
+        withJarAccess(
+          this.#uow,
+          jarId,
+          actorMemberId,
+          { requireActive: true, requireRole: "organizer" },
+          ({ actorSlot, jarUow }) => createQuest(jarUow, { actor: actorSlot, ...command }, nowMs),
+        ),
+      (data) => data.version,
+      jarId,
+    );
+  }
+
+  public updateJarQuest(
+    jarId: string,
+    actorMemberId: MemberId,
+    command: WithoutActor<UpdateQuestCommand>,
+  ): DoResult<QuestMutationDto> {
+    return this.#runMutation(
+      (nowMs) =>
+        withJarAccess(
+          this.#uow,
+          jarId,
+          actorMemberId,
+          { requireActive: true, requireRole: "organizer" },
+          ({ actorSlot, jarUow }) => updateQuest(jarUow, { actor: actorSlot, ...command }, nowMs),
+        ),
+      (data) => data.version,
+      jarId,
+    );
+  }
+
+  public archiveJarQuest(
+    jarId: string,
+    actorMemberId: MemberId,
+    questId: string,
+  ): DoResult<QuestMutationDto> {
+    return this.#runMutation(
+      (nowMs) =>
+        withJarAccess(
+          this.#uow,
+          jarId,
+          actorMemberId,
+          { requireActive: true, requireRole: "organizer" },
+          ({ actorSlot, jarUow }) => archiveQuest(jarUow, { actor: actorSlot, id: questId }, nowMs),
+        ),
+      (data) => data.version,
+      jarId,
+    );
+  }
+
+  public completeJarQuest(
+    jarId: string,
+    actorMemberId: MemberId,
+    command: WithoutActor<CompleteQuestCommand>,
+  ): DoResult<QuestActionResult> {
+    return this.#runMutation(
+      (nowMs) =>
+        withJarAccess(
+          this.#uow,
+          jarId,
+          actorMemberId,
+          { requireActive: true, requireRole: "earner" },
+          ({ actorSlot, jarUow }) => completeQuest(jarUow, { actor: actorSlot, ...command }, nowMs),
+        ),
+      (data) => (data.replayed ? null : data.household.version),
+      jarId,
+    );
+  }
+
+  public approveJarQuest(
+    jarId: string,
+    actorMemberId: MemberId,
+    command: WithoutActor<ApproveQuestCommand>,
+  ): DoResult<QuestActionResult> {
+    return this.#runMutation(
+      (nowMs) =>
+        withJarAccess(
+          this.#uow,
+          jarId,
+          actorMemberId,
+          { requireActive: true, requireRole: "organizer" },
+          ({ actorSlot, jarUow }) => approveQuest(jarUow, { actor: actorSlot, ...command }, nowMs),
+        ),
+      (data) => (data.replayed ? null : data.household.version),
+      jarId,
+    );
+  }
+
+  public rejectJarQuest(
+    jarId: string,
+    actorMemberId: MemberId,
+    command: WithoutActor<RejectQuestCommand>,
+  ): DoResult<QuestActionResult> {
+    return this.#runMutation(
+      (nowMs) =>
+        withJarAccess(
+          this.#uow,
+          jarId,
+          actorMemberId,
+          { requireActive: true, requireRole: "organizer" },
+          ({ actorSlot, jarUow }) => rejectQuest(jarUow, { actor: actorSlot, ...command }, nowMs),
+        ),
+      (data) => (data.replayed ? null : data.household.version),
+      jarId,
+    );
+  }
+
+  public listJarHouseRules(jarId: string, actorMemberId: MemberId): DoResult<HouseRuleListDto> {
+    return this.#runAction(() =>
+      withJarAccess(this.#uow, jarId, actorMemberId, {}, ({ jarUow }) => listHouseRules(jarUow)),
+    );
+  }
+
+  public createJarHouseRule(
+    jarId: string,
+    actorMemberId: MemberId,
+    command: WithoutActor<CreateHouseRuleCommand>,
+  ): DoResult<HouseRuleMutationDto> {
+    return this.#runMutation(
+      (nowMs) =>
+        withJarAccess(
+          this.#uow,
+          jarId,
+          actorMemberId,
+          { requireActive: true, requireRole: "organizer" },
+          ({ actorSlot, jarUow }) =>
+            createHouseRule(jarUow, { actor: actorSlot, ...command }, nowMs),
+        ),
+      (data) => data.version,
+      jarId,
+    );
+  }
+
+  public updateJarHouseRule(
+    jarId: string,
+    actorMemberId: MemberId,
+    command: WithoutActor<UpdateHouseRuleCommand>,
+  ): DoResult<HouseRuleMutationDto> {
+    return this.#runMutation(
+      (nowMs) =>
+        withJarAccess(
+          this.#uow,
+          jarId,
+          actorMemberId,
+          { requireActive: true, requireRole: "organizer" },
+          ({ actorSlot, jarUow }) =>
+            updateHouseRule(jarUow, { actor: actorSlot, ...command }, nowMs),
+        ),
+      (data) => data.version,
+      jarId,
+    );
+  }
+
+  public deleteJarHouseRule(
+    jarId: string,
+    actorMemberId: MemberId,
+    ruleId: string,
+  ): DoResult<DeleteHouseRuleDto> {
+    return this.#runMutation(
+      (nowMs) =>
+        withJarAccess(
+          this.#uow,
+          jarId,
+          actorMemberId,
+          { requireActive: true, requireRole: "organizer" },
+          ({ actorSlot, jarUow }) =>
+            deleteHouseRule(jarUow, { actor: actorSlot, id: ruleId }, nowMs),
+        ),
+      (data) => data.version,
+      jarId,
+    );
+  }
+
+  public listJarMakeups(
+    jarId: string,
+    actorMemberId: MemberId,
+    includeCleared?: boolean,
+  ): DoResult<MakeupListDto> {
+    return this.#runAction(() =>
+      withJarAccess(this.#uow, jarId, actorMemberId, {}, ({ jarUow }) =>
+        listMakeups(jarUow, includeCleared),
+      ),
+    );
+  }
+
+  public createJarMakeup(
+    jarId: string,
+    actorMemberId: MemberId,
+    command: WithoutActor<CreateMakeupCommand>,
+  ): DoResult<MakeupMutationDto> {
+    return this.#runMutation(
+      (nowMs) =>
+        withJarAccess(
+          this.#uow,
+          jarId,
+          actorMemberId,
+          { requireActive: true, requireRole: "organizer" },
+          ({ actorSlot, jarUow }) => createMakeup(jarUow, { actor: actorSlot, ...command }, nowMs),
+        ),
+      (data) => data.version,
+      jarId,
+    );
+  }
+
+  public submitJarMakeupDone(
+    jarId: string,
+    actorMemberId: MemberId,
+    command: WithoutActor<SubmitMakeupDoneCommand>,
+  ): DoResult<MakeupActionResult> {
+    return this.#runMutation(
+      (nowMs) =>
+        withJarAccess(
+          this.#uow,
+          jarId,
+          actorMemberId,
+          { requireActive: true, requireRole: "earner" },
+          ({ actorSlot, jarUow }) =>
+            submitMakeupDone(jarUow, { actor: actorSlot, ...command }, nowMs),
+        ),
+      (data) => (data.replayed ? null : data.household.version),
+      jarId,
+    );
+  }
+
+  public signOffJarMakeup(
+    jarId: string,
+    actorMemberId: MemberId,
+    command: WithoutActor<SignOffMakeupCommand>,
+  ): DoResult<MakeupActionResult> {
+    return this.#runMutation(
+      (nowMs) =>
+        withJarAccess(
+          this.#uow,
+          jarId,
+          actorMemberId,
+          { requireActive: true, requireRole: "organizer" },
+          ({ actorSlot, jarUow }) => signOffMakeup(jarUow, { actor: actorSlot, ...command }, nowMs),
+        ),
+      (data) => (data.replayed ? null : data.household.version),
+      jarId,
+    );
+  }
+
+  public sendBackJarMakeup(
+    jarId: string,
+    actorMemberId: MemberId,
+    command: WithoutActor<SendBackMakeupCommand>,
+  ): DoResult<MakeupActionResult> {
+    return this.#runMutation(
+      (nowMs) =>
+        withJarAccess(
+          this.#uow,
+          jarId,
+          actorMemberId,
+          { requireActive: true, requireRole: "organizer" },
+          ({ actorSlot, jarUow }) =>
+            sendBackMakeup(jarUow, { actor: actorSlot, ...command }, nowMs),
+        ),
+      (data) => (data.replayed ? null : data.household.version),
+      jarId,
+    );
+  }
+
+  public listJarShop(
+    jarId: string,
+    actorMemberId: MemberId,
+    includeInactive?: boolean,
+  ): DoResult<ShopDto> {
+    return this.#runAction(() =>
+      withJarAccess(this.#uow, jarId, actorMemberId, {}, ({ jarUow }) =>
+        listShop(jarUow, includeInactive),
+      ),
+    );
+  }
+
+  public createJarReward(
+    jarId: string,
+    actorMemberId: MemberId,
+    command: WithoutActor<CreateRewardCommand>,
+  ): DoResult<RewardMutationDto> {
+    return this.#runMutation(
+      (nowMs) =>
+        withJarAccess(
+          this.#uow,
+          jarId,
+          actorMemberId,
+          { requireActive: true, requireRole: "organizer" },
+          ({ actorSlot, jarUow }) => createReward(jarUow, { actor: actorSlot, ...command }, nowMs),
+        ),
+      (data) => data.version,
+      jarId,
+    );
+  }
+
+  public updateJarReward(
+    jarId: string,
+    actorMemberId: MemberId,
+    command: WithoutActor<UpdateRewardCommand>,
+  ): DoResult<RewardMutationDto> {
+    return this.#runMutation(
+      (nowMs) =>
+        withJarAccess(
+          this.#uow,
+          jarId,
+          actorMemberId,
+          { requireActive: true, requireRole: "organizer" },
+          ({ actorSlot, jarUow }) => updateReward(jarUow, { actor: actorSlot, ...command }, nowMs),
+        ),
+      (data) => data.version,
+      jarId,
+    );
+  }
+
+  public redeemJarReward(
+    jarId: string,
+    actorMemberId: MemberId,
+    command: WithoutActor<RedeemRewardCommand>,
+  ): DoResult<RedemptionActionResult> {
+    return this.#runMutation(
+      (nowMs) =>
+        withJarAccess(
+          this.#uow,
+          jarId,
+          actorMemberId,
+          { requireActive: true, requireRole: "earner" },
+          ({ actorSlot, jarUow }) =>
+            redeemReward(jarUow, { actor: actorSlot, actorMemberId, ...command }, nowMs),
+        ),
+      (data) => (data.replayed ? null : data.household.version),
+      jarId,
+    );
+  }
+
+  public fulfillJarRedemption(
+    jarId: string,
+    actorMemberId: MemberId,
+    command: WithoutActor<FulfillRedemptionCommand>,
+  ): DoResult<RedemptionActionResult> {
+    return this.#runMutation(
+      (nowMs) =>
+        withJarAccess(
+          this.#uow,
+          jarId,
+          actorMemberId,
+          { requireActive: true, requireRole: "organizer" },
+          ({ actorSlot, jarUow }) =>
+            fulfillRedemption(jarUow, { actor: actorSlot, ...command }, nowMs),
+        ),
+      (data) => (data.replayed ? null : data.household.version),
+      jarId,
+    );
+  }
+
+  public refundJarRedemption(
+    jarId: string,
+    actorMemberId: MemberId,
+    command: WithoutActor<RefundRedemptionCommand>,
+  ): DoResult<RedemptionActionResult> {
+    return this.#runMutation(
+      (nowMs) =>
+        withJarAccess(
+          this.#uow,
+          jarId,
+          actorMemberId,
+          { requireActive: true, requireRole: "organizer" },
+          ({ actorSlot, jarUow }) =>
+            refundRedemption(jarUow, { actor: actorSlot, ...command }, nowMs),
+        ),
+      (data) => (data.replayed ? null : data.household.version),
+      jarId,
+    );
+  }
+
+  public listJarCustomThemes(jarId: string, actorMemberId: MemberId): DoResult<CustomThemeListDto> {
+    return this.#runAction(() =>
+      withJarAccess(this.#uow, jarId, actorMemberId, {}, ({ jarUow }) => listCustomThemes(jarUow)),
+    );
+  }
+
+  public createJarCustomTheme(
+    jarId: string,
+    actorMemberId: MemberId,
+    command: WithoutActor<CreateCustomThemeCommand>,
+  ): DoResult<CustomThemeMutationResult> {
+    return this.#runMutation(
+      (nowMs) =>
+        withJarAccess(
+          this.#uow,
+          jarId,
+          actorMemberId,
+          { requireActive: true },
+          ({ actorSlot, jarUow }) =>
+            createCustomTheme(jarUow, { actor: actorSlot, actorMemberId, ...command }, nowMs),
+        ),
+      (data) => (data.replayed ? null : data.version),
+      jarId,
+    );
+  }
+
+  public updateJarCustomTheme(
+    jarId: string,
+    actorMemberId: MemberId,
+    command: WithoutActor<UpdateCustomThemeCommand>,
+  ): DoResult<CustomThemeMutationResult> {
+    return this.#runMutation(
+      (nowMs) =>
+        withJarAccess(
+          this.#uow,
+          jarId,
+          actorMemberId,
+          { requireActive: true },
+          ({ actorSlot, jarUow }) =>
+            updateCustomTheme(jarUow, { actor: actorSlot, ...command }, nowMs),
+        ),
+      (data) => (data.replayed ? null : data.version),
+      jarId,
+    );
+  }
+
+  public deleteJarCustomTheme(
+    jarId: string,
+    actorMemberId: MemberId,
+    command: WithoutActor<DeleteCustomThemeCommand>,
+  ): DoResult<DeleteCustomThemeResult> {
+    return this.#runMutation(
+      (nowMs) =>
+        withJarAccess(
+          this.#uow,
+          jarId,
+          actorMemberId,
+          { requireActive: true },
+          ({ actorSlot, jarUow }) =>
+            deleteCustomTheme(jarUow, { actor: actorSlot, ...command }, nowMs),
+        ),
+      (data) => (data.replayed ? null : data.version),
+      jarId,
+    );
+  }
+
+  /* --- Legacy Single-Jar (jar-primary) Operations --- */
+
   public getHousehold(): DoResult<HouseholdStateDto> {
     return this.#runAction(() => getHouseholdState(this.#uow));
   }
@@ -209,7 +932,22 @@ export class HouseholdDurableObject extends DurableObject<Env> {
 
   public swapRoles(command: SwapRolesCommand): DoResult<SwapRolesResult> {
     return this.#runMutation(
-      (nowMs) => swapRoles(this.#uow, command, nowMs),
+      (nowMs) =>
+        this.#uow.runMultiJar((repo) => {
+          const jar = repo.getJar(PRIMARY_JAR_ID);
+          if (jar !== null) {
+            assertJarActive(jar);
+          }
+          const members = repo.listJarMembers(PRIMARY_JAR_ID);
+          if (members.length > 0) {
+            assertCanSwapJarRoles(members);
+          }
+          const result = swapRoles(this.#uow, command, nowMs);
+          if (!result.replayed) {
+            repo.swapJarOwnerAndEarner(PRIMARY_JAR_ID, nowMs);
+          }
+          return result;
+        }),
       (data) => (data.replayed ? null : data.household.version),
     );
   }
@@ -460,19 +1198,23 @@ export class HouseholdDurableObject extends DurableObject<Env> {
   #runMutation<T>(
     action: (nowMs: number) => T,
     versionOf: (data: T) => number | null,
+    jarId: string = PRIMARY_JAR_ID,
   ): DoResult<T> {
     const result = this.#runAction(() => action(Date.now()));
     if (result.ok) {
       const broadcastVersion = versionOf(result.data);
       if (broadcastVersion !== null) {
-        this.#broadcastStateUpdated(broadcastVersion);
+        this.#broadcastStateUpdated(broadcastVersion, jarId);
       }
     }
     return result;
   }
 
-  #broadcastStateUpdated(version: number): void {
-    const payload = JSON.stringify({ type: "state_updated", version });
+  #broadcastStateUpdated(version: number, jarId: string): void {
+    const payload =
+      jarId === PRIMARY_JAR_ID
+        ? JSON.stringify({ type: "state_updated", version })
+        : JSON.stringify({ type: "state_updated", jarId, version });
     for (const socket of this.ctx.getWebSockets()) {
       try {
         socket.send(payload);
