@@ -236,6 +236,20 @@ describe("Worker + SQLite DO atomic GET /api/sync acceptance", () => {
       ).status,
     ).toBe(201);
 
+    expect(
+      (
+        await postJson(
+          "/api/themes",
+          "member_b",
+          {
+            id: "sync-theme-1",
+            encryptedPayload: SAMPLE_ENVELOPE,
+          },
+          "sync-idem-theme",
+        )
+      ).status,
+    ).toBe(201);
+
     const householdRes = await app.request(
       "http://example.com/api/household",
       { headers: { "X-Dev-Member": "member_b" } },
@@ -267,6 +281,7 @@ describe("Worker + SQLite DO atomic GET /api/sync acceptance", () => {
     expect(defaultSync.makeups.map((m) => m.id)).toEqual(["sync-makeup-open"]);
     expect(defaultSync.rewards.map((r) => r.id)).toEqual(["sync-reward-active"]);
     expect(defaultSync.redemptions.map((r) => r.id)).toEqual(["sync-redemption-1"]);
+    expect(defaultSync.themes.map((t) => t.id)).toEqual(["sync-theme-1"]);
     expect(defaultSync.activity.entries).toHaveLength(3);
     expect(defaultSync.activity.hasMore).toBe(false);
     expect(defaultSync.activity.entries[0]?.balanceAfter).toBe(defaultSync.household.balance);

@@ -99,6 +99,18 @@ import {
   type HouseRuleMutationDto,
   type UpdateHouseRuleCommand,
 } from "../use-cases/rules";
+import {
+  createCustomTheme,
+  deleteCustomTheme,
+  listCustomThemes,
+  updateCustomTheme,
+  type CreateCustomThemeCommand,
+  type CustomThemeListDto,
+  type CustomThemeMutationResult,
+  type DeleteCustomThemeCommand,
+  type DeleteCustomThemeResult,
+  type UpdateCustomThemeCommand,
+} from "../use-cases/themes";
 import type { MemberSlot } from "../../shared/domain/household/member-slot";
 import type { PushSubscriptionRecord } from "../../shared/domain/notifications/notification-event";
 import { DomainError, type DomainErrorCode } from "../../shared/domain/shared/errors";
@@ -370,6 +382,31 @@ export class HouseholdDurableObject extends DurableObject<Env> {
     return this.#runMutation(
       (nowMs) => refundRedemption(this.#uow, command, nowMs),
       (data) => (data.replayed ? null : data.household.version),
+    );
+  }
+
+  public listCustomThemes(): DoResult<CustomThemeListDto> {
+    return this.#runAction(() => listCustomThemes(this.#uow));
+  }
+
+  public createCustomTheme(command: CreateCustomThemeCommand): DoResult<CustomThemeMutationResult> {
+    return this.#runMutation(
+      (nowMs) => createCustomTheme(this.#uow, command, nowMs),
+      (data) => (data.replayed ? null : data.version),
+    );
+  }
+
+  public updateCustomTheme(command: UpdateCustomThemeCommand): DoResult<CustomThemeMutationResult> {
+    return this.#runMutation(
+      (nowMs) => updateCustomTheme(this.#uow, command, nowMs),
+      (data) => (data.replayed ? null : data.version),
+    );
+  }
+
+  public deleteCustomTheme(command: DeleteCustomThemeCommand): DoResult<DeleteCustomThemeResult> {
+    return this.#runMutation(
+      (nowMs) => deleteCustomTheme(this.#uow, command, nowMs),
+      (data) => (data.replayed ? null : data.version),
     );
   }
 

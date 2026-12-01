@@ -183,6 +183,7 @@ function createTestHarness() {
         makeups: [...makeups],
         rewards: [...rewards],
         redemptions: [...backend.redemptions],
+        themes: [],
         activity: {
           entries: backend.activity.slice(0, activityLimit),
           hasMore: backend.activity.length > activityLimit,

@@ -190,6 +190,7 @@ describe("Unified HttpApiClient", () => {
               makeups: [],
               rewards: [],
               redemptions: [],
+              themes: [],
               activity: { entries: [], hasMore: false },
             }),
             { status: 200 },

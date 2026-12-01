@@ -28,6 +28,7 @@ import {
 import { parseRedemptionStatus, Redemption } from "../../shared/domain/rewards/redemption";
 import { Reward } from "../../shared/domain/rewards/reward";
 import { HouseRule } from "../../shared/domain/rules/house-rule";
+import type { CustomThemeSnapshot } from "../../shared/domain/themes/custom-theme";
 import {
   cipherEnvelopeSchema,
   recurrenceScheduleSchema,
@@ -152,6 +153,14 @@ interface PushSubscriptionRow extends Record<string, SqlStorageValue> {
   timezone: string | null;
   created_at: number;
   last_seen_at: number;
+}
+
+interface CustomThemeRow extends Record<string, SqlStorageValue> {
+  id: string;
+  encrypted_payload: string;
+  created_by: string;
+  created_at: number;
+  updated_at: number;
 }
 
 function parseStoredRecurrence(json: string): RecurrenceSchedule {
@@ -373,6 +382,20 @@ function mapPushSubscriptionRow(row: PushSubscriptionRow): PushSubscriptionRecor
   };
 }
 
+function mapCustomThemeRow(row: CustomThemeRow): CustomThemeSnapshot {
+  const createdBy = parseMemberSlot(row.created_by);
+  if (createdBy === null) {
+    throw new Error(`Corrupted created_by in custom_themes: ${row.created_by}`);
+  }
+  return {
+    id: row.id,
+    encryptedPayload: v.parse(cipherEnvelopeSchema, JSON.parse(row.encrypted_payload)),
+    createdBy,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
 interface SchemaVersionRow extends Record<string, SqlStorageValue> {
   version: number;
 }
@@ -568,6 +591,20 @@ const MIGRATIONS: readonly SqliteMigration[] = [
           reaction TEXT NOT NULL,
           updated_at INTEGER NOT NULL,
           PRIMARY KEY (entry_id, member_slot)
+        );
+      `);
+    },
+  },
+  {
+    version: 5,
+    up(sql: SqlStorage): void {
+      sql.exec(`
+        CREATE TABLE IF NOT EXISTS custom_themes (
+          id TEXT PRIMARY KEY,
+          encrypted_payload TEXT NOT NULL,
+          created_by TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
         );
       `);
     },
@@ -1130,6 +1167,57 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
           s.createdAt,
           s.resolvedAt,
         );
+      },
+
+      listCustomThemes(): CustomThemeSnapshot[] {
+        const rows = sql
+          .exec<CustomThemeRow>(
+            `SELECT id, encrypted_payload, created_by, created_at, updated_at
+             FROM custom_themes
+             ORDER BY created_at ASC, id ASC`,
+          )
+          .toArray();
+        return rows.map(mapCustomThemeRow);
+      },
+
+      getCustomTheme(id: string): CustomThemeSnapshot | null {
+        const rows = sql
+          .exec<CustomThemeRow>(
+            `SELECT id, encrypted_payload, created_by, created_at, updated_at
+             FROM custom_themes
+             WHERE id = ?`,
+            id,
+          )
+          .toArray();
+        const row = rows[0];
+        return row === undefined ? null : mapCustomThemeRow(row);
+      },
+
+      saveCustomTheme(theme: CustomThemeSnapshot): void {
+        sql.exec(
+          `INSERT INTO custom_themes (
+             id, encrypted_payload, created_by, created_at, updated_at
+           ) VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET
+             encrypted_payload = excluded.encrypted_payload,
+             updated_at = excluded.updated_at`,
+          theme.id,
+          JSON.stringify(theme.encryptedPayload),
+          theme.createdBy,
+          theme.createdAt,
+          theme.updatedAt,
+        );
+      },
+
+      deleteCustomTheme(id: string): boolean {
+        const existing = sql
+          .exec<{ id: string }>("SELECT id FROM custom_themes WHERE id = ?", id)
+          .toArray();
+        if (existing.length === 0) {
+          return false;
+        }
+        sql.exec("DELETE FROM custom_themes WHERE id = ?", id);
+        return true;
       },
 
       listPushSubscriptions(memberSlot?: MemberSlot): readonly PushSubscriptionRecord[] {

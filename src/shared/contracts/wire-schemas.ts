@@ -19,6 +19,7 @@ import type { RecurrenceSchedule, WeekdayNumber } from "../domain/quests/recurre
 import { REDEMPTION_STATUSES, type RedemptionSnapshot } from "../domain/rewards/redemption";
 import type { RewardSnapshot } from "../domain/rewards/reward";
 import type { HouseRuleSnapshot } from "../domain/rules/house-rule";
+import type { CustomThemeSnapshot } from "../domain/themes/custom-theme";
 
 const memberSlotSchema = v.picklist(MEMBER_SLOTS);
 const activityTypeSchema = v.picklist(ACTIVITY_TYPES);
@@ -447,6 +448,37 @@ export const sendBackMakeupBodySchema = v.object({
   encryptedFeedbackNote: v.nullable(cipherEnvelopeSchema),
 });
 
+export const customThemeSnapshotSchema: v.GenericSchema<CustomThemeSnapshot> = v.object({
+  id: v.string(),
+  encryptedPayload: cipherEnvelopeSchema,
+  createdBy: memberSlotSchema,
+  createdAt: v.number(),
+  updatedAt: v.number(),
+});
+
+export const customThemeListDtoSchema = v.object({
+  themes: v.array(customThemeSnapshotSchema),
+});
+
+export const customThemeMutationDtoSchema = v.object({
+  theme: customThemeSnapshotSchema,
+  version: v.number(),
+});
+
+export const deleteCustomThemeDtoSchema = v.object({
+  deleted: v.boolean(),
+  version: v.number(),
+});
+
+export const createCustomThemeBodySchema = v.object({
+  id: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  encryptedPayload: cipherEnvelopeSchema,
+});
+
+export const updateCustomThemeBodySchema = v.object({
+  encryptedPayload: cipherEnvelopeSchema,
+});
+
 export const syncStateDtoSchema = v.variant("initialized", [
   v.object({ initialized: v.literal(false) }),
   v.object({
@@ -457,6 +489,7 @@ export const syncStateDtoSchema = v.variant("initialized", [
     makeups: v.array(makeupSnapshotSchema),
     rewards: v.array(rewardSnapshotSchema),
     redemptions: v.array(redemptionSnapshotSchema),
+    themes: v.array(customThemeSnapshotSchema),
     activity: activityPageDtoSchema,
   }),
 ]);

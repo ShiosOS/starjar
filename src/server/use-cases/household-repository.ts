@@ -11,6 +11,7 @@ import type { Quest } from "../../shared/domain/quests/quest";
 import type { Redemption } from "../../shared/domain/rewards/redemption";
 import type { Reward } from "../../shared/domain/rewards/reward";
 import type { HouseRule } from "../../shared/domain/rules/house-rule";
+import type { CustomThemeSnapshot } from "../../shared/domain/themes/custom-theme";
 
 export interface StoredIdempotencyRecord {
   readonly responseJson: string;
@@ -48,6 +49,10 @@ export interface HouseholdRepository {
   listRedemptions(limit?: number): readonly Redemption[];
   getRedemption(id: string): Redemption | null;
   saveRedemption(redemption: Redemption): void;
+  listCustomThemes(): CustomThemeSnapshot[];
+  getCustomTheme(id: string): CustomThemeSnapshot | null;
+  saveCustomTheme(theme: CustomThemeSnapshot): void;
+  deleteCustomTheme(id: string): boolean;
   listPushSubscriptions(memberSlot?: MemberSlot): readonly PushSubscriptionRecord[];
   upsertPushSubscription(subscription: PushSubscriptionRecord): void;
   deletePushSubscription(endpoint: string, memberSlot?: MemberSlot): void;

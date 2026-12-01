@@ -58,6 +58,10 @@ function createInMemoryPushUow(stored: Map<string, PushSubscriptionRecord>): Hou
         listRedemptions: () => [],
         getRedemption: () => null,
         saveRedemption: () => undefined,
+        listCustomThemes: () => [],
+        getCustomTheme: () => null,
+        saveCustomTheme: () => undefined,
+        deleteCustomTheme: () => false,
         listPushSubscriptions: (slot) =>
           Array.from(stored.values()).filter((s) => slot === undefined || s.memberSlot === slot),
         upsertPushSubscription: (sub) => {
