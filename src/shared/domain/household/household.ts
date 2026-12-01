@@ -136,6 +136,7 @@ export interface HouseholdSnapshot {
   readonly encryptedProfile: CipherEnvelope;
   readonly timezone: string;
   readonly pausedAt: number | null;
+  readonly pinnedRewardId: string | null;
   readonly version: number;
   readonly updatedAt: number;
 }
@@ -153,6 +154,7 @@ export interface AdjustPointsInput {
   readonly kind: PointAdjustmentKind;
   readonly amount: number;
   readonly entryId: string;
+  readonly refId?: string | null;
   readonly encryptedMeta: CipherEnvelope | null;
   readonly nowMs: number;
 }
@@ -265,6 +267,7 @@ export class Household {
   #encryptedProfile: CipherEnvelope;
   #timezone: string;
   #pausedAt: number | null;
+  #pinnedRewardId: string | null;
   #version: number;
   #updatedAt: number;
 
@@ -275,6 +278,7 @@ export class Household {
     this.#encryptedProfile = snapshot.encryptedProfile;
     this.#timezone = snapshot.timezone;
     this.#pausedAt = snapshot.pausedAt;
+    this.#pinnedRewardId = snapshot.pinnedRewardId;
     this.#version = snapshot.version;
     this.#updatedAt = snapshot.updatedAt;
   }
@@ -289,6 +293,7 @@ export class Household {
       encryptedProfile: input.encryptedProfile,
       timezone,
       pausedAt: null,
+      pinnedRewardId: null,
       version: 1,
       updatedAt: input.nowMs,
     });
@@ -336,10 +341,32 @@ export class Household {
     this.#updatedAt = nowMs;
   }
 
+  public setPinnedReward(rewardId: string | null, nowMs: number): void {
+    const normalized = rewardId === null ? null : validateEntryId(rewardId, "Reward ID");
+    if (this.#pinnedRewardId === normalized) {
+      return;
+    }
+    this.#pinnedRewardId = normalized;
+    this.#version += 1;
+    this.#updatedAt = nowMs;
+  }
+
+  public clearPinnedRewardIfMatches(rewardId: string): boolean {
+    if (this.#pinnedRewardId !== rewardId) {
+      return false;
+    }
+    this.#pinnedRewardId = null;
+    return true;
+  }
+
   public adjustPoints(input: AdjustPointsInput): NewActivityEntry {
     this.assertAssigner(input.actor);
     const amount = validatePositivePointAmount(input.amount);
     const entryId = validateEntryId(input.entryId, "Activity entry ID");
+    const refId =
+      input.refId === undefined || input.refId === null
+        ? null
+        : validateEntryId(input.refId, "Reference entry ID");
 
     const delta = input.kind === "bonus" ? amount : -amount;
     this.#balance += delta;
@@ -352,7 +379,7 @@ export class Household {
       delta,
       balanceAfter: this.#balance,
       actorSlot: input.actor,
-      refId: null,
+      refId,
       encryptedMeta: input.encryptedMeta,
       createdAt: input.nowMs,
     };
@@ -539,6 +566,7 @@ export class Household {
       encryptedProfile: this.#encryptedProfile,
       timezone: this.#timezone,
       pausedAt: this.#pausedAt,
+      pinnedRewardId: this.#pinnedRewardId,
       version: this.#version,
       updatedAt: this.#updatedAt,
     };

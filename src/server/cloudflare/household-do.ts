@@ -2,21 +2,28 @@ import { DurableObject } from "cloudflare:workers";
 import {
   adjustPoints,
   listActivity,
+  reversePointAdjustment,
+  setActivityReaction,
   type ActivityPageDto,
   type AdjustPointsCommand,
   type AdjustPointsResult,
+  type ReversePointAdjustmentCommand,
+  type SetActivityReactionCommand,
+  type SetActivityReactionResult,
 } from "../use-cases/activity";
 import {
   getHouseholdState,
   getSyncState,
   initializeHousehold,
   setPauseMode,
+  setPinnedReward,
   swapRoles,
   updateHouseholdProfile,
   type GetSyncStateOptions,
   type HouseholdStateDto,
   type InitializeHouseholdCommand,
   type SetPauseModeCommand,
+  type SetPinnedRewardCommand,
   type SwapRolesCommand,
   type SwapRolesResult,
   type UpdateHouseholdProfileCommand,
@@ -181,6 +188,13 @@ export class HouseholdDurableObject extends DurableObject<Env> {
     );
   }
 
+  public setPinnedReward(command: SetPinnedRewardCommand): DoResult<HouseholdStateDto> {
+    return this.#runMutation(
+      (nowMs) => setPinnedReward(this.#uow, command, nowMs),
+      (data) => (data.initialized ? data.household.version : null),
+    );
+  }
+
   public swapRoles(command: SwapRolesCommand): DoResult<SwapRolesResult> {
     return this.#runMutation(
       (nowMs) => swapRoles(this.#uow, command, nowMs),
@@ -192,6 +206,24 @@ export class HouseholdDurableObject extends DurableObject<Env> {
     return this.#runMutation(
       (nowMs) => adjustPoints(this.#uow, command, nowMs),
       (data) => (data.replayed ? null : data.household.version),
+    );
+  }
+
+  public reversePointAdjustment(
+    command: ReversePointAdjustmentCommand,
+  ): DoResult<AdjustPointsResult> {
+    return this.#runMutation(
+      (nowMs) => reversePointAdjustment(this.#uow, command, nowMs),
+      (data) => (data.replayed ? null : data.household.version),
+    );
+  }
+
+  public setActivityReaction(
+    command: SetActivityReactionCommand,
+  ): DoResult<SetActivityReactionResult> {
+    return this.#runMutation(
+      (nowMs) => setActivityReaction(this.#uow, command, nowMs),
+      (data) => data.version,
     );
   }
 

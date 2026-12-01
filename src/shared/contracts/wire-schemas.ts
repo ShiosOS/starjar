@@ -1,5 +1,10 @@
 import * as v from "valibot";
-import { ACTIVITY_TYPES, type ActivityEntry } from "../domain/activity/activity-entry";
+import {
+  ACTIVITY_REACTIONS,
+  ACTIVITY_TYPES,
+  type ActivityEntry,
+  type ActivityReactionRecord,
+} from "../domain/activity/activity-entry";
 import type { HouseholdSnapshot } from "../domain/household/household";
 import { MEMBER_SLOTS, type AuthenticatedMember } from "../domain/household/member-slot";
 import {
@@ -17,6 +22,7 @@ import type { HouseRuleSnapshot } from "../domain/rules/house-rule";
 
 const memberSlotSchema = v.picklist(MEMBER_SLOTS);
 const activityTypeSchema = v.picklist(ACTIVITY_TYPES);
+export const activityReactionSchema = v.picklist(ACTIVITY_REACTIONS);
 const questStatusSchema = v.picklist(QUEST_STATUSES);
 const makeupStatusSchema = v.picklist(MAKEUP_STATUSES);
 const redemptionStatusSchema = v.picklist(REDEMPTION_STATUSES);
@@ -57,6 +63,7 @@ const householdSnapshotSchema: v.GenericSchema<HouseholdSnapshot> = v.object({
   encryptedProfile: cipherEnvelopeSchema,
   timezone: v.string(),
   pausedAt: v.nullable(v.number()),
+  pinnedRewardId: v.nullable(v.string()),
   version: v.number(),
   updatedAt: v.number(),
 });
@@ -65,6 +72,12 @@ export const householdStateDtoSchema = v.variant("initialized", [
   v.object({ initialized: v.literal(false) }),
   v.object({ initialized: v.literal(true), household: householdSnapshotSchema }),
 ]);
+
+export const activityReactionRecordSchema: v.GenericSchema<ActivityReactionRecord> = v.object({
+  memberSlot: memberSlotSchema,
+  reaction: activityReactionSchema,
+  updatedAt: v.number(),
+});
 
 export const activityEntrySchema: v.GenericSchema<ActivityEntry> = v.object({
   seq: v.number(),
@@ -76,6 +89,12 @@ export const activityEntrySchema: v.GenericSchema<ActivityEntry> = v.object({
   refId: v.nullable(v.string()),
   encryptedMeta: v.nullable(cipherEnvelopeSchema),
   createdAt: v.number(),
+  reactions: v.array(activityReactionRecordSchema),
+});
+
+export const setActivityReactionResponseSchema = v.object({
+  entry: activityEntrySchema,
+  version: v.number(),
 });
 
 export const activityPageDtoSchema = v.object({
@@ -221,6 +240,10 @@ export const setPauseModeBodySchema = v.object({
   paused: v.boolean(),
 });
 
+export const setPinnedRewardBodySchema = v.object({
+  rewardId: v.nullable(v.pipe(v.string(), v.minLength(1), v.maxLength(64))),
+});
+
 export const swapRolesBodySchema = v.object({
   balanceMode: v.picklist(["keep", "reset"]),
   resetEntryId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
@@ -232,6 +255,15 @@ export const adjustPointsBodySchema = v.object({
   amount: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(1_000_000)),
   entryId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
   encryptedMeta: v.nullable(cipherEnvelopeSchema),
+});
+
+export const reverseAdjustmentBodySchema = v.object({
+  entryId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  encryptedMeta: v.nullable(cipherEnvelopeSchema),
+});
+
+export const setActivityReactionBodySchema = v.object({
+  reaction: v.nullable(activityReactionSchema),
 });
 
 export const createQuestBodySchema = v.object({

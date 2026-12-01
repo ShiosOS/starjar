@@ -198,6 +198,7 @@ function createTestHarness() {
         encryptedProfile: req.encryptedProfile,
         timezone: req.timezone,
         pausedAt: null,
+        pinnedRewardId: null,
         version: 1,
         updatedAt: nowMs,
       };
@@ -258,6 +259,7 @@ function createTestHarness() {
           refId: null,
           encryptedMeta: null,
           createdAt: nowMs + 1000,
+          reactions: [],
         };
         backend.activity.unshift(resetEntry);
         entries.push(resetEntry);
@@ -273,6 +275,7 @@ function createTestHarness() {
         refId: null,
         encryptedMeta: null,
         createdAt: nowMs + 1000,
+        reactions: [],
       };
       backend.activity.unshift(swapEntry);
       entries.push(swapEntry);
@@ -308,6 +311,7 @@ function createTestHarness() {
         refId: null,
         encryptedMeta: req.encryptedMeta,
         createdAt: nowMs + 1000,
+        reactions: [],
       };
       backend.activity.unshift(entry);
       const next = bumpHousehold(() => ({ balance: nextBalance }));
@@ -423,6 +427,7 @@ function createTestHarness() {
         refId: questId,
         encryptedMeta: req.encryptedActivityMeta,
         createdAt: nowMs + 1000,
+        reactions: [],
       };
       backend.activity.unshift(entry);
       const done: QuestSnapshot = {
@@ -459,6 +464,7 @@ function createTestHarness() {
         refId: questId,
         encryptedMeta: req.encryptedActivityMeta,
         createdAt: nowMs + 1000,
+        reactions: [],
       };
       backend.activity.unshift(entry);
       const done: QuestSnapshot = {
@@ -590,6 +596,7 @@ function createTestHarness() {
         refId: makeupId,
         encryptedMeta: req.encryptedActivityMeta,
         createdAt: nowMs + 1000,
+        reactions: [],
       };
       backend.activity.unshift(entry);
       const cleared: MakeupSnapshot = {
@@ -693,6 +700,7 @@ function createTestHarness() {
         refId: req.redemptionId,
         encryptedMeta: req.encryptedActivityMeta,
         createdAt: nowMs + 1000,
+        reactions: [],
       };
       backend.activity.unshift(entry);
       const updatedReward: RewardSnapshot = {
@@ -751,6 +759,7 @@ function createTestHarness() {
         refId: redemptionId,
         encryptedMeta: req.encryptedActivityMeta,
         createdAt: nowMs + 1000,
+        reactions: [],
       };
       backend.activity.unshift(entry);
       const updated: RedemptionSnapshot = {

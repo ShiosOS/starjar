@@ -16,6 +16,16 @@ export const ACTIVITY_TYPES = [
 
 export type ActivityType = (typeof ACTIVITY_TYPES)[number];
 
+export const ACTIVITY_REACTIONS = ["❤️", "⭐", "🎉"] as const;
+
+export type ActivityReaction = (typeof ACTIVITY_REACTIONS)[number];
+
+export interface ActivityReactionRecord {
+  readonly memberSlot: MemberSlot;
+  readonly reaction: ActivityReaction;
+  readonly updatedAt: number;
+}
+
 export type PointAdjustmentKind = "bonus" | "deduction";
 
 export interface NewActivityEntry {
@@ -31,6 +41,7 @@ export interface NewActivityEntry {
 
 export interface ActivityEntry extends NewActivityEntry {
   readonly seq: number;
+  readonly reactions: readonly ActivityReactionRecord[];
 }
 
 const MAX_POINT_AMOUNT = 1_000_000;
@@ -39,6 +50,15 @@ const MAX_NOTE_LENGTH = 280;
 export function parseActivityType(value: string): ActivityType | null {
   for (const candidate of ACTIVITY_TYPES) {
     if (candidate === value) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+export function parseActivityReaction(raw: string): ActivityReaction | null {
+  for (const candidate of ACTIVITY_REACTIONS) {
+    if (candidate === raw) {
       return candidate;
     }
   }

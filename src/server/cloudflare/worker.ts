@@ -22,8 +22,11 @@ import {
   refundRedemptionBodySchema,
   registerPushSubscriptionBodySchema,
   rejectQuestBodySchema,
+  reverseAdjustmentBodySchema,
   sendBackMakeupBodySchema,
+  setActivityReactionBodySchema,
   setPauseModeBodySchema,
+  setPinnedRewardBodySchema,
   signOffMakeupBodySchema,
   submitMakeupBodySchema,
   swapRolesBodySchema,
@@ -282,6 +285,23 @@ function buildWorkerApp(authOptions: AccessAuthenticatorOptions = {}) {
         }),
       );
     })
+    .patch("/api/household/pinned-reward", async (c) => {
+      const body = await parseJsonBody(
+        c,
+        setPinnedRewardBodySchema,
+        "Invalid pinned reward payload.",
+      );
+      if (!body.ok) {
+        return body.response;
+      }
+      return respondDoResult(
+        c,
+        await c.get("householdDo").setPinnedReward({
+          actor: c.get("member").slot,
+          rewardId: body.data.rewardId,
+        }),
+      );
+    })
     .post("/api/household/swap-roles", async (c) => {
       const idem = requireIdempotencyKey(c);
       if (!idem.ok) {
@@ -322,6 +342,45 @@ function buildWorkerApp(authOptions: AccessAuthenticatorOptions = {}) {
       const limit = parseOptionalPositiveInt(c.req.query("limit"));
       const beforeSeq = parseOptionalPositiveInt(c.req.query("beforeSeq"));
       return respondDoResult(c, await c.get("householdDo").listActivity(limit, beforeSeq));
+    })
+    .post("/api/activity/:id/reverse", async (c) => {
+      const idem = requireIdempotencyKey(c);
+      if (!idem.ok) {
+        return idem.response;
+      }
+      const body = await parseJsonBody(
+        c,
+        reverseAdjustmentBodySchema,
+        "Invalid adjustment reversal payload.",
+      );
+      if (!body.ok) {
+        return body.response;
+      }
+      const result = await c.get("householdDo").reversePointAdjustment({
+        actor: c.get("member").slot,
+        targetEntryId: c.req.param("id"),
+        ...body.data,
+        idempotencyKey: idem.key,
+      });
+      return respondDoResult(c, result, 201, ({ household, entry }) => ({ household, entry }));
+    })
+    .put("/api/activity/:id/reaction", async (c) => {
+      const body = await parseJsonBody(
+        c,
+        setActivityReactionBodySchema,
+        "Invalid activity reaction payload.",
+      );
+      if (!body.ok) {
+        return body.response;
+      }
+      return respondDoResult(
+        c,
+        await c.get("householdDo").setActivityReaction({
+          actor: c.get("member").slot,
+          entryId: c.req.param("id"),
+          reaction: body.data.reaction,
+        }),
+      );
     })
     .get("/api/quests", async (c) => {
       const includeArchived = c.req.query("includeArchived") === "true";

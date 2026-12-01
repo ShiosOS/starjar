@@ -27,6 +27,7 @@ const CANARIES = {
   fulfillNote: "CANARY_FULFILL_NOTE_1003",
   pushTitle: "CANARY_PUSH_TITLE_1004",
   pushBody: "CANARY_PUSH_BODY_1005",
+  reversalNote: "CANARY_REVERSAL_NOTE_1013",
 } as const;
 
 const ALL_CANARY_STRINGS: readonly string[] = Object.values(CANARIES);
@@ -61,7 +62,7 @@ describe("Zero-knowledge E2EE plaintext-leak acceptance guard", () => {
     async function sendJson(
       path: string,
       options: {
-        readonly method: "GET" | "POST" | "PATCH";
+        readonly method: "GET" | "POST" | "PATCH" | "PUT";
         readonly member: "member_a" | "member_b";
         readonly body?: unknown;
         readonly idempotencyKey?: string;
@@ -338,6 +339,17 @@ describe("Zero-knowledge E2EE plaintext-leak acceptance guard", () => {
     });
     expect(createRewardRes.status).toBe(201);
 
+    // 6a. Pin reward as Earner before redeeming
+    expect(
+      (
+        await sendJson("/api/household/pinned-reward", {
+          method: "PATCH",
+          member: "member_b",
+          body: { rewardId },
+        })
+      ).status,
+    ).toBe(200);
+
     const redemptionId = "zk-redemption-1";
     const redeemEntryId = "zk-entry-redeem";
     const encryptedSnapshot = await cipher.encryptJson(
@@ -375,6 +387,31 @@ describe("Zero-knowledge E2EE plaintext-leak acceptance guard", () => {
       body: { encryptedResolvedNote: encryptedFulfillNote },
     });
     expect(fulfillRes.status).toBe(200);
+
+    // 6b. Reverse a bonus adjustment with encrypted reversal note canary & react to an entry
+    const reverseEntryId = "zk-entry-bonus-reverse";
+    const encryptedReversalMeta = await cipher.encryptJson(
+      rawKey,
+      { entity: "activity", id: reverseEntryId, field: "meta" },
+      { note: CANARIES.reversalNote },
+    );
+    const reverseRes = await sendJson(`/api/activity/${bonusEntryId}/reverse`, {
+      method: "POST",
+      member: "member_a",
+      idempotencyKey: "zk-idem-reverse",
+      body: {
+        entryId: reverseEntryId,
+        encryptedMeta: encryptedReversalMeta,
+      },
+    });
+    expect(reverseRes.status).toBe(201);
+
+    const reactRes = await sendJson(`/api/activity/${approveEntryId}/reaction`, {
+      method: "PUT",
+      member: "member_b",
+      body: { reaction: "🎉" },
+    });
+    expect(reactRes.status).toBe(200);
 
     // 7. Dispatch encrypted push notification with title/body canaries
     const pushEventId = "zk-push-1";

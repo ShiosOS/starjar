@@ -5,8 +5,11 @@ import type {
   StoredIdempotencyRecord,
 } from "../use-cases/household-repository";
 import {
+  parseActivityReaction,
   parseActivityType,
   type ActivityEntry,
+  type ActivityReaction,
+  type ActivityReactionRecord,
   type NewActivityEntry,
 } from "../../shared/domain/activity/activity-entry";
 import { Household } from "../../shared/domain/household/household";
@@ -37,6 +40,7 @@ interface HouseholdStateRow extends Record<string, SqlStorageValue> {
   encrypted_profile: string;
   timezone: string;
   paused_at: number | null;
+  pinned_reward_id: string | null;
   version: number;
   updated_at: number;
 }
@@ -51,6 +55,13 @@ interface ActivityEntryRow extends Record<string, SqlStorageValue> {
   ref_id: string | null;
   encrypted_meta: string | null;
   created_at: number;
+}
+
+interface ActivityReactionRow extends Record<string, SqlStorageValue> {
+  entry_id: string;
+  member_slot: string;
+  reaction: string;
+  updated_at: number;
 }
 
 interface QuestRow extends Record<string, SqlStorageValue> {
@@ -147,7 +158,56 @@ function parseStoredRecurrence(json: string): RecurrenceSchedule {
   return validateRecurrenceSchedule(v.parse(recurrenceScheduleSchema, JSON.parse(json)));
 }
 
-function mapActivityRow(row: ActivityEntryRow): ActivityEntry {
+function mapActivityReactionRow(row: ActivityReactionRow): ActivityReactionRecord {
+  const memberSlot = parseMemberSlot(row.member_slot);
+  if (memberSlot === null) {
+    throw new Error(`Corrupted member_slot in activity_reactions: ${row.member_slot}`);
+  }
+  const reaction = parseActivityReaction(row.reaction);
+  if (reaction === null) {
+    throw new Error(`Corrupted reaction in activity_reactions: ${row.reaction}`);
+  }
+  return {
+    memberSlot,
+    reaction,
+    updatedAt: row.updated_at,
+  };
+}
+
+function loadReactionsByEntryIds(
+  sql: SqlStorage,
+  entryIds: readonly string[],
+): Map<string, ActivityReactionRecord[]> {
+  const byEntryId = new Map<string, ActivityReactionRecord[]>();
+  if (entryIds.length === 0) {
+    return byEntryId;
+  }
+  const placeholders = entryIds.map(() => "?").join(", ");
+  const rows = sql
+    .exec<ActivityReactionRow>(
+      `SELECT entry_id, member_slot, reaction, updated_at
+       FROM activity_reactions
+       WHERE entry_id IN (${placeholders})
+       ORDER BY updated_at ASC, member_slot ASC`,
+      ...entryIds,
+    )
+    .toArray();
+  for (const row of rows) {
+    const existing = byEntryId.get(row.entry_id);
+    const mapped = mapActivityReactionRow(row);
+    if (existing === undefined) {
+      byEntryId.set(row.entry_id, [mapped]);
+    } else {
+      existing.push(mapped);
+    }
+  }
+  return byEntryId;
+}
+
+function mapActivityRow(
+  row: ActivityEntryRow,
+  reactions: readonly ActivityReactionRecord[] = [],
+): ActivityEntry {
   const entryType = parseActivityType(row.entry_type);
   if (entryType === null) {
     throw new Error(`Corrupted entry_type in activity_entries: ${row.entry_type}`);
@@ -171,6 +231,7 @@ function mapActivityRow(row: ActivityEntryRow): ActivityEntry {
     refId: row.ref_id,
     encryptedMeta,
     createdAt: row.created_at,
+    reactions,
   };
 }
 
@@ -487,6 +548,30 @@ const MIGRATIONS: readonly SqliteMigration[] = [
       }
     },
   },
+  {
+    version: 4,
+    up(sql: SqlStorage): void {
+      const householdTable = sql
+        .exec<TableSqlRow>(
+          "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'household_state'",
+        )
+        .toArray()[0];
+      const householdSql = householdTable?.sql ?? "";
+      if (householdSql.length > 0 && !householdSql.includes("pinned_reward_id")) {
+        sql.exec("ALTER TABLE household_state ADD COLUMN pinned_reward_id TEXT");
+      }
+
+      sql.exec(`
+        CREATE TABLE IF NOT EXISTS activity_reactions (
+          entry_id TEXT NOT NULL,
+          member_slot TEXT NOT NULL,
+          reaction TEXT NOT NULL,
+          updated_at INTEGER NOT NULL,
+          PRIMARY KEY (entry_id, member_slot)
+        );
+      `);
+    },
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;
@@ -539,7 +624,8 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
       get(): Household | null {
         const rows = sql
           .exec<HouseholdStateRow>(
-            `SELECT assigner_slot, balance, key_fingerprint, encrypted_profile, timezone, paused_at, version, updated_at
+            `SELECT assigner_slot, balance, key_fingerprint, encrypted_profile, timezone,
+                    paused_at, pinned_reward_id, version, updated_at
              FROM household_state
              WHERE id = 1`,
           )
@@ -560,6 +646,7 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
           encryptedProfile,
           timezone: row.timezone,
           pausedAt: row.paused_at,
+          pinnedRewardId: row.pinned_reward_id,
           version: row.version,
           updatedAt: row.updated_at,
         });
@@ -569,8 +656,9 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
         const snapshot = household.toSnapshot();
         sql.exec(
           `INSERT INTO household_state (
-             id, assigner_slot, balance, key_fingerprint, encrypted_profile, timezone, paused_at, version, updated_at
-           ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)
+             id, assigner_slot, balance, key_fingerprint, encrypted_profile, timezone,
+             paused_at, pinned_reward_id, version, updated_at
+           ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(id) DO UPDATE SET
              assigner_slot = excluded.assigner_slot,
              balance = excluded.balance,
@@ -578,6 +666,7 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
              encrypted_profile = excluded.encrypted_profile,
              timezone = excluded.timezone,
              paused_at = excluded.paused_at,
+             pinned_reward_id = excluded.pinned_reward_id,
              version = excluded.version,
              updated_at = excluded.updated_at`,
           snapshot.assignerSlot,
@@ -586,6 +675,7 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
           JSON.stringify(snapshot.encryptedProfile),
           snapshot.timezone,
           snapshot.pausedAt,
+          snapshot.pinnedRewardId,
           snapshot.version,
           snapshot.updatedAt,
         );
@@ -612,7 +702,7 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
         if (inserted === undefined) {
           throw new Error("Failed to insert activity entry.");
         }
-        return mapActivityRow(inserted);
+        return mapActivityRow(inserted, []);
       },
 
       listActivity(limit: number, beforeSeq?: number): readonly ActivityEntry[] {
@@ -638,7 +728,69 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
                   limit,
                 )
                 .toArray();
-        return rows.map(mapActivityRow);
+        const reactionsByEntryId = loadReactionsByEntryIds(
+          sql,
+          rows.map((row) => row.id),
+        );
+        return rows.map((row) => mapActivityRow(row, reactionsByEntryId.get(row.id) ?? []));
+      },
+
+      getActivityEntry(id: string): ActivityEntry | null {
+        const rows = sql
+          .exec<ActivityEntryRow>(
+            `SELECT seq, id, entry_type, delta, balance_after, actor_slot, ref_id, encrypted_meta, created_at
+             FROM activity_entries
+             WHERE id = ?`,
+            id,
+          )
+          .toArray();
+        const row = rows[0];
+        if (row === undefined) {
+          return null;
+        }
+        const reactionsByEntryId = loadReactionsByEntryIds(sql, [row.id]);
+        return mapActivityRow(row, reactionsByEntryId.get(row.id) ?? []);
+      },
+
+      hasReversalForEntry(targetEntryId: string): boolean {
+        const rows = sql
+          .exec<{ id: string }>(
+            `SELECT id
+             FROM activity_entries
+             WHERE ref_id = ? AND entry_type IN ('bonus_awarded', 'points_deducted')
+             LIMIT 1`,
+            targetEntryId,
+          )
+          .toArray();
+        return rows.length > 0;
+      },
+
+      setActivityReaction(
+        entryId: string,
+        memberSlot: MemberSlot,
+        reaction: ActivityReaction | null,
+        nowMs: number,
+      ): void {
+        if (reaction === null) {
+          sql.exec(
+            `DELETE FROM activity_reactions
+             WHERE entry_id = ? AND member_slot = ?`,
+            entryId,
+            memberSlot,
+          );
+          return;
+        }
+        sql.exec(
+          `INSERT INTO activity_reactions (entry_id, member_slot, reaction, updated_at)
+           VALUES (?, ?, ?, ?)
+           ON CONFLICT(entry_id, member_slot) DO UPDATE SET
+             reaction = excluded.reaction,
+             updated_at = excluded.updated_at`,
+          entryId,
+          memberSlot,
+          reaction,
+          nowMs,
+        );
       },
 
       listQuests(includeArchived = false): readonly Quest[] {
