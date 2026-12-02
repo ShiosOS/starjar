@@ -57,9 +57,47 @@ describe("Household aggregate & AAD formatting", () => {
       encryptedProfile: SAMPLE_ENVELOPE,
       timezone: "America/Los_Angeles",
       pausedAt: null,
+      pinnedRewardId: null,
       version: 1,
       updatedAt: 1_700_000_000_000,
     });
+  });
+
+  it("allows either member to set/clear pinnedRewardId and clears atomically on matching reward", () => {
+    const household = Household.initialize({
+      assignerSlot: "member_a",
+      keyFingerprint: SAMPLE_FINGERPRINT,
+      encryptedProfile: SAMPLE_ENVELOPE,
+      timezone: "UTC",
+      nowMs: 1000,
+    });
+
+    household.setPinnedReward("reward-ice-cream", 2000);
+    expect(household.toSnapshot().pinnedRewardId).toBe("reward-ice-cream");
+    expect(household.toSnapshot().version).toBe(2);
+    expect(household.toSnapshot().updatedAt).toBe(2000);
+
+    household.setPinnedReward("reward-ice-cream", 2500);
+    expect(household.toSnapshot().version).toBe(2);
+
+    expect(household.clearPinnedRewardIfMatches("reward-other")).toBe(false);
+    expect(household.toSnapshot().pinnedRewardId).toBe("reward-ice-cream");
+
+    expect(household.clearPinnedRewardIfMatches("reward-ice-cream")).toBe(true);
+    expect(household.toSnapshot().pinnedRewardId).toBeNull();
+
+    household.setPinnedReward("reward-movie", 3000);
+    expect(household.toSnapshot().pinnedRewardId).toBe("reward-movie");
+    expect(household.toSnapshot().version).toBe(3);
+
+    household.setPinnedReward(null, 4000);
+    expect(household.toSnapshot().pinnedRewardId).toBeNull();
+    expect(household.toSnapshot().version).toBe(4);
+    expect(household.toSnapshot().updatedAt).toBe(4000);
+
+    expect(() => {
+      household.setPinnedReward("   ", 5000);
+    }).toThrow(DomainError);
   });
 
   it("allows only the Assigner to toggle Pause Mode idempotently while preserving original pausedAt", () => {

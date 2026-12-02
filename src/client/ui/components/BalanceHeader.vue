@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Minus, Pause, Plus, WifiOff } from "@lucide/vue";
+import { Minus, Pause, Pin, Plus, WifiOff } from "@lucide/vue";
 import { computed } from "vue";
 import type { PointAdjustmentKind } from "../../../shared/domain/activity/activity-entry";
 import {
@@ -10,6 +10,7 @@ import {
   type HouseholdSnapshot,
 } from "../../../shared/domain/household/household";
 import type { MemberSlot } from "../../../shared/domain/household/member-slot";
+import type { DecryptedRewardItem } from "../../application/ports";
 import AppButton from "./ui/AppButton.vue";
 import AppCard from "./ui/AppCard.vue";
 
@@ -19,6 +20,7 @@ const props = defineProps<{
   profile: HouseholdProfile;
   liveConnected: boolean;
   offline?: boolean;
+  pinnedGoal: DecryptedRewardItem | null;
 }>();
 
 const emit = defineEmits<{
@@ -35,6 +37,17 @@ const activeRoleLabel = computed(() =>
 );
 const earnerName = computed(() => earnerDisplayName(props.profile, props.household.assignerSlot));
 const showConnectionPill = computed(() => props.offline || !props.liveConnected);
+
+const goalClampedBalance = computed(() => Math.max(0, props.household.balance));
+const goalReady = computed(
+  () => props.pinnedGoal !== null && props.household.balance >= props.pinnedGoal.reward.cost,
+);
+const goalProgressPercent = computed(() => {
+  if (props.pinnedGoal === null || props.pinnedGoal.reward.cost <= 0) {
+    return 0;
+  }
+  return Math.min(100, Math.round((goalClampedBalance.value / props.pinnedGoal.reward.cost) * 100));
+});
 </script>
 
 <template>
@@ -94,6 +107,55 @@ const showConnectionPill = computed(() => props.offline || !props.liveConnected)
           <WifiOff class="h-3 w-3" />
           {{ offline ? "Offline" : "Reconnecting" }}
         </span>
+      </div>
+    </div>
+
+    <div
+      v-if="pinnedGoal !== null"
+      data-testid="pinned-goal-bar"
+      class="space-y-1.5 rounded-2xl border border-border bg-surface px-3.5 py-2.5"
+    >
+      <div class="flex items-center justify-between gap-2 text-xs">
+        <p
+          :class="[
+            'flex min-w-0 items-center gap-1.5',
+            goalReady ? 'font-semibold text-positive' : 'font-medium text-ink-muted',
+          ]"
+        >
+          <Pin :class="['h-3.5 w-3.5 shrink-0', goalReady ? 'text-positive' : 'text-accent']" />
+          <span class="truncate">
+            <template v-if="goalReady"> Ready to redeem {{ pinnedGoal.payload.title }}! </template>
+            <template v-else>
+              {{ goalClampedBalance }} / {{ pinnedGoal.reward.cost }}
+              {{ profile.currencyEmoji }} toward {{ pinnedGoal.payload.title }}
+            </template>
+          </span>
+        </p>
+        <span
+          :class="[
+            'shrink-0 text-xs font-semibold tabular-nums',
+            goalReady ? 'text-positive' : 'text-ink-subtle',
+          ]"
+        >
+          {{ goalProgressPercent }}%
+        </span>
+      </div>
+
+      <div
+        class="h-2 w-full overflow-hidden rounded-full bg-surface-muted"
+        role="progressbar"
+        :aria-valuenow="goalProgressPercent"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        :aria-label="`Goal progress toward ${pinnedGoal.payload.title}`"
+      >
+        <div
+          :class="[
+            'h-full rounded-full transition-all duration-300',
+            goalReady ? 'bg-positive' : 'bg-accent',
+          ]"
+          :style="{ width: `${goalProgressPercent}%` }"
+        />
       </div>
     </div>
 

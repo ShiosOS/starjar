@@ -36,6 +36,9 @@ function createInMemoryPushUow(stored: Map<string, PushSubscriptionRecord>): Hou
           throw new Error("unused");
         },
         listActivity: () => [],
+        getActivityEntry: () => null,
+        hasReversalForEntry: () => false,
+        setActivityReaction: () => undefined,
         listQuests: () => [],
         getQuest: () => null,
         saveQuest: () => undefined,

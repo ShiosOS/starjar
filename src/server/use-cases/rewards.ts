@@ -134,6 +134,9 @@ export function updateReward(
       nowMs,
     });
     repo.saveReward(reward);
+    if (!command.active) {
+      household.clearPinnedRewardIfMatches(reward.toSnapshot().id);
+    }
     household.touchVersion(nowMs);
     repo.save(household);
 
@@ -183,6 +186,7 @@ export function redeemReward(
         nowMs,
       });
 
+      household.clearPinnedRewardIfMatches(reward.toSnapshot().id);
       repo.saveReward(reward);
       repo.saveRedemption(redemption);
       repo.save(household);

@@ -1,4 +1,8 @@
-import type { ActivityEntry, NewActivityEntry } from "../../shared/domain/activity/activity-entry";
+import type {
+  ActivityEntry,
+  ActivityReaction,
+  NewActivityEntry,
+} from "../../shared/domain/activity/activity-entry";
 import type { Household } from "../../shared/domain/household/household";
 import type { MemberSlot } from "../../shared/domain/household/member-slot";
 import type { Makeup } from "../../shared/domain/makeups/makeup";
@@ -17,6 +21,14 @@ export interface HouseholdRepository {
   save(household: Household): void;
   appendActivity(entry: NewActivityEntry): ActivityEntry;
   listActivity(limit: number, beforeSeq?: number): readonly ActivityEntry[];
+  getActivityEntry(id: string): ActivityEntry | null;
+  hasReversalForEntry(targetEntryId: string): boolean;
+  setActivityReaction(
+    entryId: string,
+    memberSlot: MemberSlot,
+    reaction: ActivityReaction | null,
+    nowMs: number,
+  ): void;
   listQuests(includeArchived?: boolean): readonly Quest[];
   getQuest(id: string): Quest | null;
   saveQuest(quest: Quest): void;

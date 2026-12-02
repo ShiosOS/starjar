@@ -1,8 +1,13 @@
 import {
   validateOptionalNote,
   validatePositivePointAmount,
+  type ActivityReaction,
   type PointAdjustmentKind,
 } from "../../shared/domain/activity/activity-entry";
+import {
+  computeWeeklyRecap,
+  type WeeklyRecapSummary,
+} from "../../shared/domain/activity/weekly-recap";
 import {
   DEFAULT_PRIVACY_LOCK_CONFIG,
   type PrivacyLockConfig,
@@ -38,6 +43,7 @@ import { validateRewardPayload } from "../../shared/domain/rewards/reward";
 import { validateHouseRulePayload } from "../../shared/domain/rules/house-rule";
 import { DomainError } from "../../shared/domain/shared/errors";
 import {
+  ApiHttpError,
   isNetworkError,
   type CacheMaintenancePort,
   type CipherPort,
@@ -68,6 +74,7 @@ import {
   type SyncConflictItem,
   type SyncStateDto,
   type ThemePreferencesPort,
+  type UndoableAdjustment,
 } from "./ports";
 import {
   applyOptimisticMutation,
@@ -138,6 +145,8 @@ export interface AppStateSnapshot {
   readonly busy: boolean;
   readonly errorMessage: string | null;
   readonly savedNotice: string | null;
+  readonly undoableAdjustment: UndoableAdjustment | null;
+  readonly weeklyRecap: WeeklyRecapSummary;
   readonly justInitialized: boolean;
   readonly showIosInstallGuide: boolean;
 }
@@ -159,12 +168,17 @@ export interface AppController {
   pairWithKeyInput(rawInput: string): Promise<boolean>;
   updateProfile(profile: HouseholdProfile): Promise<boolean>;
   setPauseMode(paused: boolean): Promise<boolean>;
+  pinGoalReward(rewardId: string | null): Promise<boolean>;
   saveQuickNotes(presets: readonly QuickNotePreset[]): Promise<boolean>;
   adjustPoints(input: {
     readonly kind: PointAdjustmentKind;
     readonly amount: number;
     readonly note: string;
   }): Promise<boolean>;
+  undoLastAdjustment(): Promise<boolean>;
+  reverseAdjustment(item: DecryptedActivityItem): Promise<boolean>;
+  dismissUndoToast(): void;
+  reactToActivity(entryId: string, reaction: ActivityReaction): Promise<boolean>;
   swapRoles(balanceMode: RoleSwapBalanceMode): Promise<boolean>;
   refreshActivity(): Promise<void>;
   loadMoreActivity(): Promise<void>;
@@ -249,6 +263,16 @@ const EMPTY_COLLECTIONS: Pick<
   redemptionItems: [],
 };
 
+const EMPTY_WEEKLY_RECAP: WeeklyRecapSummary = {
+  windowDays: 7,
+  starsEarned: 0,
+  tasksCompleted: 0,
+  activeStreaks: 0,
+  longestStreak: 0,
+  rewardsEnjoyed: 0,
+  hasActivity: false,
+};
+
 function keyScopeFor(member: AuthenticatedMember): string {
   return member.devMode ? `dev:${member.slot}` : "household-key";
 }
@@ -273,6 +297,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
   let unsubscribeOnline: (() => void) | null = null;
   let offlineMutations: readonly QueuedOfflineMutation[] = [];
   let isReplaying = false;
+  let inFlightReversalTargetId: string | null = null;
 
   let state: AppStateSnapshot = {
     member: null,
@@ -300,12 +325,26 @@ export function createAppController(deps: AppControllerDeps): AppController {
     busy: false,
     errorMessage: null,
     savedNotice: null,
+    undoableAdjustment: null,
+    weeklyRecap: EMPTY_WEEKLY_RECAP,
     justInitialized: false,
     showIosInstallGuide: deps.platform.isIosNonStandalone(),
   };
 
   function setState(patch: Partial<AppStateSnapshot>): void {
-    state = { ...state, ...patch };
+    const next = { ...state, ...patch };
+    if (patch.activityItems !== undefined || patch.questItems !== undefined) {
+      state = {
+        ...next,
+        weeklyRecap: computeWeeklyRecap({
+          entries: next.activityItems.map((item) => item.entry),
+          quests: next.questItems.map((item) => item.quest),
+          nowMs: nowFn(),
+        }),
+      };
+    } else {
+      state = next;
+    }
     for (const listener of listeners) {
       listener(state);
     }
@@ -662,6 +701,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         member,
         session: { kind: "uninitialized" },
         isOffline: false,
+        undoableAdjustment: null,
         ...(options.clearCollectionsWhenNotReady ? EMPTY_COLLECTIONS : {}),
       });
       return;
@@ -678,6 +718,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         member,
         session: { kind: "needs_pairing", household: syncDto.household },
         isOffline: false,
+        undoableAdjustment: null,
         ...(options.clearCollectionsWhenNotReady ? EMPTY_COLLECTIONS : {}),
       });
       return;
@@ -694,6 +735,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         member,
         session: { kind: "needs_pairing", household: syncDto.household },
         isOffline: false,
+        undoableAdjustment: null,
         ...(options.clearCollectionsWhenNotReady ? EMPTY_COLLECTIONS : {}),
       });
       return;
@@ -944,6 +986,84 @@ export function createAppController(deps: AppControllerDeps): AppController {
     }
   }
 
+  async function executeReversal(target: {
+    readonly entryId: string;
+    readonly kind: PointAdjustmentKind;
+    readonly note: string | null;
+    readonly idempotencyKey: string;
+  }): Promise<boolean> {
+    if (state.session?.kind !== "ready" || currentRawKey === null) {
+      return false;
+    }
+    if (inFlightReversalTargetId === target.entryId) {
+      return false;
+    }
+    if (state.isOffline || !deps.onlineStatus.isOnline()) {
+      setState({ errorMessage: "Reversing an adjustment requires an internet connection." });
+      return false;
+    }
+
+    const epoch = nextEpoch();
+    const rawKey = currentRawKey;
+    const profile = state.session.profile;
+    const previousUndoable = state.undoableAdjustment;
+    const clearingMatchingUndo = previousUndoable?.entryId === target.entryId;
+
+    inFlightReversalTargetId = target.entryId;
+    setState({
+      busy: true,
+      errorMessage: null,
+      ...(clearingMatchingUndo ? { undoableAdjustment: null } : {}),
+    });
+
+    try {
+      const reversalEntryId = deps.createId();
+      const trimmedNote = target.note?.trim() ?? "";
+      const rawReversalNote =
+        trimmedNote.length > 0
+          ? `Undo: ${trimmedNote}`.slice(0, 280)
+          : target.kind === "bonus"
+            ? "Undo bonus"
+            : "Undo deduction";
+      const { note, envelope } = await codec.encryptOptionalNote(
+        rawKey,
+        activityMetaAad(reversalEntryId),
+        rawReversalNote,
+      );
+      const response = await deps.api.reversePointAdjustment(target.entryId, {
+        entryId: reversalEntryId,
+        encryptedMeta: envelope,
+        idempotencyKey: target.idempotencyKey,
+      });
+      const existingWithoutDuplicate = state.activityItems.filter(
+        (item) => item.entry.id !== response.entry.id,
+      );
+      setState({
+        session: { kind: "ready", household: response.household, profile },
+        activityItems: [{ entry: response.entry, note }, ...existingWithoutDuplicate],
+        undoableAdjustment: null,
+      });
+      await syncWorkspaceOrPersistCache(rawKey, response.household.assignerSlot, epoch);
+      return true;
+    } catch (error) {
+      const isConflict = error instanceof ApiHttpError && error.status === 409;
+      const errorPatch: Partial<AppStateSnapshot> = {
+        errorMessage: errorText(error, "Failed to reverse adjustment."),
+      };
+      if (isConflict) {
+        setState({ ...errorPatch, undoableAdjustment: null });
+      } else if (clearingMatchingUndo && isNetworkError(error)) {
+        setState({ ...errorPatch, undoableAdjustment: previousUndoable });
+      } else {
+        setState(errorPatch);
+      }
+      return false;
+    } finally {
+      inFlightReversalTargetId = null;
+      setState({ busy: false });
+    }
+  }
+
   return {
     getState(): AppStateSnapshot {
       return state;
@@ -1069,6 +1189,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
           balance: household.balance,
           timezone: household.timezone,
           pausedAt: household.pausedAt,
+          pinnedRewardId: household.pinnedRewardId,
           version: household.version,
           updatedAt: household.updatedAt,
         },
@@ -1137,7 +1258,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
     },
 
     async switchDevMember(slot: MemberSlot): Promise<void> {
-      setState({ justInitialized: false });
+      setState({ justInitialized: false, undoableAdjustment: null });
       deps.api.setDevMemberOverride(slot);
       await loadAll();
     },
@@ -1296,6 +1417,51 @@ export function createAppController(deps: AppControllerDeps): AppController {
       }
     },
 
+    async pinGoalReward(rewardId: string | null): Promise<boolean> {
+      if (state.session?.kind !== "ready" || currentRawKey === null) {
+        return false;
+      }
+      if (state.isOffline || !deps.onlineStatus.isOnline()) {
+        setState({ errorMessage: "Pinning a goal requires an internet connection." });
+        return false;
+      }
+      const epoch = nextEpoch();
+      const previousSession = state.session;
+      const profile = previousSession.profile;
+      setState({
+        busy: true,
+        errorMessage: null,
+        session: {
+          kind: "ready",
+          household: { ...previousSession.household, pinnedRewardId: rewardId },
+          profile,
+        },
+      });
+      try {
+        const dto = await deps.api.setPinnedReward(rewardId);
+        if (!dto.initialized) {
+          throw new DomainError("INVALID_STATE_TRANSITION", "Household is not initialized.");
+        }
+        if (epoch === requestEpoch) {
+          setState({
+            session: { kind: "ready", household: dto.household, profile },
+          });
+          await persistOfflineCache();
+        }
+        return true;
+      } catch (error) {
+        if (epoch === requestEpoch) {
+          setState({
+            session: previousSession,
+            errorMessage: errorText(error, "Failed to update pinned goal."),
+          });
+        }
+        return false;
+      } finally {
+        setState({ busy: false });
+      }
+    },
+
     async saveQuickNotes(presets: readonly QuickNotePreset[]): Promise<boolean> {
       if (state.session?.kind !== "ready" || currentRawKey === null) {
         return false;
@@ -1384,6 +1550,13 @@ export function createAppController(deps: AppControllerDeps): AppController {
               { entry: response.entry, note: payload.note },
               ...rollback.activityItems,
             ],
+            undoableAdjustment: {
+              entryId: response.entry.id,
+              kind: payload.adjustmentKind,
+              amount: payload.amount,
+              note: payload.note,
+              reversalIdempotencyKey: deps.createId(),
+            },
           });
           await persistOfflineCache();
           const sign = payload.adjustmentKind === "bonus" ? "+" : "-";
@@ -1394,6 +1567,113 @@ export function createAppController(deps: AppControllerDeps): AppController {
           });
         },
       });
+    },
+
+    async undoLastAdjustment(): Promise<boolean> {
+      const target = state.undoableAdjustment;
+      if (target === null) {
+        return false;
+      }
+      return executeReversal({
+        entryId: target.entryId,
+        kind: target.kind,
+        note: target.note,
+        idempotencyKey: target.reversalIdempotencyKey,
+      });
+    },
+
+    async reverseAdjustment(item: DecryptedActivityItem): Promise<boolean> {
+      if (
+        (item.entry.entryType !== "bonus_awarded" && item.entry.entryType !== "points_deducted") ||
+        item.entry.refId !== null
+      ) {
+        return false;
+      }
+      const kind: PointAdjustmentKind =
+        item.entry.entryType === "bonus_awarded" ? "bonus" : "deduction";
+      const idempotencyKey =
+        state.undoableAdjustment?.entryId === item.entry.id
+          ? state.undoableAdjustment.reversalIdempotencyKey
+          : deps.createId();
+      return executeReversal({
+        entryId: item.entry.id,
+        kind,
+        note: item.note,
+        idempotencyKey,
+      });
+    },
+
+    dismissUndoToast(): void {
+      if (state.undoableAdjustment !== null) {
+        setState({ undoableAdjustment: null });
+      }
+    },
+
+    async reactToActivity(entryId: string, reaction: ActivityReaction): Promise<boolean> {
+      if (state.member === null || state.session?.kind !== "ready" || currentRawKey === null) {
+        return false;
+      }
+      if (state.isOffline || !deps.onlineStatus.isOnline()) {
+        setState({ errorMessage: "Reactions require an internet connection." });
+        return false;
+      }
+      const targetItem = state.activityItems.find((item) => item.entry.id === entryId);
+      if (targetItem === undefined) {
+        return false;
+      }
+
+      const memberSlot = state.member.slot;
+      const existing = targetItem.entry.reactions.find((item) => item.memberSlot === memberSlot);
+      const nextReaction: ActivityReaction | null =
+        existing?.reaction === reaction ? null : reaction;
+      const previousReactions = targetItem.entry.reactions;
+      const withoutMine = previousReactions.filter((item) => item.memberSlot !== memberSlot);
+      const optimisticReactions =
+        nextReaction === null
+          ? withoutMine
+          : [...withoutMine, { memberSlot, reaction: nextReaction, updatedAt: nowFn() }];
+
+      setState({
+        errorMessage: null,
+        activityItems: state.activityItems.map((item) =>
+          item.entry.id === entryId
+            ? { ...item, entry: { ...item.entry, reactions: optimisticReactions } }
+            : item,
+        ),
+      });
+
+      const epoch = requestEpoch;
+      try {
+        const response = await deps.api.setActivityReaction(entryId, nextReaction);
+        if (epoch !== requestEpoch) {
+          return true;
+        }
+        setState({
+          session: {
+            kind: "ready",
+            household: {
+              ...state.session.household,
+              version: Math.max(state.session.household.version, response.version),
+            },
+            profile: state.session.profile,
+          },
+          activityItems: state.activityItems.map((item) =>
+            item.entry.id === response.entry.id ? { ...item, entry: response.entry } : item,
+          ),
+        });
+        await persistOfflineCache();
+        return true;
+      } catch (error) {
+        setState({
+          errorMessage: errorText(error, "Failed to save reaction."),
+          activityItems: state.activityItems.map((item) =>
+            item.entry.id === entryId
+              ? { ...item, entry: { ...item.entry, reactions: previousReactions } }
+              : item,
+          ),
+        });
+        return false;
+      }
     },
 
     async swapRoles(balanceMode: RoleSwapBalanceMode): Promise<boolean> {
@@ -1424,6 +1704,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         setState({
           session: { kind: "ready", household: response.household, profile },
           activityItems: mergedActivity,
+          undoableAdjustment: null,
         });
 
         // Refresh quests & shop visibility (e.g. inactive rewards for new assigner) without redundant GET /api/activity!

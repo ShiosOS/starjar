@@ -198,6 +198,7 @@ function createTestHarness() {
         encryptedProfile: req.encryptedProfile,
         timezone: req.timezone,
         pausedAt: null,
+        pinnedRewardId: null,
         version: 1,
         updatedAt: nowMs,
       };
@@ -236,6 +237,25 @@ function createTestHarness() {
       }
       return Promise.resolve({ initialized: true, household: next });
     },
+    setPinnedReward(rewardId): Promise<HouseholdStateDto> {
+      if (backend.household === null) {
+        throw new Error("Household not initialized");
+      }
+      if (rewardId !== null) {
+        const reward = backend.rewards.find((r) => r.id === rewardId && r.active);
+        if (reward === undefined) {
+          return Promise.reject(
+            new ApiHttpError(
+              "Pinned reward must be an active reward.",
+              409,
+              "INVALID_STATE_TRANSITION",
+            ),
+          );
+        }
+      }
+      const next = bumpHousehold(() => ({ pinnedRewardId: rewardId }));
+      return Promise.resolve({ initialized: true, household: next });
+    },
     swapRoles(req) {
       if (backend.household === null) {
         throw new Error("Household not initialized");
@@ -258,6 +278,7 @@ function createTestHarness() {
           refId: null,
           encryptedMeta: null,
           createdAt: nowMs + 1000,
+          reactions: [],
         };
         backend.activity.unshift(resetEntry);
         entries.push(resetEntry);
@@ -273,6 +294,7 @@ function createTestHarness() {
         refId: null,
         encryptedMeta: null,
         createdAt: nowMs + 1000,
+        reactions: [],
       };
       backend.activity.unshift(swapEntry);
       entries.push(swapEntry);
@@ -308,10 +330,92 @@ function createTestHarness() {
         refId: null,
         encryptedMeta: req.encryptedMeta,
         createdAt: nowMs + 1000,
+        reactions: [],
       };
       backend.activity.unshift(entry);
       const next = bumpHousehold(() => ({ balance: nextBalance }));
       return { household: next, entry };
+    },
+    reversePointAdjustment(targetEntryId, req) {
+      backend.replayedIdempotencyKeys.push(req.idempotencyKey);
+      if (backend.household === null) {
+        throw new Error("Household not initialized");
+      }
+      if (backend.member.slot !== backend.household.assignerSlot) {
+        return Promise.reject(
+          new ApiHttpError(
+            "Only the current Assigner can perform this action.",
+            403,
+            "UNAUTHORIZED_ROLE",
+          ),
+        );
+      }
+      const existingReversal = backend.activity.find((item) => item.refId === targetEntryId);
+      if (backend.seenIdempotencyKeys.has(req.idempotencyKey) && existingReversal !== undefined) {
+        return Promise.resolve({ household: backend.household, entry: existingReversal });
+      }
+      const target = backend.activity.find((item) => item.id === targetEntryId);
+      if (
+        target === undefined ||
+        (target.entryType !== "bonus_awarded" && target.entryType !== "points_deducted")
+      ) {
+        return Promise.reject(
+          new ApiHttpError(
+            "Only bonus or deduction entries can be reversed.",
+            409,
+            "INVALID_STATE_TRANSITION",
+          ),
+        );
+      }
+      if (target.refId !== null || existingReversal !== undefined) {
+        return Promise.reject(
+          new ApiHttpError(
+            "This adjustment has already been reversed.",
+            409,
+            "INVALID_STATE_TRANSITION",
+          ),
+        );
+      }
+      backend.seenIdempotencyKeys.add(req.idempotencyKey);
+      const delta = -target.delta;
+      const nextBalance = backend.household.balance + delta;
+      seqCounter += 1;
+      const entry: ActivityEntry = {
+        seq: seqCounter,
+        id: req.entryId,
+        entryType: target.entryType === "bonus_awarded" ? "points_deducted" : "bonus_awarded",
+        delta,
+        balanceAfter: nextBalance,
+        actorSlot: backend.member.slot,
+        refId: target.id,
+        encryptedMeta: req.encryptedMeta,
+        createdAt: nowMs + 1000,
+        reactions: [],
+      };
+      backend.activity.unshift(entry);
+      const next = bumpHousehold(() => ({ balance: nextBalance }));
+      return Promise.resolve({ household: next, entry });
+    },
+    setActivityReaction(entryId, reaction) {
+      if (backend.household === null) {
+        throw new Error("Household not initialized");
+      }
+      const idx = backend.activity.findIndex((item) => item.id === entryId);
+      const existing = backend.activity[idx];
+      if (existing === undefined) {
+        return Promise.reject(
+          new ApiHttpError("Activity entry not found.", 409, "INVALID_STATE_TRANSITION"),
+        );
+      }
+      const next = bumpHousehold(() => ({}));
+      const withoutMine = existing.reactions.filter((r) => r.memberSlot !== backend.member.slot);
+      const nextReactions =
+        reaction === null
+          ? withoutMine
+          : [...withoutMine, { memberSlot: backend.member.slot, reaction, updatedAt: nowMs }];
+      const updated: ActivityEntry = { ...existing, reactions: nextReactions };
+      backend.activity[idx] = updated;
+      return Promise.resolve({ entry: updated, version: next.version });
     },
     listActivity(limit = 30, beforeSeq?: number): Promise<ActivityPageDto> {
       backend.listActivityCalls += 1;
@@ -423,6 +527,7 @@ function createTestHarness() {
         refId: questId,
         encryptedMeta: req.encryptedActivityMeta,
         createdAt: nowMs + 1000,
+        reactions: [],
       };
       backend.activity.unshift(entry);
       const done: QuestSnapshot = {
@@ -459,6 +564,7 @@ function createTestHarness() {
         refId: questId,
         encryptedMeta: req.encryptedActivityMeta,
         createdAt: nowMs + 1000,
+        reactions: [],
       };
       backend.activity.unshift(entry);
       const done: QuestSnapshot = {
@@ -590,6 +696,7 @@ function createTestHarness() {
         refId: makeupId,
         encryptedMeta: req.encryptedActivityMeta,
         createdAt: nowMs + 1000,
+        reactions: [],
       };
       backend.activity.unshift(entry);
       const cleared: MakeupSnapshot = {
@@ -646,7 +753,10 @@ function createTestHarness() {
       return Promise.resolve({ reward, version: next.version });
     },
     updateReward(rewardId, req) {
-      const next = bumpHousehold(() => ({}));
+      const next = bumpHousehold((current) => ({
+        pinnedRewardId:
+          !req.active && current.pinnedRewardId === rewardId ? null : current.pinnedRewardId,
+      }));
       const idx = backend.rewards.findIndex((r) => r.id === rewardId);
       const existing = backend.rewards[idx];
       if (existing === undefined) {
@@ -693,6 +803,7 @@ function createTestHarness() {
         refId: req.redemptionId,
         encryptedMeta: req.encryptedActivityMeta,
         createdAt: nowMs + 1000,
+        reactions: [],
       };
       backend.activity.unshift(entry);
       const updatedReward: RewardSnapshot = {
@@ -714,7 +825,10 @@ function createTestHarness() {
         resolvedAt: null,
       };
       backend.redemptions.unshift(redemption);
-      const next = bumpHousehold(() => ({ balance: nextBalance }));
+      const next = bumpHousehold((current) => ({
+        balance: nextBalance,
+        pinnedRewardId: current.pinnedRewardId === rewardId ? null : current.pinnedRewardId,
+      }));
       return { household: next, reward: updatedReward, redemption, entry };
     },
     fulfillRedemption(redemptionId, req) {
@@ -751,6 +865,7 @@ function createTestHarness() {
         refId: redemptionId,
         encryptedMeta: req.encryptedActivityMeta,
         createdAt: nowMs + 1000,
+        reactions: [],
       };
       backend.activity.unshift(entry);
       const updated: RedemptionSnapshot = {
@@ -2108,6 +2223,199 @@ describe("AppController headless client workflows", () => {
       quietEndMinutes: null,
       timezone: null,
     });
+
+    h.controller.dispose();
+  });
+
+  it("allows earner to pin an active reward goal, rolls back invalid pins, and clears pin on redemption", async () => {
+    const h = createTestHarness();
+    await h.controller.start();
+    await h.controller.initializeHousehold("member_a");
+    const recoveryKey = h.controller.getRecoveryKey() ?? "";
+
+    expect(
+      await h.controller.saveReward(null, {
+        title: "Pick Movie Night",
+        description: "Popcorn included",
+        cost: 50,
+        stockRemaining: null,
+        cooldownHours: null,
+        active: true,
+      }),
+    ).toBe(true);
+    expect(await h.controller.adjustPoints({ kind: "bonus", amount: 50, note: "Great week" })).toBe(
+      true,
+    );
+
+    await h.controller.switchDevMember("member_b");
+    expect(await h.controller.pairWithKeyInput(recoveryKey)).toBe(true);
+
+    const movieReward = h.controller.getState().rewardItems[0];
+    expect(movieReward).toBeDefined();
+    if (movieReward === undefined) {
+      return;
+    }
+
+    expect(await h.controller.pinGoalReward(movieReward.reward.id)).toBe(true);
+    const pinnedSession = h.controller.getState().session;
+    expect(pinnedSession?.kind).toBe("ready");
+    if (pinnedSession?.kind === "ready") {
+      expect(pinnedSession.household.pinnedRewardId).toBe(movieReward.reward.id);
+    }
+
+    expect(await h.controller.pinGoalReward("missing-reward-id")).toBe(false);
+    const afterInvalidPin = h.controller.getState().session;
+    if (afterInvalidPin?.kind === "ready") {
+      expect(afterInvalidPin.household.pinnedRewardId).toBe(movieReward.reward.id);
+    }
+
+    expect(await h.controller.redeemReward(movieReward)).toBe(true);
+    const afterRedeem = h.controller.getState().session;
+    if (afterRedeem?.kind === "ready") {
+      expect(afterRedeem.household.pinnedRewardId).toBeNull();
+      expect(afterRedeem.household.balance).toBe(0);
+    }
+
+    h.controller.dispose();
+  });
+
+  it("tracks undoable bonus/deduct adjustments, restores balance via idempotent undo without double-undo, and supports History reverse", async () => {
+    const h = createTestHarness();
+    await h.controller.start();
+    await h.controller.initializeHousehold("member_a");
+
+    expect(
+      await h.controller.adjustPoints({ kind: "bonus", amount: 50, note: "Helped with dinner" }),
+    ).toBe(true);
+
+    const afterBonus = h.controller.getState();
+    expect(afterBonus.undoableAdjustment).not.toBeNull();
+    expect(afterBonus.undoableAdjustment?.kind).toBe("bonus");
+    expect(afterBonus.undoableAdjustment?.amount).toBe(50);
+    if (afterBonus.session?.kind === "ready") {
+      expect(afterBonus.session.household.balance).toBe(50);
+    }
+
+    const [firstUndo, secondUndo] = await Promise.all([
+      h.controller.undoLastAdjustment(),
+      h.controller.undoLastAdjustment(),
+    ]);
+    expect(firstUndo).toBe(true);
+    expect(secondUndo).toBe(false);
+    expect(await h.controller.undoLastAdjustment()).toBe(false);
+
+    const afterUndo = h.controller.getState();
+    expect(afterUndo.undoableAdjustment).toBeNull();
+    if (afterUndo.session?.kind === "ready") {
+      expect(afterUndo.session.household.balance).toBe(0);
+    }
+    expect(afterUndo.activityItems).toHaveLength(2);
+    expect(afterUndo.activityItems[0]?.entry.entryType).toBe("points_deducted");
+    expect(afterUndo.activityItems[0]?.entry.delta).toBe(-50);
+    expect(afterUndo.activityItems[0]?.entry.refId).toBe(afterUndo.activityItems[1]?.entry.id);
+    expect(afterUndo.activityItems[0]?.note).toBe("Undo: Helped with dinner");
+
+    expect(await h.controller.adjustPoints({ kind: "deduction", amount: 15, note: "" })).toBe(true);
+    expect(h.controller.getState().undoableAdjustment?.kind).toBe("deduction");
+    h.controller.dismissUndoToast();
+    expect(h.controller.getState().undoableAdjustment).toBeNull();
+
+    const deductionItem = h.controller.getState().activityItems[0];
+    expect(deductionItem).toBeDefined();
+    if (deductionItem !== undefined) {
+      expect(await h.controller.reverseAdjustment(deductionItem)).toBe(true);
+      expect(h.controller.getState().activityItems[0]?.note).toBe("Undo deduction");
+      const afterReverseSession = h.controller.getState().session;
+      if (afterReverseSession?.kind === "ready") {
+        expect(afterReverseSession.household.balance).toBe(0);
+      }
+      expect(await h.controller.reverseAdjustment(deductionItem)).toBe(false);
+    }
+
+    h.controller.dispose();
+  });
+
+  it("toggles 1-tap emoji reactions on quest_approved activity entries and updates weeklyRecap locally", async () => {
+    const h = createTestHarness();
+    await h.controller.start();
+    await h.controller.initializeHousehold("member_a");
+    const recoveryKey = h.controller.getRecoveryKey() ?? "";
+
+    expect(h.controller.getState().weeklyRecap.hasActivity).toBe(false);
+
+    expect(
+      await h.controller.saveQuest(null, {
+        title: "Tidy playroom",
+        description: "",
+        points: 20,
+        requiresApproval: true,
+        recurrence: { type: "daily" },
+      }),
+    ).toBe(true);
+    expect(
+      await h.controller.saveReward(null, {
+        title: "Extra Story",
+        description: "",
+        cost: 10,
+        stockRemaining: null,
+        cooldownHours: null,
+        active: true,
+      }),
+    ).toBe(true);
+
+    await h.controller.switchDevMember("member_b");
+    expect(await h.controller.pairWithKeyInput(recoveryKey)).toBe(true);
+    const quest = h.controller.getState().questItems[0];
+    expect(quest).toBeDefined();
+    if (quest !== undefined) {
+      expect(await h.controller.completeQuest(quest, "All clean!")).toBe(true);
+    }
+
+    await h.controller.switchDevMember("member_a");
+    const pending = h.controller.getState().questItems[0];
+    expect(pending).toBeDefined();
+    if (pending !== undefined) {
+      expect(await h.controller.approveQuest(pending, "So proud of you!")).toBe(true);
+    }
+
+    await h.controller.switchDevMember("member_b");
+    const reward = h.controller.getState().rewardItems[0];
+    if (reward !== undefined) {
+      expect(await h.controller.redeemReward(reward)).toBe(true);
+    }
+
+    const syncCallsBeforeReact = h.backend.syncWorkspaceCalls;
+    const approvalEntry = h.controller
+      .getState()
+      .activityItems.find((item) => item.entry.entryType === "quest_approved");
+    expect(approvalEntry).toBeDefined();
+    if (approvalEntry === undefined) {
+      return;
+    }
+
+    expect(await h.controller.reactToActivity(approvalEntry.entry.id, "❤️")).toBe(true);
+    const reactedEntry = h.controller
+      .getState()
+      .activityItems.find((item) => item.entry.id === approvalEntry.entry.id);
+    expect(reactedEntry?.entry.reactions).toHaveLength(1);
+    expect(reactedEntry?.entry.reactions[0]?.memberSlot).toBe("member_b");
+    expect(reactedEntry?.entry.reactions[0]?.reaction).toBe("❤️");
+
+    expect(await h.controller.reactToActivity(approvalEntry.entry.id, "❤️")).toBe(true);
+    const clearedEntry = h.controller
+      .getState()
+      .activityItems.find((item) => item.entry.id === approvalEntry.entry.id);
+    expect(clearedEntry?.entry.reactions).toEqual([]);
+
+    expect(h.backend.syncWorkspaceCalls).toBe(syncCallsBeforeReact);
+
+    const recap = h.controller.getState().weeklyRecap;
+    expect(recap.hasActivity).toBe(true);
+    expect(recap.starsEarned).toBe(20);
+    expect(recap.tasksCompleted).toBe(1);
+    expect(recap.activeStreaks).toBe(1);
+    expect(recap.longestStreak).toBe(1);
+    expect(recap.rewardsEnjoyed).toBe(1);
 
     h.controller.dispose();
   });

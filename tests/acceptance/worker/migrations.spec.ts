@@ -72,10 +72,11 @@ describe("Durable Object SQLite schema_migrations", () => {
     expect(result.beforeTableCount).toBe(0);
     expect(result.afterFirst).toBe(LATEST_SCHEMA_VERSION);
     expect(result.afterSecond).toBe(LATEST_SCHEMA_VERSION);
-    expect(result.appliedCount).toEqual([1, 2, 3]);
+    expect(result.appliedCount).toEqual([1, 2, 3, 4]);
     expect(result.tables).toEqual(
       expect.arrayContaining([
         "activity_entries",
+        "activity_reactions",
         "house_rules",
         "household_state",
         "idempotency_keys",
@@ -171,7 +172,7 @@ describe("Durable Object SQLite schema_migrations", () => {
     expect(result.hasMakeups).toBe(true);
   });
 
-  it("migrates a v2 database to v3 adding paused_at and push quiet hours columns without losing existing rows", async () => {
+  it("migrates a v2 database to v4 adding paused_at, pinned_reward_id, push quiet hours, and activity_reactions without losing existing rows", async () => {
     const stub = env.HOUSEHOLD_DO.get(env.HOUSEHOLD_DO.idFromName("migrations-v2-upgrade"));
     const result = await runInDurableObject(stub, (_instance, state) => {
       state.storage.sql.exec(`
@@ -234,6 +235,7 @@ describe("Durable Object SQLite schema_migrations", () => {
     expect(result.version).toBe(LATEST_SCHEMA_VERSION);
     expect(result.household?.balance).toBe(42);
     expect(result.household?.pausedAt).toBeNull();
+    expect(result.household?.pinnedRewardId).toBeNull();
     expect(result.subscriptions).toHaveLength(1);
     expect(result.subscriptions[0]).toMatchObject({
       id: "sub-v2",
@@ -242,5 +244,77 @@ describe("Durable Object SQLite schema_migrations", () => {
       quietEndMinutes: null,
       timezone: null,
     });
+  });
+
+  it("migrates a v3 database to v4 adding pinned_reward_id and activity_reactions without losing rows", async () => {
+    const stub = env.HOUSEHOLD_DO.get(env.HOUSEHOLD_DO.idFromName("migrations-v3-upgrade"));
+    const result = await runInDurableObject(stub, (_instance, state) => {
+      state.storage.sql.exec(`
+        CREATE TABLE schema_migrations (
+          version INTEGER PRIMARY KEY,
+          applied_at INTEGER NOT NULL
+        );
+        INSERT INTO schema_migrations (version, applied_at) VALUES (1, 1000), (2, 1500), (3, 2000);
+        CREATE TABLE household_state (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          assigner_slot TEXT NOT NULL,
+          balance INTEGER NOT NULL,
+          key_fingerprint TEXT NOT NULL,
+          encrypted_profile TEXT NOT NULL,
+          timezone TEXT NOT NULL,
+          paused_at INTEGER,
+          version INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+        INSERT INTO household_state (
+          id, assigner_slot, balance, key_fingerprint, encrypted_profile, timezone, paused_at, version, updated_at
+        ) VALUES (
+          1, 'member_b', 88, '0123456789abcdef0123456789abcdef',
+          '{"v":1,"iv":"aXY","ct":"Y3Q"}', 'UTC', 2500, 7, 3000
+        );
+        CREATE TABLE activity_entries (
+          seq INTEGER PRIMARY KEY AUTOINCREMENT,
+          id TEXT NOT NULL UNIQUE,
+          entry_type TEXT NOT NULL,
+          delta INTEGER NOT NULL,
+          balance_after INTEGER NOT NULL,
+          actor_slot TEXT NOT NULL,
+          ref_id TEXT,
+          encrypted_meta TEXT,
+          created_at INTEGER NOT NULL
+        );
+        INSERT INTO activity_entries (
+          id, entry_type, delta, balance_after, actor_slot, ref_id, encrypted_meta, created_at
+        ) VALUES (
+          'entry-v3', 'bonus_awarded', 15, 88, 'member_b', NULL, NULL, 2900
+        );
+      `);
+
+      const uow = new SqliteHouseholdUnitOfWork(state.storage);
+      return uow.run((repo) => {
+        const version = state.storage.sql
+          .exec<SchemaVersionRow>(
+            "SELECT COALESCE(MAX(version), 0) AS version FROM schema_migrations",
+          )
+          .one();
+        const household = repo.get()?.toSnapshot() ?? null;
+        repo.setActivityReaction("entry-v3", "member_a", "🎉", 3500);
+        const entry = repo.getActivityEntry("entry-v3");
+        return {
+          version: version.version,
+          household,
+          entry,
+        };
+      });
+    });
+
+    expect(result.version).toBe(LATEST_SCHEMA_VERSION);
+    expect(result.household?.balance).toBe(88);
+    expect(result.household?.pausedAt).toBe(2500);
+    expect(result.household?.pinnedRewardId).toBeNull();
+    expect(result.entry?.id).toBe("entry-v3");
+    expect(result.entry?.reactions).toEqual([
+      { memberSlot: "member_a", reaction: "🎉", updatedAt: 3500 },
+    ]);
   });
 });

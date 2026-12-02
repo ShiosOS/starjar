@@ -17,13 +17,22 @@ import {
   ShieldCheck,
 } from "@lucide/vue";
 import { computed } from "vue";
-import type { DecryptedMakeupItem, DecryptedQuestItem } from "../../application/ports";
+import type {
+  DecryptedActivityItem,
+  DecryptedMakeupItem,
+  DecryptedQuestItem,
+} from "../../application/ports";
+import type {
+  ActivityEntry,
+  ActivityReaction,
+} from "../../../shared/domain/activity/activity-entry";
 import type {
   HouseholdProfile,
   HouseholdSnapshot,
 } from "../../../shared/domain/household/household";
 import type { MemberSlot } from "../../../shared/domain/household/member-slot";
 import { formatRecurrenceSummary } from "../../../shared/domain/quests/recurrence";
+import ActivityReactionBar from "../components/ActivityReactionBar.vue";
 import AppButton from "../components/ui/AppButton.vue";
 import AppCard from "../components/ui/AppCard.vue";
 
@@ -33,6 +42,7 @@ const props = defineProps<{
   profile: HouseholdProfile;
   items: readonly DecryptedQuestItem[];
   makeups: readonly DecryptedMakeupItem[];
+  activityItems: readonly DecryptedActivityItem[];
   loading: boolean;
   busy: boolean;
   offline: boolean;
@@ -51,6 +61,7 @@ const emit = defineEmits<{
   openMakeupDoneNote: [item: DecryptedMakeupItem];
   signOffMakeup: [item: DecryptedMakeupItem];
   openSendBackMakeup: [item: DecryptedMakeupItem];
+  react: [payload: { entryId: string; reaction: ActivityReaction }];
 }>();
 
 const isAssigner = computed(() => props.currentSlot === props.household.assignerSlot);
@@ -66,6 +77,24 @@ const openItems = computed(() => props.items.filter((item) => item.quest.status 
 const completedItems = computed(() =>
   props.items.filter((item) => item.quest.status === "completed"),
 );
+
+const latestApprovalEntryByQuestId = computed(() => {
+  const map = new Map<string, ActivityEntry>();
+  for (const activity of props.activityItems) {
+    if (
+      activity.entry.entryType === "quest_approved" &&
+      activity.entry.refId !== null &&
+      !map.has(activity.entry.refId)
+    ) {
+      map.set(activity.entry.refId, activity.entry);
+    }
+  }
+  return map;
+});
+
+function approvalEntryFor(questId: string): ActivityEntry | undefined {
+  return latestApprovalEntryByQuestId.value.get(questId);
+}
 </script>
 
 <template>
@@ -470,16 +499,24 @@ const completedItems = computed(() =>
             </div>
           </div>
 
-          <p
-            v-if="item.lastApprovalNote !== null"
-            data-testid="quest-approval-note"
-            class="flex items-start gap-1.5 rounded-xl border border-positive/30 bg-positive/10 px-3 py-2 text-xs text-positive"
-          >
-            <Heart class="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            <span class="break-words">
-              <strong>{{ profile.assignerRoleLabel }}:</strong> {{ item.lastApprovalNote }}
-            </span>
-          </p>
+          <div v-if="item.lastApprovalNote !== null" class="space-y-1.5">
+            <p
+              data-testid="quest-approval-note"
+              class="flex items-start gap-1.5 rounded-xl border border-positive/30 bg-positive/10 px-3 py-2 text-xs text-positive"
+            >
+              <Heart class="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span class="break-words">
+                <strong>{{ profile.assignerRoleLabel }}:</strong> {{ item.lastApprovalNote }}
+              </span>
+            </p>
+            <ActivityReactionBar
+              :entry="approvalEntryFor(item.quest.id) ?? null"
+              :current-slot="currentSlot"
+              :profile="profile"
+              :disabled="offline"
+              @react="emit('react', $event)"
+            />
+          </div>
         </li>
       </ul>
     </AppCard>

@@ -34,6 +34,9 @@ function createInMemoryUow(initialHousehold: Household | null): {
       throw new Error("unused");
     },
     listActivity: () => [],
+    getActivityEntry: () => null,
+    hasReversalForEntry: () => false,
+    setActivityReaction: () => undefined,
     listQuests: () => [],
     getQuest: () => null,
     saveQuest: () => undefined,
@@ -116,6 +119,7 @@ describe("Unified runIdempotentCommand", () => {
             refId: null,
             encryptedMeta: null,
             createdAt: 10_000,
+            reactions: [],
           },
         };
       },
@@ -151,6 +155,7 @@ describe("Unified runIdempotentCommand", () => {
           refId: null,
           encryptedMeta: null,
           createdAt: 10_000,
+          reactions: [],
         },
       }),
     });
@@ -174,6 +179,7 @@ describe("Unified runIdempotentCommand", () => {
             refId: null,
             encryptedMeta: null,
             createdAt: 10_600,
+            reactions: [],
           },
         };
       },
@@ -200,6 +206,7 @@ describe("Unified runIdempotentCommand", () => {
             refId: null,
             encryptedMeta: null,
             createdAt: 10_000 + IDEMPOTENCY_TTL_MS + 1,
+            reactions: [],
           },
         };
       },

@@ -43,6 +43,7 @@ describe("Unified HttpApiClient", () => {
                 encryptedProfile: { v: 1, iv: "aXY", ct: "Y3Q" },
                 timezone: "UTC",
                 pausedAt: null,
+                pinnedRewardId: null,
                 version: 2,
                 updatedAt: 2000,
               },
@@ -56,6 +57,7 @@ describe("Unified HttpApiClient", () => {
                 refId: null,
                 encryptedMeta: null,
                 createdAt: 2000,
+                reactions: [],
               },
             }),
             { status: 201 },
@@ -179,6 +181,7 @@ describe("Unified HttpApiClient", () => {
                 encryptedProfile: { v: 1, iv: "aXY", ct: "Y3Q" },
                 timezone: "UTC",
                 pausedAt: null,
+                pinnedRewardId: null,
                 version: 3,
                 updatedAt: 3000,
               },
@@ -240,6 +243,7 @@ describe("Unified HttpApiClient", () => {
                   encryptedProfile: { v: 1, iv: "aXY", ct: "Y3Q" },
                   timezone: "America/Los_Angeles",
                   pausedAt: isPause ? 5000 : null,
+                  pinnedRewardId: null,
                   version: isPause ? 4 : 5,
                   updatedAt: isPause ? 5000 : 6000,
                 },
@@ -321,5 +325,145 @@ describe("Unified HttpApiClient", () => {
         }),
       },
     ]);
+  });
+
+  it("calls setPinnedReward, reversePointAdjustment, and setActivityReaction with expected methods, headers, and schemas", async () => {
+    const captured: { url: string; method: string; headers: Headers; body: string | null }[] = [];
+    const client = createHttpApiClient({
+      storage: null,
+      fetchFn(input, init) {
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        const method = init?.method ?? "GET";
+        const headers = new Headers(init?.headers);
+        const body = typeof init?.body === "string" ? init.body : null;
+        captured.push({ url, method, headers, body });
+
+        if (url === "/api/household/pinned-reward") {
+          const parsedBody: unknown = body !== null ? JSON.parse(body) : null;
+          const rewardId =
+            typeof parsedBody === "object" &&
+            parsedBody !== null &&
+            "rewardId" in parsedBody &&
+            typeof parsedBody.rewardId === "string"
+              ? parsedBody.rewardId
+              : null;
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                initialized: true,
+                household: {
+                  assignerSlot: "member_a",
+                  balance: 35,
+                  keyFingerprint: "11223344556677889900aabbccddeeff",
+                  encryptedProfile: { v: 1, iv: "aXY", ct: "Y3Q" },
+                  timezone: "UTC",
+                  pausedAt: null,
+                  pinnedRewardId: rewardId,
+                  version: 6,
+                  updatedAt: 7000,
+                },
+              }),
+              { status: 200 },
+            ),
+          );
+        }
+
+        if (url === "/api/activity/entry-1/reverse") {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                household: {
+                  assignerSlot: "member_a",
+                  balance: 0,
+                  keyFingerprint: "11223344556677889900aabbccddeeff",
+                  encryptedProfile: { v: 1, iv: "aXY", ct: "Y3Q" },
+                  timezone: "UTC",
+                  pausedAt: null,
+                  pinnedRewardId: null,
+                  version: 7,
+                  updatedAt: 8000,
+                },
+                entry: {
+                  seq: 2,
+                  id: "entry-rev-1",
+                  entryType: "points_deducted",
+                  delta: -50,
+                  balanceAfter: 0,
+                  actorSlot: "member_a",
+                  refId: "entry-1",
+                  encryptedMeta: { v: 1, iv: "aXY", ct: "Y3Q" },
+                  createdAt: 8000,
+                  reactions: [],
+                },
+              }),
+              { status: 201 },
+            ),
+          );
+        }
+
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              entry: {
+                seq: 1,
+                id: "entry-1",
+                entryType: "quest_approved",
+                delta: 15,
+                balanceAfter: 15,
+                actorSlot: "member_a",
+                refId: "quest-1",
+                encryptedMeta: null,
+                createdAt: 6000,
+                reactions: [{ memberSlot: "member_b", reaction: "❤️", updatedAt: 9000 }],
+              },
+              version: 8,
+            }),
+            { status: 200 },
+          ),
+        );
+      },
+    });
+
+    const pinned = await client.setPinnedReward("reward-movie");
+    expect(pinned.initialized).toBe(true);
+    if (pinned.initialized) {
+      expect(pinned.household.pinnedRewardId).toBe("reward-movie");
+    }
+
+    const unpinned = await client.setPinnedReward(null);
+    expect(unpinned.initialized).toBe(true);
+    if (unpinned.initialized) {
+      expect(unpinned.household.pinnedRewardId).toBeNull();
+    }
+
+    const reversed = await client.reversePointAdjustment("entry-1", {
+      entryId: "entry-rev-1",
+      encryptedMeta: { v: 1, iv: "aXY", ct: "Y3Q" },
+      idempotencyKey: "idem-rev-1",
+    });
+    expect(reversed.household.balance).toBe(0);
+    expect(reversed.entry.refId).toBe("entry-1");
+
+    const reacted = await client.setActivityReaction("entry-1", "❤️");
+    expect(reacted.version).toBe(8);
+    expect(reacted.entry.reactions).toEqual([
+      { memberSlot: "member_b", reaction: "❤️", updatedAt: 9000 },
+    ]);
+
+    expect(captured[0]?.method).toBe("PATCH");
+    expect(captured[0]?.url).toBe("/api/household/pinned-reward");
+    expect(captured[0]?.body).toBe(JSON.stringify({ rewardId: "reward-movie" }));
+
+    expect(captured[1]?.method).toBe("PATCH");
+    expect(captured[1]?.body).toBe(JSON.stringify({ rewardId: null }));
+
+    expect(captured[2]?.method).toBe("POST");
+    expect(captured[2]?.url).toBe("/api/activity/entry-1/reverse");
+    expect(captured[2]?.headers.get("Idempotency-Key")).toBe("idem-rev-1");
+
+    expect(captured[3]?.method).toBe("PUT");
+    expect(captured[3]?.url).toBe("/api/activity/entry-1/reaction");
+    expect(captured[3]?.body).toBe(JSON.stringify({ reaction: "❤️" }));
   });
 });

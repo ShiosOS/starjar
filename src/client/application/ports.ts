@@ -1,6 +1,7 @@
 import type { SyncStateDto } from "../../shared/contracts/wire-schemas";
 import type {
   ActivityEntry,
+  ActivityReaction,
   PointAdjustmentKind,
 } from "../../shared/domain/activity/activity-entry";
 import type {
@@ -127,6 +128,25 @@ export interface AdjustPointsResponseDto {
   readonly entry: ActivityEntry;
 }
 
+export interface ReverseAdjustmentRequest {
+  readonly entryId: string;
+  readonly encryptedMeta: CipherEnvelope | null;
+  readonly idempotencyKey: string;
+}
+
+export interface SetActivityReactionResponseDto {
+  readonly entry: ActivityEntry;
+  readonly version: number;
+}
+
+export interface UndoableAdjustment {
+  readonly entryId: string;
+  readonly kind: PointAdjustmentKind;
+  readonly amount: number;
+  readonly note: string | null;
+  readonly reversalIdempotencyKey: string;
+}
+
 export interface SavePushSubscriptionRequest extends QuietHoursConfig {
   readonly endpoint: string;
   readonly p256dh: string;
@@ -150,6 +170,7 @@ export interface ClientApiPort {
     readonly timezone?: string;
   }): Promise<HouseholdStateDto>;
   setPauseMode(paused: boolean): Promise<HouseholdStateDto>;
+  setPinnedReward(rewardId: string | null): Promise<HouseholdStateDto>;
   swapRoles(request: {
     readonly balanceMode: RoleSwapBalanceMode;
     readonly resetEntryId: string;
@@ -163,6 +184,14 @@ export interface ClientApiPort {
     readonly encryptedMeta: CipherEnvelope | null;
     readonly idempotencyKey: string;
   }): Promise<AdjustPointsResponseDto>;
+  reversePointAdjustment(
+    targetEntryId: string,
+    request: ReverseAdjustmentRequest,
+  ): Promise<AdjustPointsResponseDto>;
+  setActivityReaction(
+    entryId: string,
+    reaction: ActivityReaction | null,
+  ): Promise<SetActivityReactionResponseDto>;
   listActivity(limit?: number, beforeSeq?: number): Promise<ActivityPageDto>;
   listQuests(includeArchived?: boolean): Promise<QuestListDto>;
   createQuest(request: {

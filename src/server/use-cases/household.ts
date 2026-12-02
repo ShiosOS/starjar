@@ -44,6 +44,11 @@ export interface SetPauseModeCommand {
   readonly paused: boolean;
 }
 
+export interface SetPinnedRewardCommand {
+  readonly actor: MemberSlot;
+  readonly rewardId: string | null;
+}
+
 export interface SwapRolesCommand {
   readonly actor: MemberSlot;
   readonly balanceMode: RoleSwapBalanceMode;
@@ -174,6 +179,28 @@ export function setPauseMode(
       }
     }
 
+    return { initialized: true, household: household.toSnapshot() };
+  });
+}
+
+export function setPinnedReward(
+  uow: HouseholdUnitOfWork,
+  command: SetPinnedRewardCommand,
+  nowMs: number,
+): HouseholdStateDto {
+  return uow.run((repo) => {
+    const household = requireInitializedHousehold(repo);
+    if (command.rewardId !== null) {
+      const reward = repo.getReward(command.rewardId);
+      if (!reward?.toSnapshot().active) {
+        throw new DomainError(
+          "INVALID_STATE_TRANSITION",
+          "Pinned reward must be an active reward.",
+        );
+      }
+    }
+    household.setPinnedReward(command.rewardId, nowMs);
+    repo.save(household);
     return { initialized: true, household: household.toSnapshot() };
   });
 }
