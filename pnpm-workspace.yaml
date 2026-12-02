@@ -3,3 +3,5 @@ allowBuilds:
   workerd: true
 minimumReleaseAgeExclude:
   - eslint-plugin-vue@10.13.0
+overrides:
+  ws: ">=8.23.0"
