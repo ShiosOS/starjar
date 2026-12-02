@@ -79,6 +79,12 @@ def main() -> None:
             )
             page_a = ctx_a.new_page()
             page_a.on("pageerror", lambda err: errors.append(f"Member A pageerror: {err}"))
+            page_a.on(
+                "console",
+                lambda msg: errors.append(f"Member A CSP error: {msg.text}")
+                if msg.type == "error" and "Content Security Policy" in msg.text
+                else None,
+            )
 
             page_a.goto(BASE_URL, wait_until="networkidle")
             page_a.get_by_test_id("preset-parent_kid").click()
