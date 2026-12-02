@@ -46,6 +46,7 @@ const props = defineProps<{
   profile: HouseholdProfile;
   busy: boolean;
   offline: boolean;
+  readOnly?: boolean;
   errorMessage: string | null;
 }>();
 
@@ -280,12 +281,14 @@ const previewCardStyle = computed<Record<string, string>>(() => {
   return base;
 });
 
+const householdUnavailable = computed<boolean>(() => props.offline || props.readOnly);
+
 const canSubmit = computed<boolean>(
   () =>
     !props.busy &&
     name.value.trim().length > 0 &&
     !hasInvalidHexInput.value &&
-    !(scope.value === "household" && props.offline),
+    !(scope.value === "household" && householdUnavailable.value),
 );
 
 function syncTokens(tokens: ThemePaletteTokens): void {
@@ -418,9 +421,9 @@ function submitForm(): void {
       >
         <div class="rounded-2xl border p-3.5 transition-colors" :style="previewCardStyle">
           <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2">
+            <div class="flex min-w-0 flex-1 items-center gap-2">
               <span
-                class="flex h-8 w-8 items-center justify-center rounded-xl"
+                class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl"
                 :style="{
                   backgroundColor: definition.tokens.accentSoft,
                   color: definition.tokens.warning,
@@ -428,7 +431,7 @@ function submitForm(): void {
               >
                 <HeaderEmblem :emblem="definition.headerEmblem" class="h-4 w-4" />
               </span>
-              <div class="min-w-0">
+              <div class="min-w-0 flex-1">
                 <p
                   class="truncate text-sm font-semibold"
                   :style="{ color: definition.tokens.ink, fontFamily: previewHeadingFont }"
@@ -441,7 +444,7 @@ function submitForm(): void {
               </div>
             </div>
             <span
-              class="rounded-full px-2.5 py-1 text-xs font-bold tabular-nums"
+              class="shrink-0 rounded-full px-2.5 py-1 text-xs font-bold tabular-nums"
               :style="{
                 backgroundColor: definition.tokens.surfaceMuted,
                 color: definition.tokens.ink,
@@ -711,7 +714,7 @@ function submitForm(): void {
             type="button"
             data-testid="theme-scope-household"
             :aria-pressed="scope === 'household'"
-            :disabled="busy || offline"
+            :disabled="busy || householdUnavailable"
             :class="[
               'flex items-center justify-center gap-1.5 rounded-2xl border px-3 py-2.5 text-xs font-semibold transition-colors disabled:opacity-40',
               scope === 'household'
@@ -726,6 +729,9 @@ function submitForm(): void {
         </div>
         <p v-if="offline" class="text-[11px] text-ink-subtle">
           Reconnect to share a theme with your household.
+        </p>
+        <p v-else-if="readOnly === true" class="text-[11px] text-ink-subtle">
+          This Jar is archived. You can still save themes on this device.
         </p>
       </div>
 
@@ -785,7 +791,7 @@ function submitForm(): void {
                   :value="tokenHexInputs[field.key]"
                   :disabled="busy"
                   :class="[
-                    'w-24 rounded-xl border bg-surface-card px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-accent',
+                    'w-24 rounded-xl border bg-surface-card px-2.5 py-1.5 font-mono text-base text-ink outline-none focus:border-accent sm:text-xs',
                     isValidHexColor(tokenHexInputs[field.key])
                       ? 'border-border'
                       : 'border-danger text-danger',
@@ -822,7 +828,7 @@ function submitForm(): void {
           variant="ghost"
           size="sm"
           block
-          :disabled="busy || (editingTheme.scope === 'household' && offline)"
+          :disabled="busy || (editingTheme.scope === 'household' && householdUnavailable)"
           @click="emit('delete', { scope: editingTheme.scope, themeId: editingTheme.id })"
         >
           <Trash2 class="mr-1.5 h-3.5 w-3.5 text-danger" />

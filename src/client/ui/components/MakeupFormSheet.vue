@@ -38,7 +38,9 @@ const canSubmit = computed(
 function handleNumeric(event: Event): void {
   const target = event.target;
   if (target instanceof HTMLInputElement) {
-    pointsRestoredText.value = target.value.replace(/[^0-9]/g, "");
+    const digits = target.value.replace(/[^0-9]/g, "");
+    target.value = digits;
+    pointsRestoredText.value = digits;
   }
 }
 

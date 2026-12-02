@@ -1,5 +1,5 @@
 <script setup lang="ts">
-withDefaults(
+const props = withDefaults(
   defineProps<{
     id: string;
     label: string;
@@ -11,6 +11,7 @@ withDefaults(
     maxlength?: number;
     disabled?: boolean;
     monospace?: boolean;
+    digitsOnly?: boolean;
   }>(),
   {
     type: "text",
@@ -20,6 +21,7 @@ withDefaults(
     maxlength: 120,
     disabled: false,
     monospace: false,
+    digitsOnly: false,
   },
 );
 
@@ -30,6 +32,12 @@ const emit = defineEmits<{
 function handleInput(event: Event): void {
   const target = event.target;
   if (target instanceof HTMLInputElement) {
+    if (props.digitsOnly) {
+      const cleaned = target.value.replace(/\D/g, "").slice(0, props.maxlength);
+      target.value = cleaned;
+      emit("update:modelValue", cleaned);
+      return;
+    }
     emit("update:modelValue", target.value);
   }
 }
@@ -48,7 +56,7 @@ function handleInput(event: Event): void {
       :maxlength="maxlength"
       :disabled="disabled"
       :class="[
-        'w-full rounded-2xl border border-border bg-surface px-3.5 py-2.5 text-ink outline-none placeholder:text-ink-subtle focus:border-accent disabled:opacity-60',
+        'w-full rounded-2xl border border-border bg-surface px-3.5 py-2.5 text-base text-ink outline-none placeholder:text-ink-subtle focus:border-accent disabled:opacity-60 sm:text-sm',
         monospace ? 'font-mono tracking-wide' : '',
       ]"
       @input="handleInput"

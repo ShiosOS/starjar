@@ -16,7 +16,7 @@ import {
   RotateCcw,
   ShieldCheck,
 } from "@lucide/vue";
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import type {
   DecryptedActivityItem,
   DecryptedMakeupItem,
@@ -38,6 +38,7 @@ import AppCard from "../components/ui/AppCard.vue";
 
 const props = defineProps<{
   currentSlot: MemberSlot;
+  currentMemberId?: string;
   household: HouseholdSnapshot;
   profile: HouseholdProfile;
   items: readonly DecryptedQuestItem[];
@@ -63,6 +64,13 @@ const emit = defineEmits<{
   openSendBackMakeup: [item: DecryptedMakeupItem];
   react: [payload: { entryId: string; reaction: ActivityReaction }];
 }>();
+
+const confirmingArchiveId = ref<string | null>(null);
+
+function confirmArchive(questId: string): void {
+  confirmingArchiveId.value = null;
+  emit("archive", questId);
+}
 
 const isAssigner = computed(() => props.currentSlot === props.household.assignerSlot);
 const isPaused = computed(() => props.household.pausedAt !== null);
@@ -317,7 +325,7 @@ function approvalEntryFor(questId: string): ActivityEntry | undefined {
     </AppCard>
 
     <AppCard class="space-y-4">
-      <div class="flex items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2">
           <CheckSquare class="h-4 w-4 text-accent" />
           <h2 class="text-sm font-semibold text-ink">Tasks</h2>
@@ -327,7 +335,7 @@ function approvalEntryFor(questId: string): ActivityEntry | undefined {
             {{ openItems.length }}
           </span>
         </div>
-        <div v-if="isAssigner" class="flex items-center gap-1.5">
+        <div v-if="isAssigner" class="flex flex-wrap items-center gap-1.5">
           <AppButton
             variant="secondary"
             size="sm"
@@ -350,7 +358,11 @@ function approvalEntryFor(questId: string): ActivityEntry | undefined {
         </div>
       </div>
 
-      <p v-if="openItems.length === 0 && !loading" class="py-5 text-center text-xs text-ink-subtle">
+      <div v-if="loading && openItems.length === 0" class="space-y-3" aria-busy="true">
+        <div v-for="n in 3" :key="n" class="h-24 animate-pulse rounded-2xl bg-surface-muted" />
+      </div>
+
+      <p v-else-if="openItems.length === 0" class="py-5 text-center text-xs text-ink-subtle">
         <template v-if="items.length === 0">
           <template v-if="isAssigner">
             No tasks yet. Tap <strong>New Task</strong> to add chores or daily habits.
@@ -369,7 +381,7 @@ function approvalEntryFor(questId: string): ActivityEntry | undefined {
         >
           <div class="flex items-start justify-between gap-3">
             <div class="min-w-0 space-y-1">
-              <p class="text-sm font-semibold text-ink">{{ item.payload.title }}</p>
+              <p class="text-sm font-semibold break-words text-ink">{{ item.payload.title }}</p>
               <p
                 v-if="item.payload.description.length > 0"
                 class="text-xs leading-relaxed break-words text-ink-muted"
@@ -421,25 +433,40 @@ function approvalEntryFor(questId: string): ActivityEntry | undefined {
               </span>
             </div>
 
-            <div v-if="isAssigner" class="flex items-center gap-1">
-              <AppButton
-                variant="ghost"
-                size="sm"
-                :aria-label="`Edit ${item.payload.title}`"
-                :disabled="busy || offline"
-                @click="emit('openEdit', item)"
-              >
-                <Pencil class="h-3.5 w-3.5" />
-              </AppButton>
-              <AppButton
-                variant="ghost"
-                size="sm"
-                :aria-label="`Archive ${item.payload.title}`"
-                :disabled="busy || offline"
-                @click="emit('archive', item.quest.id)"
-              >
-                <Archive class="h-3.5 w-3.5 text-danger" />
-              </AppButton>
+            <div v-if="isAssigner" class="ml-auto flex items-center gap-1">
+              <template v-if="confirmingArchiveId === item.quest.id">
+                <AppButton
+                  variant="danger"
+                  size="sm"
+                  :disabled="busy || offline"
+                  @click="confirmArchive(item.quest.id)"
+                >
+                  Archive
+                </AppButton>
+                <AppButton variant="ghost" size="sm" @click="confirmingArchiveId = null">
+                  Cancel
+                </AppButton>
+              </template>
+              <template v-else>
+                <AppButton
+                  variant="ghost"
+                  size="sm"
+                  :aria-label="`Edit ${item.payload.title}`"
+                  :disabled="busy || offline"
+                  @click="emit('openEdit', item)"
+                >
+                  <Pencil class="h-3.5 w-3.5" />
+                </AppButton>
+                <AppButton
+                  variant="ghost"
+                  size="sm"
+                  :aria-label="`Archive ${item.payload.title}`"
+                  :disabled="busy || offline"
+                  @click="confirmingArchiveId = item.quest.id"
+                >
+                  <Archive class="h-3.5 w-3.5 text-danger" />
+                </AppButton>
+              </template>
             </div>
             <AppButton
               v-else
@@ -516,6 +543,7 @@ function approvalEntryFor(questId: string): ActivityEntry | undefined {
             <ActivityReactionBar
               :entry="approvalEntryFor(item.quest.id) ?? null"
               :current-slot="currentSlot"
+              :current-member-id="currentMemberId"
               :profile="profile"
               :disabled="offline"
               @react="emit('react', $event)"

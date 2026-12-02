@@ -72,7 +72,12 @@ const canSubmit = computed(
 
 function sanitizeDigits(event: Event): string | null {
   const target = event.target;
-  return target instanceof HTMLInputElement ? target.value.replace(/[^0-9]/g, "") : null;
+  if (target instanceof HTMLInputElement) {
+    const digits = target.value.replace(/[^0-9]/g, "");
+    target.value = digits;
+    return digits;
+  }
+  return null;
 }
 
 function handleCostInput(event: Event): void {
@@ -98,6 +103,7 @@ function handleCooldownInput(event: Event): void {
 
 function submitForm(): void {
   if (
+    !canSubmit.value ||
     parsedCost.value === null ||
     parsedStock.value === "invalid" ||
     parsedCooldown.value === "invalid"

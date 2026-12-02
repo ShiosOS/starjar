@@ -21,6 +21,7 @@ const active = ref(false);
 let stream: MediaStream | null = null;
 let rafId: number | null = null;
 let canvas: HTMLCanvasElement | null = null;
+let unmounted = false;
 
 function stopCamera(): void {
   active.value = false;
@@ -36,8 +37,12 @@ function stopCamera(): void {
   }
 }
 
+function isUnmounted(): boolean {
+  return unmounted;
+}
+
 function isScanning(): boolean {
-  return active.value;
+  return active.value && !isUnmounted();
 }
 
 function scheduleNextFrame(): void {
@@ -95,10 +100,17 @@ async function scanNextFrame(): Promise<void> {
 async function startCamera(): Promise<void> {
   cameraError.value = null;
   try {
-    stream = await window.navigator.mediaDevices.getUserMedia({
+    const acquired = await window.navigator.mediaDevices.getUserMedia({
       video: { facingMode: { ideal: "environment" } },
       audio: false,
     });
+    if (isUnmounted()) {
+      for (const track of acquired.getTracks()) {
+        track.stop();
+      }
+      return;
+    }
+    stream = acquired;
     const video = videoRef.value;
     if (video === null) {
       stopCamera();
@@ -106,11 +118,17 @@ async function startCamera(): Promise<void> {
     }
     video.srcObject = stream;
     await video.play();
+    if (isUnmounted()) {
+      stopCamera();
+      return;
+    }
     active.value = true;
     scheduleNextFrame();
   } catch (_error) {
-    cameraError.value =
-      "Camera access is unavailable. You can paste the Recovery Key below instead.";
+    if (!isUnmounted()) {
+      cameraError.value =
+        "Camera access is unavailable. You can paste the Backup Code below instead.";
+    }
     stopCamera();
   }
 }
@@ -120,6 +138,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  unmounted = true;
   stopCamera();
 });
 </script>

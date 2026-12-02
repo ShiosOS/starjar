@@ -58,6 +58,7 @@ function parseTimeStringToMinutes(value: string): number | null {
 const props = defineProps<{
   profile: HouseholdProfile;
   jars?: readonly DecryptedJarSummaryItem[];
+  offline?: boolean;
 }>();
 
 const { controller, browserPush } = useApp();
@@ -86,6 +87,10 @@ const discreetSavedMessage = ref<string | null>(null);
 
 const pushSupported = browserPush.isSupported();
 const availableJars = computed(() => props.jars ?? []);
+const pushActionsDisabled = computed(() => pushBusy.value || props.offline);
+const pushPrefsDisabled = computed(
+  () => pushActionsDisabled.value || activeSubscription.value === null,
+);
 const showPerJarMute = computed(
   () =>
     activeSubscription.value !== null &&
@@ -126,9 +131,9 @@ function buildQuietHoursConfig(): QuietHoursConfig {
 async function persistPushPreferences(
   nextEvents: readonly NotificationEventType[],
   successMessage: string,
-): Promise<void> {
+): Promise<boolean> {
   if (activeSubscription.value === null) {
-    return;
+    return false;
   }
   pushBusy.value = true;
   errorMessage.value = null;
@@ -142,8 +147,10 @@ async function persistPushPreferences(
       quietHours: buildQuietHoursConfig(),
     });
     statusMessage.value = successMessage;
+    return true;
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : "Failed to update preferences.";
+    return false;
   } finally {
     pushBusy.value = false;
   }
@@ -193,6 +200,9 @@ async function loadState(): Promise<void> {
 }
 
 async function handleEnablePush(): Promise<void> {
+  if (props.offline) {
+    return;
+  }
   if (pushConfig.value.vapidPublicKey === null) {
     errorMessage.value = "Push alerts are not configured on this server yet.";
     return;
@@ -222,13 +232,20 @@ async function handleEnablePush(): Promise<void> {
 }
 
 async function handleDisablePush(): Promise<void> {
+  if (props.offline) {
+    return;
+  }
   pushBusy.value = true;
   errorMessage.value = null;
   statusMessage.value = null;
   try {
-    const endpoint = await browserPush.unsubscribe();
-    if (endpoint !== null) {
-      await controller.removePushSubscription(endpoint);
+    const currentEndpoint = activeSubscription.value?.endpoint ?? null;
+    if (currentEndpoint !== null) {
+      await controller.removePushSubscription(currentEndpoint);
+    }
+    const unsubscribedEndpoint = await browserPush.unsubscribe();
+    if (unsubscribedEndpoint !== null && unsubscribedEndpoint !== currentEndpoint) {
+      await controller.removePushSubscription(unsubscribedEndpoint);
     }
     activeSubscription.value = null;
     mutedJarIds.value = [];
@@ -242,17 +259,22 @@ async function handleDisablePush(): Promise<void> {
 }
 
 async function toggleEvent(eventType: NotificationEventType): Promise<void> {
-  const exists = enabledEvents.value.includes(eventType);
-  const next = exists
-    ? enabledEvents.value.filter((item) => item !== eventType)
-    : [...enabledEvents.value, eventType];
+  if (pushPrefsDisabled.value) {
+    return;
+  }
+  const previous = enabledEvents.value;
+  const exists = previous.includes(eventType);
+  const next = exists ? previous.filter((item) => item !== eventType) : [...previous, eventType];
   enabledEvents.value = next;
 
-  await persistPushPreferences(next, "Notification preferences saved.");
+  const ok = await persistPushPreferences(next, "Notification preferences saved.");
+  if (!ok) {
+    enabledEvents.value = previous;
+  }
 }
 
 async function handleToggleJarMute(jarId: string): Promise<void> {
-  if (activeSubscription.value === null) {
+  if (activeSubscription.value === null || pushActionsDisabled.value) {
     return;
   }
   pushBusy.value = true;
@@ -273,7 +295,11 @@ async function handleToggleJarMute(jarId: string): Promise<void> {
 }
 
 async function handleToggleQuietHours(): Promise<void> {
-  const nextEnabled = !quietHoursEnabled.value;
+  if (pushPrefsDisabled.value) {
+    return;
+  }
+  const previousEnabled = quietHoursEnabled.value;
+  const nextEnabled = !previousEnabled;
   quietHoursEnabled.value = nextEnabled;
   if (nextEnabled) {
     if (parseTimeStringToMinutes(quietStart.value) === null) {
@@ -284,20 +310,26 @@ async function handleToggleQuietHours(): Promise<void> {
     }
     deviceTimezone.value = controller.detectTimezone();
   }
-  await persistPushPreferences(
+  const ok = await persistPushPreferences(
     enabledEvents.value,
     nextEnabled ? "Quiet Hours saved for this device." : "Quiet Hours turned off for this device.",
   );
+  if (!ok) {
+    quietHoursEnabled.value = previousEnabled;
+  }
 }
 
 async function handleQuietHoursTimeChange(): Promise<void> {
-  if (!quietHoursEnabled.value) {
+  if (!quietHoursEnabled.value || pushPrefsDisabled.value) {
     return;
   }
   await persistPushPreferences(enabledEvents.value, "Quiet Hours saved for this device.");
 }
 
 async function handleSendTestPush(): Promise<void> {
+  if (pushActionsDisabled.value) {
+    return;
+  }
   pushBusy.value = true;
   errorMessage.value = null;
   statusMessage.value = null;
@@ -314,7 +346,7 @@ async function handleSendTestPush(): Promise<void> {
   }
 }
 
-async function handleSaveDiscreet(): Promise<void> {
+async function handleSaveDiscreet(): Promise<boolean> {
   discreetBusy.value = true;
   errorMessage.value = null;
   discreetSavedMessage.value = null;
@@ -330,11 +362,25 @@ async function handleSaveDiscreet(): Promise<void> {
     discreetSavedMessage.value = saved.enabled
       ? "Discreet lock screen saved for this device."
       : "Full notification preview restored for this device.";
+    return true;
   } catch (error) {
     errorMessage.value =
       error instanceof Error ? error.message : "Failed to save discreet settings.";
+    return false;
   } finally {
     discreetBusy.value = false;
+  }
+}
+
+async function handleToggleDiscreet(): Promise<void> {
+  if (discreetBusy.value) {
+    return;
+  }
+  const previous = discreetEnabled.value;
+  discreetEnabled.value = !previous;
+  const ok = await handleSaveDiscreet();
+  if (!ok) {
+    discreetEnabled.value = previous;
   }
 }
 
@@ -348,7 +394,7 @@ onMounted(() => {
     <div class="flex items-center justify-between gap-2">
       <div class="flex items-center gap-2">
         <Bell class="h-4 w-4 text-accent" />
-        <h2 class="text-sm font-semibold text-ink">Notifications</h2>
+        <h3 class="text-sm font-semibold text-ink">Notifications</h3>
       </div>
       <span
         v-if="activeSubscription !== null"
@@ -387,18 +433,28 @@ onMounted(() => {
         <AppButton
           v-if="activeSubscription === null"
           size="sm"
-          :disabled="pushBusy || !pushSupported || !pushConfig.configured"
+          :disabled="pushActionsDisabled || !pushSupported || !pushConfig.configured"
           @click="handleEnablePush"
         >
           <Bell class="mr-1.5 h-3.5 w-3.5" />
           {{ pushBusy ? "Enabling..." : "Enable Notifications" }}
         </AppButton>
         <template v-else>
-          <AppButton size="sm" variant="secondary" :disabled="pushBusy" @click="handleSendTestPush">
+          <AppButton
+            size="sm"
+            variant="secondary"
+            :disabled="pushActionsDisabled"
+            @click="handleSendTestPush"
+          >
             <Send class="mr-1.5 h-3.5 w-3.5" />
             Send Test Alert
           </AppButton>
-          <AppButton size="sm" variant="ghost" :disabled="pushBusy" @click="handleDisablePush">
+          <AppButton
+            size="sm"
+            variant="ghost"
+            :disabled="pushActionsDisabled"
+            @click="handleDisablePush"
+          >
             <BellOff class="mr-1.5 h-3.5 w-3.5" />
             Turn Off
           </AppButton>
@@ -406,8 +462,8 @@ onMounted(() => {
       </div>
 
       <p v-if="!pushConfig.configured" class="text-xs text-ink-subtle">
-        Push alerts are not enabled on this server yet. Quiet Hours and discreet lock screen
-        settings below still apply on this device.
+        Push alerts are not enabled on this server yet. Discreet lock screen preferences below still
+        apply on this device.
       </p>
 
       <div class="space-y-2 border-t border-border pt-3">
@@ -417,10 +473,10 @@ onMounted(() => {
             v-for="eventType in SUBSCRIBABLE_NOTIFICATION_EVENTS"
             :key="eventType"
             type="button"
-            :disabled="pushBusy"
+            :disabled="pushPrefsDisabled"
             :aria-pressed="enabledEvents.includes(eventType)"
             :class="[
-              'rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
+              'rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50',
               enabledEvents.includes(eventType)
                 ? 'border-accent bg-accent-soft text-accent'
                 : 'border-border bg-surface text-ink-subtle hover:text-ink',
@@ -462,7 +518,7 @@ onMounted(() => {
               :data-testid="`mute-jar-toggle-${item.jar.id}`"
               :aria-label="`Mute alerts for ${jarDisplayLabel(item)}`"
               :aria-checked="mutedJarIds.includes(item.jar.id)"
-              :disabled="pushBusy"
+              :disabled="pushActionsDisabled"
               :class="[
                 'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-50',
                 mutedJarIds.includes(item.jar.id) ? 'bg-accent' : 'bg-border',
@@ -495,7 +551,7 @@ onMounted(() => {
             data-testid="quiet-hours-toggle"
             aria-label="Toggle Quiet Hours"
             :aria-checked="quietHoursEnabled"
-            :disabled="pushBusy"
+            :disabled="pushPrefsDisabled"
             :class="[
               'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-50',
               quietHoursEnabled ? 'bg-accent' : 'bg-border',
@@ -520,8 +576,8 @@ onMounted(() => {
                 v-model="quietStart"
                 type="time"
                 data-testid="quiet-start-input"
-                :disabled="pushBusy"
-                class="w-full rounded-2xl border border-border bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-accent disabled:opacity-50"
+                :disabled="pushPrefsDisabled"
+                class="w-full rounded-2xl border border-border bg-surface px-3 py-2 text-base text-ink outline-none focus:border-accent disabled:opacity-50 sm:text-sm"
                 @change="handleQuietHoursTimeChange"
               />
             </label>
@@ -532,8 +588,8 @@ onMounted(() => {
                 v-model="quietEnd"
                 type="time"
                 data-testid="quiet-end-input"
-                :disabled="pushBusy"
-                class="w-full rounded-2xl border border-border bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-accent disabled:opacity-50"
+                :disabled="pushPrefsDisabled"
+                class="w-full rounded-2xl border border-border bg-surface px-3 py-2 text-base text-ink outline-none focus:border-accent disabled:opacity-50 sm:text-sm"
                 @change="handleQuietHoursTimeChange"
               />
             </label>
@@ -558,11 +614,12 @@ onMounted(() => {
             role="switch"
             aria-label="Toggle Discreet Lock Screen"
             :aria-checked="discreetEnabled"
+            :disabled="discreetBusy"
             :class="[
-              'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors',
+              'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-50',
               discreetEnabled ? 'bg-accent' : 'bg-border',
             ]"
-            @click="discreetEnabled = !discreetEnabled"
+            @click="handleToggleDiscreet"
           >
             <span
               :class="[

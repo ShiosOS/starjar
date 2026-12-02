@@ -6,7 +6,7 @@ import AppButton from "./ui/AppButton.vue";
 import AppCard from "./ui/AppCard.vue";
 import AppInput from "./ui/AppInput.vue";
 
-defineProps<{
+const props = defineProps<{
   config: PrivacyLockConfig;
   busy: boolean;
 }>();
@@ -33,7 +33,7 @@ function submitPin(): void {
   }
   emit("enablePin", {
     pin: pinDraft.value,
-    blurOnBackground: true,
+    blurOnBackground: props.config.pinEnabled ? props.config.blurOnBackground : true,
   });
   pinDraft.value = "";
   localError.value = null;
@@ -45,7 +45,7 @@ function submitPin(): void {
     <div class="flex items-center justify-between gap-2">
       <div class="flex items-center gap-2">
         <Lock class="h-4 w-4 text-accent" />
-        <h2 class="text-sm font-semibold text-ink">On-Device Privacy Lock</h2>
+        <h3 class="text-sm font-semibold text-ink">On-Device Privacy Lock</h3>
       </div>
       <span
         v-if="config.pinEnabled"
@@ -105,6 +105,7 @@ function submitPin(): void {
         placeholder="••••"
         :maxlength="4"
         :disabled="busy"
+        digits-only
         @update:model-value="handlePinInput"
       />
 

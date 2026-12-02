@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Copy, Moon, Palette, Pencil, Plus, Smartphone, Sun, Trash2, Users } from "@lucide/vue";
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import {
   resolveBuiltInThemeDefinition,
   type ActiveThemeSelection,
@@ -32,6 +32,17 @@ const emit = defineEmits<{
   openRemixTheme: [theme: SavedCustomTheme];
   deleteCustomTheme: [payload: { scope: CustomThemeScope; themeId: string }];
 }>();
+
+const confirmingDeleteKey = ref<string | null>(null);
+
+function themeKey(item: SavedCustomTheme): string {
+  return `${item.scope}:${item.id}`;
+}
+
+function confirmDelete(item: SavedCustomTheme): void {
+  confirmingDeleteKey.value = null;
+  emit("deleteCustomTheme", { scope: item.scope, themeId: item.id });
+}
 
 interface PresetOption {
   readonly preset: ThemePreset;
@@ -107,7 +118,7 @@ function isHouseholdActionDisabled(item: SavedCustomTheme): boolean {
   <AppCard class="space-y-4">
     <div class="flex items-center gap-2">
       <Palette class="h-4 w-4 text-accent" />
-      <h2 class="text-sm font-semibold text-ink">Appearance</h2>
+      <h3 class="text-sm font-semibold text-ink">Appearance</h3>
     </div>
     <p class="text-xs leading-relaxed text-ink-subtle">
       Saved per device and synced with your mobile browser bar color.
@@ -201,7 +212,7 @@ function isHouseholdActionDisabled(item: SavedCustomTheme): boolean {
       <ul v-else class="space-y-2">
         <li
           v-for="item in allCustomThemes"
-          :key="`${item.scope}:${item.id}`"
+          :key="themeKey(item)"
           data-testid="custom-theme-item"
           :class="[
             'flex items-center justify-between gap-2 rounded-2xl border px-3 py-2.5 transition-colors',
@@ -245,33 +256,48 @@ function isHouseholdActionDisabled(item: SavedCustomTheme): boolean {
           </button>
 
           <div class="flex shrink-0 items-center gap-1">
-            <button
-              type="button"
-              :aria-label="`Edit ${item.payload.name}`"
-              :disabled="isHouseholdActionDisabled(item)"
-              class="flex h-8 w-8 items-center justify-center rounded-xl text-ink-subtle transition hover:bg-surface-muted hover:text-ink disabled:opacity-40"
-              @click="emit('openEditTheme', item)"
-            >
-              <Pencil class="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              :aria-label="`Remix ${item.payload.name}`"
-              :disabled="busy"
-              class="flex h-8 w-8 items-center justify-center rounded-xl text-ink-subtle transition hover:bg-surface-muted hover:text-ink disabled:opacity-40"
-              @click="emit('openRemixTheme', item)"
-            >
-              <Copy class="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              :aria-label="`Delete ${item.payload.name}`"
-              :disabled="isHouseholdActionDisabled(item)"
-              class="flex h-8 w-8 items-center justify-center rounded-xl text-ink-subtle transition hover:bg-danger-soft hover:text-danger disabled:opacity-40"
-              @click="emit('deleteCustomTheme', { scope: item.scope, themeId: item.id })"
-            >
-              <Trash2 class="h-3.5 w-3.5" />
-            </button>
+            <template v-if="confirmingDeleteKey === themeKey(item)">
+              <AppButton
+                variant="danger"
+                size="sm"
+                :disabled="isHouseholdActionDisabled(item)"
+                @click="confirmDelete(item)"
+              >
+                Delete
+              </AppButton>
+              <AppButton variant="ghost" size="sm" @click="confirmingDeleteKey = null">
+                Cancel
+              </AppButton>
+            </template>
+            <template v-else>
+              <button
+                type="button"
+                :aria-label="`Edit ${item.payload.name}`"
+                :disabled="isHouseholdActionDisabled(item)"
+                class="flex h-8 w-8 items-center justify-center rounded-xl text-ink-subtle transition hover:bg-surface-muted hover:text-ink disabled:opacity-40"
+                @click="emit('openEditTheme', item)"
+              >
+                <Pencil class="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                :aria-label="`Remix ${item.payload.name}`"
+                :disabled="busy"
+                class="flex h-8 w-8 items-center justify-center rounded-xl text-ink-subtle transition hover:bg-surface-muted hover:text-ink disabled:opacity-40"
+                @click="emit('openRemixTheme', item)"
+              >
+                <Copy class="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                :aria-label="`Delete ${item.payload.name}`"
+                :disabled="isHouseholdActionDisabled(item)"
+                class="flex h-8 w-8 items-center justify-center rounded-xl text-ink-subtle transition hover:bg-danger-soft hover:text-danger disabled:opacity-40"
+                @click="confirmingDeleteKey = themeKey(item)"
+              >
+                <Trash2 class="h-3.5 w-3.5" />
+              </button>
+            </template>
           </div>
         </li>
       </ul>

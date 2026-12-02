@@ -118,7 +118,9 @@ const canSubmit = computed(
 function sanitizeDigits(event: Event): string | null {
   const target = event.target;
   if (target instanceof HTMLInputElement) {
-    return target.value.replace(/[^0-9]/g, "");
+    const digits = target.value.replace(/[^0-9]/g, "");
+    target.value = digits;
+    return digits;
   }
   return null;
 }
@@ -146,7 +148,7 @@ function toggleWeekday(day: WeekdayNumber): void {
 }
 
 function submitForm(): void {
-  if (parsedPoints.value === null || builtRecurrence.value === null) {
+  if (!canSubmit.value || parsedPoints.value === null || builtRecurrence.value === null) {
     return;
   }
   emit("submit", {
@@ -187,7 +189,7 @@ function submitForm(): void {
           maxlength="500"
           :disabled="busy"
           placeholder="Put everything away neatly"
-          class="w-full rounded-2xl border border-border bg-surface px-3.5 py-2.5 text-base text-ink outline-none placeholder:text-ink-subtle focus:border-accent"
+          class="w-full rounded-2xl border border-border bg-surface px-3.5 py-2.5 text-base text-ink outline-none placeholder:text-ink-subtle focus:border-accent sm:text-sm"
         />
       </label>
 
@@ -213,7 +215,7 @@ function submitForm(): void {
         </div>
         <input
           id="quest-points"
-          aria-label="Quest Points"
+          aria-label="Task Points"
           type="text"
           inputmode="numeric"
           :value="pointsText"
@@ -225,14 +227,14 @@ function submitForm(): void {
 
       <div class="space-y-2">
         <span class="block text-xs font-medium text-ink-muted">Schedule</span>
-        <div class="grid grid-cols-5 gap-1">
+        <div class="grid grid-cols-3 gap-1.5 sm:grid-cols-5 sm:gap-1">
           <button
             v-for="opt in RECURRENCE_OPTIONS"
             :key="opt.value"
             type="button"
             :data-testid="`recurrence-${opt.value}`"
             :class="[
-              'rounded-xl border px-1 py-2 text-xs font-semibold transition',
+              'rounded-xl border px-1.5 py-2 text-xs font-semibold transition',
               recurrenceType === opt.value
                 ? 'border-accent bg-accent-soft text-ink'
                 : 'border-border bg-surface text-ink-muted',
@@ -327,9 +329,7 @@ function submitForm(): void {
 
       <div class="space-y-2">
         <AppButton type="submit" variant="primary" block :disabled="!canSubmit">
-          {{
-            busy ? "Encrypting & Saving..." : editingItem === null ? "Create Quest" : "Save Quest"
-          }}
+          {{ busy ? "Saving..." : editingItem === null ? "Create Task" : "Save Task" }}
         </AppButton>
 
         <AppButton
@@ -342,7 +342,7 @@ function submitForm(): void {
           @click="emit('archive', editingItem.quest.id)"
         >
           <Archive class="mr-1.5 h-3.5 w-3.5 text-danger" />
-          <span class="text-danger">Archive Quest</span>
+          <span class="text-danger">Archive Task</span>
         </AppButton>
       </div>
     </form>

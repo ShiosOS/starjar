@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Minus, Pencil, Plus, ScrollText, Trash2 } from "@lucide/vue";
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import type {
   HouseholdProfile,
   HouseholdSnapshot,
@@ -29,11 +29,17 @@ const emit = defineEmits<{
 }>();
 
 const isAssigner = computed(() => props.currentSlot === props.household.assignerSlot);
+const confirmingDeleteId = ref<string | null>(null);
+
+function confirmDelete(ruleId: string): void {
+  confirmingDeleteId.value = null;
+  emit("delete", ruleId);
+}
 </script>
 
 <template>
   <AppCard class="space-y-4">
-    <div class="flex items-center justify-between gap-2">
+    <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-2">
         <ScrollText class="h-4 w-4 text-accent" />
         <h2 class="text-sm font-semibold text-ink">House Rules</h2>
@@ -55,7 +61,11 @@ const isAssigner = computed(() => props.currentSlot === props.household.assigner
       </AppButton>
     </div>
 
-    <p v-if="items.length === 0 && !loading" class="py-5 text-center text-xs text-ink-subtle">
+    <div v-if="loading && items.length === 0" class="space-y-3" aria-busy="true">
+      <div v-for="n in 3" :key="n" class="h-20 animate-pulse rounded-2xl bg-surface-muted" />
+    </div>
+
+    <p v-else-if="items.length === 0" class="py-5 text-center text-xs text-ink-subtle">
       <template v-if="isAssigner">
         No house rules yet. Tap <strong>New Rule</strong> to add shared household expectations.
       </template>
@@ -71,7 +81,7 @@ const isAssigner = computed(() => props.currentSlot === props.household.assigner
       >
         <div class="flex items-start justify-between gap-3">
           <div class="min-w-0 space-y-1">
-            <p class="text-sm font-semibold text-ink">{{ item.payload.title }}</p>
+            <p class="text-sm font-semibold break-words text-ink">{{ item.payload.title }}</p>
             <p
               v-if="item.payload.detail.length > 0"
               class="text-xs leading-relaxed break-words text-ink-muted"
@@ -105,7 +115,7 @@ const isAssigner = computed(() => props.currentSlot === props.household.assigner
           v-if="isAssigner"
           class="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-2.5"
         >
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
             <AppButton
               variant="secondary"
               size="sm"
@@ -130,25 +140,40 @@ const isAssigner = computed(() => props.currentSlot === props.household.assigner
             </AppButton>
           </div>
 
-          <div class="flex items-center gap-1">
-            <AppButton
-              variant="ghost"
-              size="sm"
-              :aria-label="`Edit ${item.payload.title}`"
-              :disabled="busy || offline"
-              @click="emit('openEdit', item)"
-            >
-              <Pencil class="h-3.5 w-3.5" />
-            </AppButton>
-            <AppButton
-              variant="ghost"
-              size="sm"
-              :aria-label="`Remove ${item.payload.title}`"
-              :disabled="busy || offline"
-              @click="emit('delete', item.rule.id)"
-            >
-              <Trash2 class="h-3.5 w-3.5 text-danger" />
-            </AppButton>
+          <div class="ml-auto flex items-center gap-1">
+            <template v-if="confirmingDeleteId === item.rule.id">
+              <AppButton
+                variant="danger"
+                size="sm"
+                :disabled="busy || offline"
+                @click="confirmDelete(item.rule.id)"
+              >
+                Remove
+              </AppButton>
+              <AppButton variant="ghost" size="sm" @click="confirmingDeleteId = null">
+                Cancel
+              </AppButton>
+            </template>
+            <template v-else>
+              <AppButton
+                variant="ghost"
+                size="sm"
+                :aria-label="`Edit ${item.payload.title}`"
+                :disabled="busy || offline"
+                @click="emit('openEdit', item)"
+              >
+                <Pencil class="h-3.5 w-3.5" />
+              </AppButton>
+              <AppButton
+                variant="ghost"
+                size="sm"
+                :aria-label="`Remove ${item.payload.title}`"
+                :disabled="busy || offline"
+                @click="confirmingDeleteId = item.rule.id"
+              >
+                <Trash2 class="h-3.5 w-3.5 text-danger" />
+              </AppButton>
+            </template>
           </div>
         </div>
       </li>

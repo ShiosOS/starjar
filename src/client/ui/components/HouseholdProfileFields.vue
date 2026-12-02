@@ -24,7 +24,12 @@ const selectedPreset = ref<HouseholdPresetId | null>(null);
 function applyPreset(preset: HouseholdPreset): void {
   selectedPreset.value = preset.id;
   if (preset.profile !== null) {
-    emit("update:modelValue", { ...preset.profile });
+    emit("update:modelValue", {
+      ...preset.profile,
+      ...(props.modelValue.quickNotes !== undefined
+        ? { quickNotes: props.modelValue.quickNotes }
+        : {}),
+    });
   }
 }
 

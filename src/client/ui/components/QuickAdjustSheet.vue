@@ -35,6 +35,7 @@ const amountText = ref("10");
 const note = ref("");
 
 const editingPresets = ref(false);
+const effectiveEditingPresets = computed(() => !props.offline && editingPresets.value);
 const newPresetKind = ref<PointAdjustmentKind>("bonus");
 const newPresetAmountText = ref("5");
 const newPresetLabel = ref("");
@@ -72,14 +73,18 @@ const projectedBalance = computed(() => {
 function handleAmountInput(event: Event): void {
   const target = event.target;
   if (target instanceof HTMLInputElement) {
-    amountText.value = target.value.replace(/[^0-9]/g, "");
+    const digits = target.value.replace(/[^0-9]/g, "");
+    target.value = digits;
+    amountText.value = digits;
   }
 }
 
 function handleNewPresetAmountInput(event: Event): void {
   const target = event.target;
   if (target instanceof HTMLInputElement) {
-    newPresetAmountText.value = target.value.replace(/[^0-9]/g, "");
+    const digits = target.value.replace(/[^0-9]/g, "");
+    target.value = digits;
+    newPresetAmountText.value = digits;
   }
 }
 
@@ -95,11 +100,17 @@ function applyQuickNote(preset: QuickNotePreset): void {
 }
 
 function removePreset(presetId: string): void {
+  if (props.busy || props.offline) {
+    return;
+  }
   const next = quickNotes.value.filter((preset) => preset.id !== presetId);
   emit("savePresets", next);
 }
 
 function addPreset(): void {
+  if (!canAddPreset.value) {
+    return;
+  }
   const amount = parsedNewPresetAmount.value;
   const label = newPresetLabel.value.trim();
   if (amount === null || label.length === 0) {
@@ -119,7 +130,7 @@ function addPreset(): void {
 }
 
 function submitForm(): void {
-  if (parsedAmount.value === null) {
+  if (props.busy || parsedAmount.value === null) {
     return;
   }
   emit("submit", {
@@ -144,7 +155,8 @@ function modeButtonClass(target: PointAdjustmentKind): string {
         <div class="flex items-center justify-between gap-2">
           <span class="inline-flex items-center gap-1.5 text-xs font-semibold text-ink">
             <Sparkles class="h-3.5 w-3.5 text-accent" />
-            Quick Notes
+            <span>Quick Notes</span>
+            <span class="font-normal text-ink-subtle">&middot; 1-tap</span>
           </span>
           <button
             type="button"
@@ -153,7 +165,7 @@ function modeButtonClass(target: PointAdjustmentKind): string {
             :disabled="busy || offline"
             @click="editingPresets = !editingPresets"
           >
-            {{ editingPresets ? "Done" : "Edit" }}
+            {{ effectiveEditingPresets ? "Done" : "Edit" }}
           </button>
         </div>
 
@@ -166,7 +178,7 @@ function modeButtonClass(target: PointAdjustmentKind): string {
             <button
               type="button"
               data-testid="quick-note-chip"
-              :disabled="busy || editingPresets"
+              :disabled="busy || effectiveEditingPresets"
               class="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-ink transition hover:bg-accent-soft/60 disabled:opacity-70"
               @click="applyQuickNote(preset)"
             >
@@ -181,11 +193,11 @@ function modeButtonClass(target: PointAdjustmentKind): string {
               <span>{{ preset.label }}</span>
             </button>
             <button
-              v-if="editingPresets"
+              v-if="effectiveEditingPresets"
               type="button"
               :aria-label="`Remove ${preset.label}`"
-              :disabled="busy"
-              class="border-l border-border px-2 py-1.5 text-ink-subtle transition hover:bg-danger/10 hover:text-danger"
+              :disabled="busy || offline"
+              class="border-l border-border px-2 py-1.5 text-ink-subtle transition hover:bg-danger/10 hover:text-danger disabled:opacity-50"
               @click="removePreset(preset.id)"
             >
               <X class="h-3 w-3" />
@@ -195,7 +207,7 @@ function modeButtonClass(target: PointAdjustmentKind): string {
         <p v-else class="text-xs text-ink-subtle">No quick notes yet. Tap Edit to add shortcuts.</p>
 
         <div
-          v-if="editingPresets"
+          v-if="effectiveEditingPresets"
           class="space-y-2 border-t border-border pt-2.5"
           data-testid="quick-notes-editor"
         >
@@ -229,8 +241,8 @@ function modeButtonClass(target: PointAdjustmentKind): string {
               type="text"
               inputmode="numeric"
               :value="newPresetAmountText"
-              :disabled="busy"
-              class="w-16 rounded-xl border border-border bg-surface-card px-2 py-1.5 text-center text-xs font-bold text-ink tabular-nums outline-none focus:border-accent"
+              :disabled="busy || offline"
+              class="w-16 rounded-xl border border-border bg-surface-card px-2 py-1.5 text-center text-base font-bold text-ink tabular-nums outline-none focus:border-accent sm:text-xs"
               @input="handleNewPresetAmountInput"
             />
           </div>
@@ -241,8 +253,8 @@ function modeButtonClass(target: PointAdjustmentKind): string {
               type="text"
               placeholder="e.g. Unloaded dishwasher"
               :maxlength="HOUSEHOLD_PROFILE_LIMITS.quickNoteLabel"
-              :disabled="busy"
-              class="min-w-0 flex-1 rounded-xl border border-border bg-surface-card px-3 py-1.5 text-xs text-ink outline-none placeholder:text-ink-subtle focus:border-accent"
+              :disabled="busy || offline"
+              class="min-w-0 flex-1 rounded-xl border border-border bg-surface-card px-3 py-1.5 text-base text-ink outline-none placeholder:text-ink-subtle focus:border-accent sm:text-xs"
             />
             <AppButton
               type="button"

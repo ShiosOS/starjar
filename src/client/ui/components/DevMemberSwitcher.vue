@@ -25,7 +25,7 @@ function segmentClass(slot: MemberSlot): string {
 
 <template>
   <AppCard tone="warning" compact aria-label="Local development member switcher">
-    <div class="flex items-center justify-between gap-2">
+    <div class="flex flex-wrap items-center justify-between gap-2">
       <span class="text-xs font-medium tracking-wide text-warning uppercase"> Local Dev Mode </span>
       <div class="inline-flex rounded-xl bg-surface p-1">
         <button

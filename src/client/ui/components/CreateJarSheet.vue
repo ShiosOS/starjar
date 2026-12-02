@@ -36,9 +36,7 @@ const eligibleMembers = computed(() =>
   ),
 );
 
-const earnerMode = ref<"existing" | "email">(
-  eligibleMembers.value.length > 0 ? "existing" : "email",
-);
+const earnerMode = ref<"existing" | "email">("existing");
 const selectedEarnerId = ref<string>(eligibleMembers.value[0]?.id ?? "");
 const earnerEmail = ref("");
 const selectedCoOrganizerIds = ref<readonly string[]>([]);
@@ -97,6 +95,9 @@ function handleEarnerSelectionChange(event: Event): void {
 }
 
 function handleSubmit(): void {
+  if (!canSubmit.value) {
+    return;
+  }
   const mode = effectiveEarnerMode.value;
   const earnerId = effectiveEarnerId.value;
   const parsedEmail = parseMemberEmail(earnerEmail.value);
@@ -193,10 +194,11 @@ function handleSubmit(): void {
         >
           <select
             id="create-jar-earner-select"
+            aria-label="Select Earner"
             data-testid="create-jar-earner-select"
             :value="effectiveEarnerId"
             :disabled="busy"
-            class="w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-ink outline-none focus:border-accent"
+            class="w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-base text-ink outline-none focus:border-accent sm:text-sm"
             @change="handleEarnerSelectionChange"
           >
             <option v-for="member in eligibleMembers" :key="member.id" :value="member.id">
@@ -259,9 +261,10 @@ function handleSubmit(): void {
         <select
           id="copy-from-jar-select"
           v-model="sourceJarId"
+          aria-label="Copy tasks, rules, or rewards from an existing Jar"
           data-testid="copy-from-jar-select"
           :disabled="busy"
-          class="w-full rounded-xl border border-border bg-surface-card px-3 py-2 text-xs text-ink outline-none focus:border-accent"
+          class="w-full rounded-xl border border-border bg-surface-card px-3 py-2 text-base text-ink outline-none focus:border-accent sm:text-xs"
         >
           <option value="">Start fresh</option>
           <option v-for="jarItem in copyableJars" :key="jarItem.jar.id" :value="jarItem.jar.id">

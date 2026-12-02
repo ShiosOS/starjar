@@ -10,6 +10,7 @@ import {
   type HouseholdSnapshot,
 } from "../../../shared/domain/household/household";
 import type { MemberSlot } from "../../../shared/domain/household/member-slot";
+import type { JarRole } from "../../../shared/domain/jars/jar";
 import type {
   ThemeHeaderEmblem,
   ThemeMode,
@@ -22,6 +23,8 @@ import AppCard from "./ui/AppCard.vue";
 const props = withDefaults(
   defineProps<{
     currentSlot: MemberSlot;
+    jarRole?: JarRole | undefined;
+    currentMemberEmail?: string | undefined;
     household: HouseholdSnapshot;
     profile: HouseholdProfile;
     liveConnected: boolean;
@@ -32,6 +35,8 @@ const props = withDefaults(
     mode?: ThemeMode;
   }>(),
   {
+    jarRole: undefined,
+    currentMemberEmail: undefined,
     emblem: "star",
     mode: "dark",
   },
@@ -45,10 +50,19 @@ const isAssigner = computed(() => props.currentSlot === props.household.assigner
 const inDebt = computed(() => props.household.balance < 0);
 const isPaused = computed(() => props.household.pausedAt !== null);
 
-const activeMemberName = computed(() => memberDisplayName(props.profile, props.currentSlot));
-const activeRoleLabel = computed(() =>
-  roleLabelForMember(props.profile, props.household.assignerSlot, props.currentSlot),
-);
+const activeMemberName = computed(() => {
+  if (props.jarRole === "organizer") {
+    const emailPrefix = props.currentMemberEmail?.split("@")[0]?.trim();
+    return emailPrefix !== undefined && emailPrefix.length > 0 ? emailPrefix : "Co-Organizer";
+  }
+  return memberDisplayName(props.profile, props.currentSlot);
+});
+const activeRoleLabel = computed(() => {
+  if (props.jarRole === "organizer") {
+    return "Co-Organizer";
+  }
+  return roleLabelForMember(props.profile, props.household.assignerSlot, props.currentSlot);
+});
 const earnerName = computed(() => earnerDisplayName(props.profile, props.household.assignerSlot));
 const showConnectionPill = computed(() => props.offline || !props.liveConnected);
 
@@ -60,7 +74,10 @@ const goalProgressPercent = computed(() => {
   if (props.pinnedGoal === null || props.pinnedGoal.reward.cost <= 0) {
     return 0;
   }
-  return Math.min(100, Math.round((goalClampedBalance.value / props.pinnedGoal.reward.cost) * 100));
+  if (goalReady.value) {
+    return 100;
+  }
+  return Math.min(99, Math.round((goalClampedBalance.value / props.pinnedGoal.reward.cost) * 100));
 });
 </script>
 
@@ -68,13 +85,13 @@ const goalProgressPercent = computed(() => {
   <AppCard data-starjar-hero class="space-y-4">
     <div class="flex items-start justify-between gap-3">
       <div class="min-w-0 flex-1">
-        <p class="text-xs font-medium text-ink-subtle">
+        <p class="truncate text-xs font-medium text-ink-subtle">
           <template v-if="activeMemberName === activeRoleLabel">
             {{ activeMemberName }}
           </template>
           <template v-else> {{ activeMemberName }} &middot; {{ activeRoleLabel }} </template>
         </p>
-        <p class="mt-1 flex items-baseline gap-2">
+        <p class="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
           <span
             data-testid="balance-value"
             :class="[

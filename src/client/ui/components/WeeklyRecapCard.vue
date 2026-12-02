@@ -20,7 +20,7 @@ defineProps<{
       <span class="text-xs text-ink-subtle">Last {{ recap.windowDays }} days</span>
     </div>
 
-    <div class="grid grid-cols-2 gap-2.5">
+    <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
       <div class="rounded-2xl border border-border bg-surface px-3 py-2.5">
         <p class="flex items-center gap-1.5 text-xs text-ink-subtle">
           <Sparkles class="h-3.5 w-3.5 text-positive" />

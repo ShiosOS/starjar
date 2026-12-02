@@ -13,6 +13,7 @@ import type { MemberSlot } from "../../../shared/domain/household/member-slot";
 const props = defineProps<{
   entry: ActivityEntry | null;
   currentSlot: MemberSlot;
+  currentMemberId?: string | undefined;
   profile: HouseholdProfile;
   disabled: boolean;
 }>();
@@ -28,8 +29,9 @@ function reactorsFor(entry: ActivityEntry, emoji: ActivityReaction): readonly Me
 }
 
 function hasMyReaction(entry: ActivityEntry, emoji: ActivityReaction): boolean {
+  const myId = props.currentMemberId ?? props.currentSlot;
   return entry.reactions.some(
-    (record) => record.memberSlot === props.currentSlot && record.reaction === emoji,
+    (record) => (record.memberId ?? record.memberSlot) === myId && record.reaction === emoji,
   );
 }
 

@@ -56,7 +56,12 @@ const canSubmit = computed(() => {
 
 function digitsOnly(event: Event): string | null {
   const target = event.target;
-  return target instanceof HTMLInputElement ? target.value.replace(/[^0-9]/g, "") : null;
+  if (target instanceof HTMLInputElement) {
+    const digits = target.value.replace(/[^0-9]/g, "");
+    target.value = digits;
+    return digits;
+  }
+  return null;
 }
 
 function handleAmountInput(event: Event): void {
@@ -195,7 +200,7 @@ function submitForm(): void {
             inputmode="numeric"
             :value="makeupPointsRestoredText"
             :disabled="busy"
-            class="w-full rounded-2xl border border-border bg-surface-card px-3 py-2 text-center text-sm font-bold text-ink tabular-nums outline-none focus:border-accent"
+            class="w-full rounded-2xl border border-border bg-surface-card px-3 py-2 text-center text-base font-bold text-ink tabular-nums outline-none focus:border-accent sm:text-sm"
             @input="handleRestoredInput"
           />
           <span class="block text-xs text-ink-subtle">

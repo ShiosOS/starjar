@@ -93,8 +93,11 @@ function redeemBlockReason(item: DecryptedRewardItem): string | null {
         >
           <div class="flex items-start justify-between gap-3">
             <div class="min-w-0 space-y-1">
-              <p class="text-sm font-semibold text-ink">{{ item.snapshot.title }}</p>
-              <p v-if="item.snapshot.description.length > 0" class="text-xs text-ink-muted">
+              <p class="text-sm font-semibold break-words text-ink">{{ item.snapshot.title }}</p>
+              <p
+                v-if="item.snapshot.description.length > 0"
+                class="text-xs break-words text-ink-muted"
+              >
                 {{ item.snapshot.description }}
               </p>
             </div>
@@ -131,7 +134,7 @@ function redeemBlockReason(item: DecryptedRewardItem): string | null {
     </AppCard>
 
     <AppCard class="space-y-4">
-      <div class="flex items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2">
           <ShoppingBag class="h-4 w-4 text-accent" />
           <h2 class="text-sm font-semibold text-ink">Rewards Shop</h2>
@@ -153,7 +156,15 @@ function redeemBlockReason(item: DecryptedRewardItem): string | null {
         </AppButton>
       </div>
 
-      <p v-if="rewards.length === 0 && !loading" class="py-5 text-center text-xs text-ink-subtle">
+      <div
+        v-if="loading && rewards.length === 0"
+        class="grid grid-cols-1 gap-3 md:grid-cols-2"
+        aria-busy="true"
+      >
+        <div v-for="n in 4" :key="n" class="h-28 animate-pulse rounded-2xl bg-surface-muted" />
+      </div>
+
+      <p v-else-if="rewards.length === 0" class="py-5 text-center text-xs text-ink-subtle">
         <template v-if="isAssigner">
           No rewards in the shop yet. Tap <strong>New Reward</strong> to add treats and perks.
         </template>
@@ -163,17 +174,20 @@ function redeemBlockReason(item: DecryptedRewardItem): string | null {
         </template>
       </p>
 
-      <ul v-else class="space-y-3">
+      <ul v-else class="grid grid-cols-1 gap-3 md:grid-cols-2">
         <li
           v-for="item in rewards"
           :key="item.reward.id"
           data-testid="reward-item"
           :data-pinned="isPinnedGoal(item.reward.id)"
-          :class="['sj-reward-ticket space-y-3 p-3.5', !item.reward.active ? 'opacity-75' : '']"
+          :class="[
+            'sj-reward-ticket flex flex-col justify-between gap-3 p-3.5',
+            !item.reward.active ? 'opacity-75' : '',
+          ]"
         >
           <div class="flex items-start justify-between gap-3">
             <div class="min-w-0 space-y-1">
-              <p class="text-sm font-semibold text-ink">
+              <p class="text-sm font-semibold break-words text-ink">
                 {{ item.payload.title }}
                 <span
                   v-if="!item.reward.active"

@@ -64,7 +64,7 @@ onMounted(() => {
         />
         <div
           v-else
-          class="flex h-48 w-48 items-center justify-center text-xs font-medium text-surface"
+          class="flex h-48 w-48 items-center justify-center rounded-xl bg-surface-muted text-xs font-medium text-ink-muted"
         >
           Generating QR...
         </div>

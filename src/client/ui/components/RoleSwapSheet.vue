@@ -82,7 +82,7 @@ function submitSwap(): void {
             <p class="text-sm font-semibold text-ink">Keep current balance</p>
             <p class="mt-0.5 text-xs text-ink-subtle">
               Carry over {{ household.balance }} {{ profile.currencyEmoji }}
-              {{ profile.currencyName }} and log a role swap in Activity.
+              {{ profile.currencyName }} and log a role swap in History.
             </p>
           </div>
         </button>

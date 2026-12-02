@@ -39,6 +39,9 @@ const profileDraft = ref<HouseholdProfile>({ ...DEFAULT_HOUSEHOLD_PROFILE });
 const recoveryInput = ref("");
 
 function submitInit(): void {
+  if (props.busy) {
+    return;
+  }
   emit("initialize", {
     assignerSlot: assignerSlot.value,
     profile: { ...profileDraft.value },
@@ -46,6 +49,9 @@ function submitInit(): void {
 }
 
 function submitPair(): void {
+  if (props.busy || recoveryInput.value.trim().length === 0) {
+    return;
+  }
   emit("pair", recoveryInput.value);
 }
 

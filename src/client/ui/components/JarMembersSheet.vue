@@ -186,9 +186,10 @@ function handleSelectCandidate(event: Event): void {
         <form class="space-y-2.5" @submit.prevent="handleAddSubmit">
           <select
             v-if="effectiveAddMode === 'existing'"
+            aria-label="Select person to add as Co-Organizer"
             :value="effectiveMemberId"
             :disabled="busy || offline"
-            class="w-full rounded-xl border border-border bg-surface px-3 py-2 text-xs text-ink outline-none focus:border-accent"
+            class="w-full rounded-xl border border-border bg-surface px-3 py-2 text-base text-ink outline-none focus:border-accent sm:text-xs"
             @change="handleSelectCandidate"
           >
             <option

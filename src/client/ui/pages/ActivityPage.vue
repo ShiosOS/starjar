@@ -134,9 +134,9 @@ function titleForType(type: ActivityType): string {
     case "points_deducted":
       return "Points Deducted";
     case "quest_completed":
-      return "Quest Completed";
+      return "Task Completed";
     case "quest_approved":
-      return "Quest Approved";
+      return "Task Approved";
     case "reward_redeemed":
       return "Reward Redeemed";
     case "reward_refunded":
@@ -210,12 +210,22 @@ function formatDelta(type: ActivityType, delta: number): string {
           <History class="h-4 w-4 text-accent" />
           <h2 class="text-sm font-semibold text-ink">History</h2>
         </div>
-        <AppButton variant="ghost" size="sm" :disabled="loading" @click="emit('refresh')">
+        <AppButton
+          variant="ghost"
+          size="sm"
+          aria-label="Refresh history"
+          :disabled="loading"
+          @click="emit('refresh')"
+        >
           <RefreshCw :class="['h-3.5 w-3.5', loading ? 'animate-spin' : '']" />
         </AppButton>
       </div>
 
-      <p v-if="items.length === 0 && !loading" class="py-6 text-center text-xs text-ink-subtle">
+      <div v-if="loading && items.length === 0" class="space-y-3" aria-busy="true">
+        <div v-for="n in 4" :key="n" class="h-16 animate-pulse rounded-2xl bg-surface-muted" />
+      </div>
+
+      <p v-else-if="items.length === 0" class="py-6 text-center text-xs text-ink-subtle">
         No history yet. Completed tasks, bonuses, deductions, and rewards will show up here.
       </p>
 
@@ -263,6 +273,7 @@ function formatDelta(type: ActivityType, delta: number): string {
             <ActivityReactionBar
               :entry="item.entry"
               :current-slot="currentSlot"
+              :current-member-id="currentMemberId"
               :profile="profile"
               :disabled="offline || readOnly === true"
               @react="emit('react', $event)"
