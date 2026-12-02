@@ -2,6 +2,7 @@
 import {
   ArrowLeftRight,
   Download,
+  Eye,
   KeyRound,
   Pause,
   Shield,
@@ -59,6 +60,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   saveProfile: [profile: HouseholdProfile];
   togglePause: [paused: boolean];
+  enterPreview: [];
   openRoleSwap: [];
   openJarMembers: [];
   openAdminMembers: [];
@@ -122,17 +124,28 @@ function submitProfile(): void {
           <p class="mt-0.5 text-sm font-semibold text-ink">{{ currentEarnerName }}</p>
         </div>
       </div>
-      <AppButton
-        v-if="isAssigner && canSwapRoles"
-        variant="secondary"
-        size="sm"
-        data-testid="swap-roles-button"
-        :disabled="editDisabled"
-        @click="emit('openRoleSwap')"
-      >
-        <ArrowLeftRight class="mr-1.5 h-3.5 w-3.5" />
-        Swap Roles
-      </AppButton>
+      <div v-if="isAssigner" class="flex flex-wrap items-center gap-2">
+        <AppButton
+          variant="secondary"
+          size="sm"
+          data-testid="view-as-earner-button"
+          @click="emit('enterPreview')"
+        >
+          <Eye class="mr-1.5 h-3.5 w-3.5" />
+          View as {{ profile.earnerRoleLabel }}
+        </AppButton>
+        <AppButton
+          v-if="canSwapRoles"
+          variant="secondary"
+          size="sm"
+          data-testid="swap-roles-button"
+          :disabled="editDisabled"
+          @click="emit('openRoleSwap')"
+        >
+          <ArrowLeftRight class="mr-1.5 h-3.5 w-3.5" />
+          Swap Roles
+        </AppButton>
+      </div>
     </AppCard>
 
     <AppCard
