@@ -88,7 +88,7 @@ describe("Unified HttpApiClient", () => {
         ),
     });
 
-    await expect(errorClient.getHouseholdState()).rejects.toThrow("Assigner only.");
+    await expect(errorClient.syncWorkspace()).rejects.toThrow("Assigner only.");
 
     const corruptClient = createHttpApiClient({
       storage: null,
@@ -97,5 +97,65 @@ describe("Unified HttpApiClient", () => {
     });
 
     await expect(corruptClient.getCurrentMember()).rejects.toThrow(/Unexpected response format/);
+  });
+
+  it("calls GET /api/sync with optional query params and validates syncStateDtoSchema", async () => {
+    const requestedUrls: string[] = [];
+    const client = createHttpApiClient({
+      storage: null,
+      fetchFn(input) {
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        requestedUrls.push(url);
+        if (url === "/api/sync") {
+          return Promise.resolve(
+            new Response(JSON.stringify({ initialized: false }), { status: 200 }),
+          );
+        }
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              initialized: true,
+              household: {
+                assignerSlot: "member_a",
+                balance: 10,
+                keyFingerprint: "11223344556677889900aabbccddeeff",
+                encryptedProfile: { v: 1, iv: "aXY", ct: "Y3Q" },
+                timezone: "UTC",
+                version: 3,
+                updatedAt: 3000,
+              },
+              quests: [],
+              rules: [],
+              makeups: [],
+              rewards: [],
+              redemptions: [],
+              activity: { entries: [], hasMore: false },
+            }),
+            { status: 200 },
+          ),
+        );
+      },
+    });
+
+    const uninit = await client.syncWorkspace();
+    expect(uninit).toEqual({ initialized: false });
+
+    const synced = await client.syncWorkspace({
+      includeArchivedQuests: true,
+      includeClearedMakeups: true,
+      includeInactiveRewards: true,
+      activityLimit: 30,
+    });
+    expect(synced.initialized).toBe(true);
+    if (synced.initialized) {
+      expect(synced.household.version).toBe(3);
+      expect(synced.activity.hasMore).toBe(false);
+    }
+
+    expect(requestedUrls).toEqual([
+      "/api/sync",
+      "/api/sync?includeArchived=true&includeCleared=true&includeInactive=true&activityLimit=30",
+    ]);
   });
 });

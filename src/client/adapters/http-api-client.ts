@@ -22,6 +22,7 @@ import {
   rewardMutationDtoSchema,
   shopDtoSchema,
   swapRolesResponseSchema,
+  syncStateDtoSchema,
 } from "../../shared/contracts/wire-schemas";
 import {
   parseMemberSlot,
@@ -49,6 +50,8 @@ import type {
   RewardMutationDto,
   ShopDto,
   SwapRolesResponseDto,
+  SyncStateDto,
+  SyncWorkspaceOptions,
 } from "../application/ports";
 
 const DEV_MEMBER_STORAGE_KEY = "starjar:dev-member";
@@ -188,12 +191,26 @@ export function createHttpApiClient(options: HttpApiClientOptions = {}): ClientA
       });
     },
 
-    getHouseholdState(): Promise<HouseholdStateDto> {
+    syncWorkspace(options: SyncWorkspaceOptions = {}): Promise<SyncStateDto> {
+      const params = new URLSearchParams();
+      if (options.includeArchivedQuests === true) {
+        params.set("includeArchived", "true");
+      }
+      if (options.includeClearedMakeups === true) {
+        params.set("includeCleared", "true");
+      }
+      if (options.includeInactiveRewards === true) {
+        params.set("includeInactive", "true");
+      }
+      if (options.activityLimit !== undefined) {
+        params.set("activityLimit", String(options.activityLimit));
+      }
+      const query = params.toString();
       return requestJson({
         method: "GET",
-        path: "/api/household",
-        schema: householdStateDtoSchema,
-        fallbackError: "Failed to load household state.",
+        path: query.length > 0 ? `/api/sync?${query}` : "/api/sync",
+        schema: syncStateDtoSchema,
+        fallbackError: "Failed to sync household state.",
       });
     },
 

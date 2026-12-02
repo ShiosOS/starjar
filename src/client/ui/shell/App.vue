@@ -59,54 +59,54 @@ const { controller, state } = provideAppController({
   qrDecoder: props.qrDecoder,
 });
 
-const activeTab = ref<AppTab>("tasks");
-const adjustSheetOpen = ref(false);
-const adjustSheetKind = ref<PointAdjustmentKind>("bonus");
-const adjustSheetKey = ref(0);
-const roleSwapSheetOpen = ref(false);
-const roleSwapSheetKey = ref(0);
-const questSheetOpen = ref(false);
-const questSheetKey = ref(0);
-const editingQuest = ref<DecryptedQuestItem | null>(null);
-const questActionSheetOpen = ref(false);
-const questActionSheetKey = ref(0);
-const questActionMode = ref<"complete" | "approve" | "reject">("complete");
-const questActionItem = ref<DecryptedQuestItem | null>(null);
-const ruleSheetOpen = ref(false);
-const ruleSheetKey = ref(0);
-const editingRule = ref<DecryptedHouseRuleItem | null>(null);
-const ruleSlipSheetOpen = ref(false);
-const ruleSlipSheetKey = ref(0);
-const slipRuleItem = ref<DecryptedHouseRuleItem | null>(null);
-const makeupFormSheetOpen = ref(false);
-const makeupFormSheetKey = ref(0);
-const makeupActionSheetOpen = ref(false);
-const makeupActionSheetKey = ref(0);
-const makeupActionMode = ref<"done" | "send_back">("done");
-const makeupActionItem = ref<DecryptedMakeupItem | null>(null);
-const rewardSheetOpen = ref(false);
-const rewardSheetKey = ref(0);
-const editingReward = ref<DecryptedRewardItem | null>(null);
-const resolveSheetOpen = ref(false);
-const resolveSheetKey = ref(0);
-const resolveSheetMode = ref<"fulfill" | "refund">("fulfill");
-const resolveSheetItem = ref<DecryptedRedemptionItem | null>(null);
+type ActiveSheetInput =
+  | { readonly kind: "adjust"; readonly initialKind: PointAdjustmentKind }
+  | { readonly kind: "role_swap" }
+  | { readonly kind: "quest_form"; readonly editing: DecryptedQuestItem | null }
+  | {
+      readonly kind: "quest_action";
+      readonly mode: "complete" | "approve" | "reject";
+      readonly item: DecryptedQuestItem;
+    }
+  | { readonly kind: "rule_form"; readonly editing: DecryptedHouseRuleItem | null }
+  | { readonly kind: "rule_slip"; readonly item: DecryptedHouseRuleItem }
+  | { readonly kind: "makeup_form" }
+  | {
+      readonly kind: "makeup_action";
+      readonly mode: "done" | "send_back";
+      readonly item: DecryptedMakeupItem;
+    }
+  | { readonly kind: "reward_form"; readonly editing: DecryptedRewardItem | null }
+  | {
+      readonly kind: "redemption_resolve";
+      readonly mode: "fulfill" | "refund";
+      readonly item: DecryptedRedemptionItem;
+    };
 
-function closeAllSheets(): void {
-  adjustSheetOpen.value = false;
-  roleSwapSheetOpen.value = false;
-  questSheetOpen.value = false;
-  questActionSheetOpen.value = false;
-  ruleSheetOpen.value = false;
-  ruleSlipSheetOpen.value = false;
-  makeupFormSheetOpen.value = false;
-  makeupActionSheetOpen.value = false;
-  rewardSheetOpen.value = false;
-  resolveSheetOpen.value = false;
+type ActiveSheet = ActiveSheetInput & { readonly key: number };
+
+const activeTab = ref<AppTab>("tasks");
+const activeSheet = ref<ActiveSheet | null>(null);
+let sheetNonce = 0;
+
+function openSheet(sheet: ActiveSheetInput): void {
+  controller.clearError();
+  sheetNonce += 1;
+  activeSheet.value = { ...sheet, key: sheetNonce };
+}
+
+function closeActiveSheet(): void {
+  activeSheet.value = null;
+}
+
+function handleSheetOpenChange(kind: ActiveSheet["kind"], open: boolean): void {
+  if (!open && activeSheet.value?.kind === kind) {
+    closeActiveSheet();
+  }
 }
 
 async function handleSwitchDevMember(slot: MemberSlot): Promise<void> {
-  closeAllSheets();
+  closeActiveSheet();
   await controller.switchDevMember(slot);
 }
 
@@ -127,13 +127,6 @@ async function handlePair(rawInput: string): Promise<void> {
   }
 }
 
-function openAdjustSheet(kind: PointAdjustmentKind): void {
-  controller.clearError();
-  adjustSheetKind.value = kind;
-  adjustSheetKey.value += 1;
-  adjustSheetOpen.value = true;
-}
-
 async function handleAdjustPoints(payload: {
   kind: PointAdjustmentKind;
   amount: number;
@@ -141,37 +134,17 @@ async function handleAdjustPoints(payload: {
 }): Promise<void> {
   const ok = await controller.adjustPoints(payload);
   if (ok) {
-    adjustSheetOpen.value = false;
+    closeActiveSheet();
     activeTab.value = "history";
   }
-}
-
-function openRoleSwapSheet(): void {
-  controller.clearError();
-  roleSwapSheetKey.value += 1;
-  roleSwapSheetOpen.value = true;
 }
 
 async function handleSwapRoles(balanceMode: RoleSwapBalanceMode): Promise<void> {
   const ok = await controller.swapRoles(balanceMode);
   if (ok) {
-    roleSwapSheetOpen.value = false;
+    closeActiveSheet();
     activeTab.value = "history";
   }
-}
-
-function openCreateQuestSheet(): void {
-  controller.clearError();
-  editingQuest.value = null;
-  questSheetKey.value += 1;
-  questSheetOpen.value = true;
-}
-
-function openEditQuestSheet(item: DecryptedQuestItem): void {
-  controller.clearError();
-  editingQuest.value = item;
-  questSheetKey.value += 1;
-  questSheetOpen.value = true;
 }
 
 async function handleSaveQuest(payload: {
@@ -180,39 +153,15 @@ async function handleSaveQuest(payload: {
 }): Promise<void> {
   const ok = await controller.saveQuest(payload.questId, payload.draft);
   if (ok) {
-    questSheetOpen.value = false;
+    closeActiveSheet();
   }
 }
 
 async function handleArchiveQuest(questId: string): Promise<void> {
   const ok = await controller.archiveQuest(questId);
   if (ok) {
-    questSheetOpen.value = false;
+    closeActiveSheet();
   }
-}
-
-function openCompleteQuestSheet(item: DecryptedQuestItem): void {
-  controller.clearError();
-  questActionMode.value = "complete";
-  questActionItem.value = item;
-  questActionSheetKey.value += 1;
-  questActionSheetOpen.value = true;
-}
-
-function openApproveQuestSheet(item: DecryptedQuestItem): void {
-  controller.clearError();
-  questActionMode.value = "approve";
-  questActionItem.value = item;
-  questActionSheetKey.value += 1;
-  questActionSheetOpen.value = true;
-}
-
-function openRejectQuestSheet(item: DecryptedQuestItem): void {
-  controller.clearError();
-  questActionMode.value = "reject";
-  questActionItem.value = item;
-  questActionSheetKey.value += 1;
-  questActionSheetOpen.value = true;
 }
 
 async function handleQuestActionConfirm(payload: {
@@ -227,22 +176,8 @@ async function handleQuestActionConfirm(payload: {
         ? await controller.approveQuest(payload.item, payload.note)
         : await controller.rejectQuest(payload.item, payload.note);
   if (ok) {
-    questActionSheetOpen.value = false;
+    closeActiveSheet();
   }
-}
-
-function openCreateRuleSheet(): void {
-  controller.clearError();
-  editingRule.value = null;
-  ruleSheetKey.value += 1;
-  ruleSheetOpen.value = true;
-}
-
-function openEditRuleSheet(item: DecryptedHouseRuleItem): void {
-  controller.clearError();
-  editingRule.value = item;
-  ruleSheetKey.value += 1;
-  ruleSheetOpen.value = true;
 }
 
 async function handleSaveRule(payload: {
@@ -251,22 +186,15 @@ async function handleSaveRule(payload: {
 }): Promise<void> {
   const ok = await controller.saveHouseRule(payload.ruleId, payload.draft);
   if (ok) {
-    ruleSheetOpen.value = false;
+    closeActiveSheet();
   }
 }
 
 async function handleDeleteRule(ruleId: string): Promise<void> {
   const ok = await controller.deleteHouseRule(ruleId);
   if (ok) {
-    ruleSheetOpen.value = false;
+    closeActiveSheet();
   }
-}
-
-function openRuleSlipSheet(item: DecryptedHouseRuleItem): void {
-  controller.clearError();
-  slipRuleItem.value = item;
-  ruleSlipSheetKey.value += 1;
-  ruleSlipSheetOpen.value = true;
 }
 
 async function handleRecordRuleSlip(payload: {
@@ -275,37 +203,15 @@ async function handleRecordRuleSlip(payload: {
 }): Promise<void> {
   const ok = await controller.recordRuleSlip(payload.item, payload.input);
   if (ok) {
-    ruleSlipSheetOpen.value = false;
+    closeActiveSheet();
   }
-}
-
-function openCreateMakeupSheet(): void {
-  controller.clearError();
-  makeupFormSheetKey.value += 1;
-  makeupFormSheetOpen.value = true;
 }
 
 async function handleCreateMakeup(draft: MakeupDraftInput): Promise<void> {
   const ok = await controller.createMakeup(draft);
   if (ok) {
-    makeupFormSheetOpen.value = false;
+    closeActiveSheet();
   }
-}
-
-function openMakeupDoneNoteSheet(item: DecryptedMakeupItem): void {
-  controller.clearError();
-  makeupActionMode.value = "done";
-  makeupActionItem.value = item;
-  makeupActionSheetKey.value += 1;
-  makeupActionSheetOpen.value = true;
-}
-
-function openSendBackMakeupSheet(item: DecryptedMakeupItem): void {
-  controller.clearError();
-  makeupActionMode.value = "send_back";
-  makeupActionItem.value = item;
-  makeupActionSheetKey.value += 1;
-  makeupActionSheetOpen.value = true;
 }
 
 async function handleMakeupActionConfirm(payload: {
@@ -318,22 +224,8 @@ async function handleMakeupActionConfirm(payload: {
       ? await controller.submitMakeupDone(payload.item, payload.note)
       : await controller.sendBackMakeup(payload.item, payload.note);
   if (ok) {
-    makeupActionSheetOpen.value = false;
+    closeActiveSheet();
   }
-}
-
-function openCreateRewardSheet(): void {
-  controller.clearError();
-  editingReward.value = null;
-  rewardSheetKey.value += 1;
-  rewardSheetOpen.value = true;
-}
-
-function openEditRewardSheet(item: DecryptedRewardItem): void {
-  controller.clearError();
-  editingReward.value = item;
-  rewardSheetKey.value += 1;
-  rewardSheetOpen.value = true;
 }
 
 async function handleSaveReward(payload: {
@@ -342,19 +234,8 @@ async function handleSaveReward(payload: {
 }): Promise<void> {
   const ok = await controller.saveReward(payload.rewardId, payload.draft);
   if (ok) {
-    rewardSheetOpen.value = false;
+    closeActiveSheet();
   }
-}
-
-function openResolveRedemptionSheet(payload: {
-  mode: "fulfill" | "refund";
-  item: DecryptedRedemptionItem;
-}): void {
-  controller.clearError();
-  resolveSheetMode.value = payload.mode;
-  resolveSheetItem.value = payload.item;
-  resolveSheetKey.value += 1;
-  resolveSheetOpen.value = true;
 }
 
 async function handleResolveRedemption(payload: {
@@ -367,7 +248,7 @@ async function handleResolveRedemption(payload: {
       ? await controller.fulfillRedemption(payload.item, payload.note)
       : await controller.refundRedemption(payload.item, payload.note);
   if (ok) {
-    resolveSheetOpen.value = false;
+    closeActiveSheet();
   }
 }
 
@@ -526,7 +407,7 @@ onUnmounted(() => {
           :profile="state.session.profile"
           :live-connected="state.liveConnected"
           :offline="state.isOffline"
-          @open-adjust="openAdjustSheet"
+          @open-adjust="openSheet({ kind: 'adjust', initialKind: $event })"
         />
 
         <QuestsPage
@@ -538,18 +419,20 @@ onUnmounted(() => {
           :makeups="state.makeupItems"
           :loading="state.loadingQuests || state.loadingMakeups"
           :busy="state.busy || state.isOffline"
-          @open-create="openCreateQuestSheet"
-          @open-edit="openEditQuestSheet"
+          @open-create="openSheet({ kind: 'quest_form', editing: null })"
+          @open-edit="openSheet({ kind: 'quest_form', editing: $event })"
           @archive="handleArchiveQuest"
-          @open-complete="openCompleteQuestSheet"
+          @open-complete="openSheet({ kind: 'quest_action', mode: 'complete', item: $event })"
           @approve="controller.approveQuest($event)"
-          @open-approve-note="openApproveQuestSheet"
-          @open-reject="openRejectQuestSheet"
-          @open-create-makeup="openCreateMakeupSheet"
+          @open-approve-note="openSheet({ kind: 'quest_action', mode: 'approve', item: $event })"
+          @open-reject="openSheet({ kind: 'quest_action', mode: 'reject', item: $event })"
+          @open-create-makeup="openSheet({ kind: 'makeup_form' })"
           @submit-makeup-done="controller.submitMakeupDone($event)"
-          @open-makeup-done-note="openMakeupDoneNoteSheet"
+          @open-makeup-done-note="openSheet({ kind: 'makeup_action', mode: 'done', item: $event })"
           @sign-off-makeup="controller.signOffMakeup($event)"
-          @open-send-back-makeup="openSendBackMakeupSheet"
+          @open-send-back-makeup="
+            openSheet({ kind: 'makeup_action', mode: 'send_back', item: $event })
+          "
         />
 
         <RulesPage
@@ -560,11 +443,11 @@ onUnmounted(() => {
           :items="state.ruleItems"
           :loading="state.loadingRules"
           :busy="state.busy || state.isOffline"
-          @open-create="openCreateRuleSheet"
-          @open-edit="openEditRuleSheet"
+          @open-create="openSheet({ kind: 'rule_form', editing: null })"
+          @open-edit="openSheet({ kind: 'rule_form', editing: $event })"
           @delete="handleDeleteRule"
           @bonus="controller.recordRuleBonus($event)"
-          @open-slip="openRuleSlipSheet"
+          @open-slip="openSheet({ kind: 'rule_slip', item: $event })"
         />
 
         <ShopPage
@@ -576,10 +459,12 @@ onUnmounted(() => {
           :redemptions="state.redemptionItems"
           :loading="state.loadingShop"
           :busy="state.busy || state.isOffline"
-          @open-create-reward="openCreateRewardSheet"
-          @open-edit-reward="openEditRewardSheet"
+          @open-create-reward="openSheet({ kind: 'reward_form', editing: null })"
+          @open-edit-reward="openSheet({ kind: 'reward_form', editing: $event })"
           @redeem-reward="controller.redeemReward($event)"
-          @open-resolve-redemption="openResolveRedemptionSheet"
+          @open-resolve-redemption="
+            openSheet({ kind: 'redemption_resolve', mode: $event.mode, item: $event.item })
+          "
         />
 
         <ActivityPage
@@ -606,7 +491,7 @@ onUnmounted(() => {
           :error-message="state.errorMessage"
           :saved-notice="state.savedNotice"
           @save-profile="controller.updateProfile($event)"
-          @open-role-swap="openRoleSwapSheet"
+          @open-role-swap="openSheet({ kind: 'role_swap' })"
           @export-data="handleExportData"
           @update-theme="controller.updateTheme($event)"
           @enable-pin="controller.enablePin($event.pin, $event.blurOnBackground)"
@@ -616,119 +501,129 @@ onUnmounted(() => {
         />
 
         <QuickAdjustSheet
-          :key="adjustSheetKey"
-          :open="adjustSheetOpen"
-          :initial-kind="adjustSheetKind"
+          v-if="activeSheet?.kind === 'adjust'"
+          :key="activeSheet.key"
+          :open="true"
+          :initial-kind="activeSheet.initialKind"
           :current-balance="state.session.household.balance"
           :profile="state.session.profile"
           :busy="state.busy"
           :error-message="state.errorMessage"
-          @update:open="adjustSheetOpen = $event"
+          @update:open="handleSheetOpenChange('adjust', $event)"
           @submit="handleAdjustPoints"
           @save-presets="controller.saveQuickNotes($event)"
         />
 
         <RoleSwapSheet
-          :key="roleSwapSheetKey"
-          :open="roleSwapSheetOpen"
+          v-else-if="activeSheet?.kind === 'role_swap'"
+          :key="activeSheet.key"
+          :open="true"
           :household="state.session.household"
           :profile="state.session.profile"
           :busy="state.busy"
           :error-message="state.errorMessage"
-          @update:open="roleSwapSheetOpen = $event"
+          @update:open="handleSheetOpenChange('role_swap', $event)"
           @confirm="handleSwapRoles"
         />
 
         <QuestFormSheet
-          :key="questSheetKey"
-          :open="questSheetOpen"
-          :editing-item="editingQuest"
+          v-else-if="activeSheet?.kind === 'quest_form'"
+          :key="activeSheet.key"
+          :open="true"
+          :editing-item="activeSheet.editing"
           :profile="state.session.profile"
           :timezone="state.session.household.timezone"
           :busy="state.busy"
           :error-message="state.errorMessage"
-          @update:open="questSheetOpen = $event"
+          @update:open="handleSheetOpenChange('quest_form', $event)"
           @submit="handleSaveQuest"
           @archive="handleArchiveQuest"
         />
 
         <QuestActionSheet
-          :key="questActionSheetKey"
-          :open="questActionSheetOpen"
-          :mode="questActionMode"
-          :item="questActionItem"
+          v-else-if="activeSheet?.kind === 'quest_action'"
+          :key="activeSheet.key"
+          :open="true"
+          :mode="activeSheet.mode"
+          :item="activeSheet.item"
           :profile="state.session.profile"
           :busy="state.busy"
           :error-message="state.errorMessage"
-          @update:open="questActionSheetOpen = $event"
+          @update:open="handleSheetOpenChange('quest_action', $event)"
           @confirm="handleQuestActionConfirm"
         />
 
         <RuleFormSheet
-          :key="ruleSheetKey"
-          :open="ruleSheetOpen"
-          :editing-item="editingRule"
+          v-else-if="activeSheet?.kind === 'rule_form'"
+          :key="activeSheet.key"
+          :open="true"
+          :editing-item="activeSheet.editing"
           :profile="state.session.profile"
           :busy="state.busy"
           :error-message="state.errorMessage"
-          @update:open="ruleSheetOpen = $event"
+          @update:open="handleSheetOpenChange('rule_form', $event)"
           @submit="handleSaveRule"
           @delete="handleDeleteRule"
         />
 
         <RuleSlipSheet
-          :key="ruleSlipSheetKey"
-          :open="ruleSlipSheetOpen"
-          :item="slipRuleItem"
+          v-else-if="activeSheet?.kind === 'rule_slip'"
+          :key="activeSheet.key"
+          :open="true"
+          :item="activeSheet.item"
           :profile="state.session.profile"
           :busy="state.busy"
           :error-message="state.errorMessage"
-          @update:open="ruleSlipSheetOpen = $event"
+          @update:open="handleSheetOpenChange('rule_slip', $event)"
           @submit="handleRecordRuleSlip"
         />
 
         <MakeupFormSheet
-          :key="makeupFormSheetKey"
-          :open="makeupFormSheetOpen"
+          v-else-if="activeSheet?.kind === 'makeup_form'"
+          :key="activeSheet.key"
+          :open="true"
           :profile="state.session.profile"
           :busy="state.busy"
           :error-message="state.errorMessage"
-          @update:open="makeupFormSheetOpen = $event"
+          @update:open="handleSheetOpenChange('makeup_form', $event)"
           @submit="handleCreateMakeup"
         />
 
         <MakeupActionSheet
-          :key="makeupActionSheetKey"
-          :open="makeupActionSheetOpen"
-          :mode="makeupActionMode"
-          :item="makeupActionItem"
+          v-else-if="activeSheet?.kind === 'makeup_action'"
+          :key="activeSheet.key"
+          :open="true"
+          :mode="activeSheet.mode"
+          :item="activeSheet.item"
           :profile="state.session.profile"
           :busy="state.busy"
           :error-message="state.errorMessage"
-          @update:open="makeupActionSheetOpen = $event"
+          @update:open="handleSheetOpenChange('makeup_action', $event)"
           @confirm="handleMakeupActionConfirm"
         />
 
         <RewardFormSheet
-          :key="rewardSheetKey"
-          :open="rewardSheetOpen"
-          :editing-item="editingReward"
+          v-else-if="activeSheet?.kind === 'reward_form'"
+          :key="activeSheet.key"
+          :open="true"
+          :editing-item="activeSheet.editing"
           :profile="state.session.profile"
           :busy="state.busy"
           :error-message="state.errorMessage"
-          @update:open="rewardSheetOpen = $event"
+          @update:open="handleSheetOpenChange('reward_form', $event)"
           @submit="handleSaveReward"
         />
 
         <RedemptionResolveSheet
-          :key="resolveSheetKey"
-          :open="resolveSheetOpen"
-          :mode="resolveSheetMode"
-          :item="resolveSheetItem"
+          v-else-if="activeSheet?.kind === 'redemption_resolve'"
+          :key="activeSheet.key"
+          :open="true"
+          :mode="activeSheet.mode"
+          :item="activeSheet.item"
           :profile="state.session.profile"
           :busy="state.busy"
           :error-message="state.errorMessage"
-          @update:open="resolveSheetOpen = $event"
+          @update:open="handleSheetOpenChange('redemption_resolve', $event)"
           @confirm="handleResolveRedemption"
         />
       </template>
