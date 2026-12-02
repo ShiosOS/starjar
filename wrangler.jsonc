@@ -22,4 +22,14 @@
       "new_sqlite_classes": ["HouseholdDurableObject"],
     },
   ],
+  "previews": {
+    "durable_objects": {
+      "bindings": [
+        {
+          "name": "HOUSEHOLD_DO",
+          "class_name": "HouseholdDurableObject",
+        },
+      ],
+    },
+  },
 }
