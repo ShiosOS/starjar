@@ -60,10 +60,12 @@ describe("Device preferences domain rules", () => {
   it("resolves distinct surface theme-color meta hex values for all 6 built-in theme combinations", () => {
     expect(defaultThemePreferenceForSystem(true)).toEqual({ preset: "minimal", mode: "dark" });
     expect(defaultThemePreferenceForSystem(false)).toEqual({ preset: "minimal", mode: "light" });
-    expect(resolveThemeColorMeta({ preset: "minimal", mode: "dark" })).toBe("#141413");
-    expect(resolveThemeColorMeta({ preset: "minimal", mode: "light" })).toBe("#faf9f7");
-    expect(resolveThemeColorMeta({ preset: "lottie", mode: "light" })).toBe("#f6efe6");
-    expect(resolveThemeColorMeta({ preset: "lottie", mode: "dark" })).toBe("#1b1619");
+    expect(resolveThemeColorMeta({ preset: "minimal", mode: "dark" })).toBe("#0c1322");
+    expect(resolveThemeColorMeta({ preset: "minimal", mode: "light" })).toBe("#f7f8fc");
+    expect(resolveThemeColorMeta({ preset: "warm", mode: "light" })).toBe("#fff5ea");
+    expect(resolveThemeColorMeta({ preset: "warm", mode: "dark" })).toBe("#1c1110");
+    expect(resolveThemeColorMeta({ preset: "lottie", mode: "light" })).toBe("#f5eee6");
+    expect(resolveThemeColorMeta({ preset: "lottie", mode: "dark" })).toBe("#18111c");
 
     const presets: readonly ThemePreset[] = ["minimal", "warm", "lottie"];
     const modes: readonly ThemeMode[] = ["dark", "light"];
@@ -84,6 +86,7 @@ describe("Device preferences domain rules", () => {
   it("defines modular style tokens and WCAG AA contrast across all built-in themes", () => {
     const lottieLight = resolveBuiltInThemeDefinition({ preset: "lottie", mode: "light" });
     const lottieDark = resolveBuiltInThemeDefinition({ preset: "lottie", mode: "dark" });
+    const warmLight = resolveBuiltInThemeDefinition({ preset: "warm", mode: "light" });
     const expectedFontStyle: ThemeFontStyle = "serif";
     const expectedCardStyle: ThemeCardStyle = "porcelain";
     const expectedBackdropPattern: ThemeBackdropPattern = "fawn_spots";
@@ -92,19 +95,21 @@ describe("Device preferences domain rules", () => {
     expect(lottieLight.cardStyle).toBe(expectedCardStyle);
     expect(lottieLight.backdropPattern).toBe(expectedBackdropPattern);
     expect(lottieLight.headerEmblem).toBe("antler_star");
-    expect(resolveThemeColorMetaFromDefinition(lottieLight)).toBe("#f6efe6");
+    expect(resolveThemeColorMetaFromDefinition(lottieLight)).toBe("#f5eee6");
 
     expect(lottieDark.fontStyle).toBe(expectedFontStyle);
     expect(lottieDark.cardStyle).toBe(expectedCardStyle);
     expect(lottieDark.backdropPattern).toBe(expectedBackdropPattern);
     expect(lottieDark.headerEmblem).toBe("antler_star");
-    expect(resolveThemeColorMetaFromDefinition(lottieDark)).toBe("#1b1619");
+    expect(resolveThemeColorMetaFromDefinition(lottieDark)).toBe("#18111c");
+
+    expect(warmLight.fontStyle).toBe("rounded");
+    expect(warmLight.cardStyle).toBe("soft");
+    expect(warmLight.backdropPattern).toBe("starlight");
+    expect(warmLight.headerEmblem).toBe("heart");
 
     expect(resolveBuiltInThemeDefinition({ preset: "minimal", mode: "dark" }).headerEmblem).toBe(
       "star",
-    );
-    expect(resolveBuiltInThemeDefinition({ preset: "warm", mode: "light" }).headerEmblem).toBe(
-      "heart",
     );
 
     const presets: readonly ThemePreset[] = ["minimal", "warm", "lottie"];
@@ -116,7 +121,12 @@ describe("Device preferences domain rules", () => {
         expect(meetsWcagAA(def.tokens.ink, def.tokens.surface)).toBe(true);
         expect(meetsWcagAA(def.tokens.ink, def.tokens.surfaceCard)).toBe(true);
         expect(meetsWcagAA(def.tokens.inkMuted, def.tokens.surfaceCard)).toBe(true);
+        expect(meetsWcagAA(def.tokens.inkSubtle, def.tokens.surfaceCard)).toBe(true);
         expect(meetsWcagAA(def.tokens.accentInk, def.tokens.accent)).toBe(true);
+        expect(meetsWcagAA(def.tokens.accent, def.tokens.surfaceCard)).toBe(true);
+        expect(meetsWcagAA(def.tokens.positive, def.tokens.positiveSoft)).toBe(true);
+        expect(meetsWcagAA(def.tokens.danger, def.tokens.dangerSoft)).toBe(true);
+        expect(meetsWcagAA(def.tokens.warning, def.tokens.warningSoft)).toBe(true);
         for (const value of paletteTokenValues(def.tokens)) {
           expect(isValidHexColor(value)).toBe(true);
         }

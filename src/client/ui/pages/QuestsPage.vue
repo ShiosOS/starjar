@@ -237,7 +237,11 @@ function approvalEntryFor(questId: string): ActivityEntry | undefined {
       </ul>
     </AppCard>
 
-    <AppCard v-if="pendingItems.length > 0" class="space-y-3 border-warning/40">
+    <AppCard
+      v-if="pendingItems.length > 0"
+      data-starjar-approval
+      class="space-y-3 border-warning/40"
+    >
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2">
           <Clock class="h-4 w-4 text-warning" />

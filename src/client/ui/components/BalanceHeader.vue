@@ -10,19 +10,32 @@ import {
   type HouseholdSnapshot,
 } from "../../../shared/domain/household/household";
 import type { MemberSlot } from "../../../shared/domain/household/member-slot";
+import type {
+  ThemeHeaderEmblem,
+  ThemeMode,
+} from "../../../shared/domain/device/device-preferences";
 import type { DecryptedRewardItem } from "../../application/ports";
+import StarJarIllustration from "./StarJarIllustration.vue";
 import AppButton from "./ui/AppButton.vue";
 import AppCard from "./ui/AppCard.vue";
 
-const props = defineProps<{
-  currentSlot: MemberSlot;
-  household: HouseholdSnapshot;
-  profile: HouseholdProfile;
-  liveConnected: boolean;
-  offline?: boolean;
-  readOnly?: boolean;
-  pinnedGoal: DecryptedRewardItem | null;
-}>();
+const props = withDefaults(
+  defineProps<{
+    currentSlot: MemberSlot;
+    household: HouseholdSnapshot;
+    profile: HouseholdProfile;
+    liveConnected: boolean;
+    offline?: boolean;
+    readOnly?: boolean;
+    pinnedGoal: DecryptedRewardItem | null;
+    emblem?: ThemeHeaderEmblem;
+    mode?: ThemeMode;
+  }>(),
+  {
+    emblem: "star",
+    mode: "dark",
+  },
+);
 
 const emit = defineEmits<{
   openAdjust: [kind: PointAdjustmentKind];
@@ -52,9 +65,9 @@ const goalProgressPercent = computed(() => {
 </script>
 
 <template>
-  <AppCard class="space-y-4">
+  <AppCard data-starjar-hero class="space-y-4">
     <div class="flex items-start justify-between gap-3">
-      <div>
+      <div class="min-w-0 flex-1">
         <p class="text-xs font-medium text-ink-subtle">
           <template v-if="activeMemberName === activeRoleLabel">
             {{ activeMemberName }}
@@ -79,36 +92,35 @@ const goalProgressPercent = computed(() => {
           <span>{{ earnerName }}'s balance</span>
           <span
             v-if="inDebt"
-            class="ml-2 inline-block rounded-full bg-danger/15 px-2 py-0.5 font-semibold text-danger"
+            class="ml-2 inline-block rounded-full bg-danger-soft px-2 py-0.5 font-semibold text-danger"
           >
             In debt
           </span>
         </p>
+
+        <div v-if="isPaused || showConnectionPill" class="mt-2 flex flex-wrap items-center gap-1.5">
+          <span
+            v-if="isPaused"
+            data-testid="paused-badge"
+            class="inline-flex items-center gap-1 rounded-full bg-warning-soft px-2.5 py-1 text-xs font-medium text-warning"
+          >
+            <Pause class="h-3 w-3" />
+            Paused
+          </span>
+          <span
+            v-if="showConnectionPill"
+            :class="[
+              'inline-flex items-center gap-1 rounded-full bg-surface px-2.5 py-1 text-xs font-medium',
+              offline ? 'text-warning' : 'text-ink-subtle',
+            ]"
+          >
+            <WifiOff class="h-3 w-3" />
+            {{ offline ? "Offline" : "Reconnecting" }}
+          </span>
+        </div>
       </div>
 
-      <div
-        v-if="isPaused || showConnectionPill"
-        class="flex flex-wrap items-center justify-end gap-1.5"
-      >
-        <span
-          v-if="isPaused"
-          data-testid="paused-badge"
-          class="inline-flex items-center gap-1 rounded-full bg-warning-soft px-2.5 py-1 text-xs font-medium text-warning"
-        >
-          <Pause class="h-3 w-3" />
-          Paused
-        </span>
-        <span
-          v-if="showConnectionPill"
-          :class="[
-            'inline-flex items-center gap-1 rounded-full bg-surface px-2.5 py-1 text-xs font-medium',
-            offline ? 'text-warning' : 'text-ink-subtle',
-          ]"
-        >
-          <WifiOff class="h-3 w-3" />
-          {{ offline ? "Offline" : "Reconnecting" }}
-        </span>
-      </div>
+      <StarJarIllustration :emblem="emblem" :mode="mode" />
     </div>
 
     <div
@@ -143,7 +155,7 @@ const goalProgressPercent = computed(() => {
       </div>
 
       <div
-        class="h-2 w-full overflow-hidden rounded-full bg-surface-muted"
+        class="h-2.5 w-full overflow-hidden rounded-full border border-border/50 bg-surface-muted"
         role="progressbar"
         :aria-valuenow="goalProgressPercent"
         aria-valuemin="0"
@@ -162,8 +174,10 @@ const goalProgressPercent = computed(() => {
 
     <div v-if="isAssigner" class="grid grid-cols-2 gap-2.5">
       <AppButton
-        variant="primary"
+        variant="secondary"
         size="md"
+        data-starjar-hero-bonus
+        class="border-positive/55 bg-positive-soft text-positive"
         :disabled="readOnly === true"
         @click="emit('openAdjust', 'bonus')"
       >
@@ -173,6 +187,8 @@ const goalProgressPercent = computed(() => {
       <AppButton
         variant="secondary"
         size="md"
+        data-starjar-hero-deduct
+        class="border-danger/55 bg-danger-soft text-danger"
         :disabled="readOnly === true"
         @click="emit('openAdjust', 'deduction')"
       >

@@ -168,14 +168,8 @@ function redeemBlockReason(item: DecryptedRewardItem): string | null {
           v-for="item in rewards"
           :key="item.reward.id"
           data-testid="reward-item"
-          :class="[
-            'space-y-3 rounded-2xl border p-3.5',
-            !item.reward.active
-              ? 'border-border/60 bg-surface/50 opacity-75'
-              : isPinnedGoal(item.reward.id)
-                ? 'border-accent/50 bg-surface'
-                : 'border-border bg-surface',
-          ]"
+          :data-pinned="isPinnedGoal(item.reward.id)"
+          :class="['sj-reward-ticket space-y-3 p-3.5', !item.reward.active ? 'opacity-75' : '']"
         >
           <div class="flex items-start justify-between gap-3">
             <div class="min-w-0 space-y-1">

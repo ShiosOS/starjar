@@ -114,7 +114,7 @@ const FONT_STYLE_OPTIONS: readonly { readonly style: ThemeFontStyle; readonly la
 
 const CARD_STYLE_OPTIONS: readonly { readonly style: ThemeCardStyle; readonly label: string }[] = [
   { style: "clean", label: "Clean" },
-  { style: "porcelain", label: "Porcelain" },
+  { style: "porcelain", label: "BJD Seam" },
   { style: "soft", label: "Soft" },
 ];
 
@@ -124,12 +124,12 @@ const BACKDROP_OPTIONS: readonly {
 }[] = [
   { pattern: "none", label: "None" },
   { pattern: "fawn_spots", label: "Fawn Spots" },
-  { pattern: "starlight", label: "Starlight" },
+  { pattern: "starlight", label: "Polka Dots" },
 ];
 
 const EMBLEM_OPTIONS: readonly { readonly emblem: ThemeHeaderEmblem; readonly label: string }[] = [
   { emblem: "star", label: "Star" },
-  { emblem: "antler_star", label: "Antler Star" },
+  { emblem: "antler_star", label: "Spotted Deer" },
   { emblem: "heart", label: "Heart" },
   { emblem: "leaf", label: "Leaf" },
 ];
@@ -223,9 +223,9 @@ const contrastSummary = computed<{
 const previewHeadingFont = computed<string>(() => {
   switch (definition.value.fontStyle) {
     case "serif":
-      return '"Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif';
+      return '"Fraunces", "Iowan Old Style", Georgia, serif';
     case "rounded":
-      return 'ui-rounded, "Hiragino Maru Gothic ProN", Quicksand, "SF Pro Rounded", system-ui, sans-serif';
+      return '"Quicksand", ui-rounded, "SF Pro Rounded", system-ui, sans-serif';
     case "sans":
       return "inherit";
   }

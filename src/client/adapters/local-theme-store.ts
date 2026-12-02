@@ -165,6 +165,7 @@ export function applyThemeDefinition(
   root.dataset["fontStyle"] = definition.fontStyle;
   root.dataset["cardStyle"] = definition.cardStyle;
   root.dataset["backdropPattern"] = definition.backdropPattern;
+  root.dataset["headerEmblem"] = definition.headerEmblem;
 
   for (const [tokenKey, cssVar] of PALETTE_CSS_VARS) {
     root.style.setProperty(cssVar, definition.tokens[tokenKey]);
