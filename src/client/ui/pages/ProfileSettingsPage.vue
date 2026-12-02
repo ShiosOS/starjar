@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { ArrowLeftRight, Download, KeyRound, Pause, SlidersHorizontal, Wrench } from "@lucide/vue";
+import {
+  ArrowLeftRight,
+  Download,
+  KeyRound,
+  Pause,
+  Shield,
+  SlidersHorizontal,
+  Users,
+  Wrench,
+} from "@lucide/vue";
 import { computed, ref } from "vue";
 import type {
   ActiveThemeSelection,
@@ -15,6 +24,8 @@ import {
   type HouseholdSnapshot,
 } from "../../../shared/domain/household/household";
 import type { MemberSlot } from "../../../shared/domain/household/member-slot";
+import { canSwapJarRoles } from "../../../shared/domain/jars/jar";
+import type { DecryptedJarSummaryItem } from "../../application/ports";
 import AppearanceCard from "../components/AppearanceCard.vue";
 import HouseholdProfileFields from "../components/HouseholdProfileFields.vue";
 import NotificationsCard from "../components/NotificationsCard.vue";
@@ -27,6 +38,10 @@ const props = defineProps<{
   currentSlot: MemberSlot;
   household: HouseholdSnapshot;
   profile: HouseholdProfile;
+  jarSummary?: DecryptedJarSummaryItem | null;
+  isAdmin?: boolean;
+  activeMembersCount?: number;
+  readOnly?: boolean;
   theme: ThemePreference;
   activeThemeSelection: ActiveThemeSelection;
   localCustomThemes: readonly SavedCustomTheme[];
@@ -44,6 +59,8 @@ const emit = defineEmits<{
   saveProfile: [profile: HouseholdProfile];
   togglePause: [paused: boolean];
   openRoleSwap: [];
+  openJarMembers: [];
+  openAdminMembers: [];
   exportData: [];
   updateTheme: [preference: ThemePreference];
   selectCustomTheme: [payload: { scope: CustomThemeScope; themeId: string }];
@@ -62,13 +79,24 @@ const showPairing = ref(props.initiallyShowPairing);
 const profileDraft = ref<HouseholdProfile>({ ...props.profile });
 
 const isAssigner = computed(() => props.currentSlot === props.household.assignerSlot);
+const isJarOwner = computed(() => props.jarSummary?.role === "owner");
+const canSwapRoles = computed(
+  () =>
+    props.jarSummary === undefined ||
+    props.jarSummary === null ||
+    canSwapJarRoles(props.jarSummary.members),
+);
 const isPaused = computed(() => props.household.pausedAt !== null);
 const networkDisabled = computed(() => props.busy || props.offline);
+const editDisabled = computed(() => props.busy || props.offline || props.readOnly);
 const currentAssignerName = computed(() =>
   assignerDisplayName(props.profile, props.household.assignerSlot),
 );
 const currentEarnerName = computed(() =>
   earnerDisplayName(props.profile, props.household.assignerSlot),
+);
+const coOrganizerCount = computed(
+  () => (props.jarSummary?.members ?? []).filter((m) => m.role === "organizer").length,
 );
 
 function submitProfile(): void {
@@ -94,14 +122,76 @@ function submitProfile(): void {
         </div>
       </div>
       <AppButton
-        v-if="isAssigner"
+        v-if="isAssigner && canSwapRoles"
         variant="secondary"
         size="sm"
-        :disabled="networkDisabled"
+        data-testid="swap-roles-button"
+        :disabled="editDisabled"
         @click="emit('openRoleSwap')"
       >
         <ArrowLeftRight class="mr-1.5 h-3.5 w-3.5" />
         Swap Roles
+      </AppButton>
+    </AppCard>
+
+    <AppCard
+      v-if="isJarOwner && jarSummary !== undefined && jarSummary !== null"
+      data-testid="jar-members-card"
+      class="space-y-3"
+    >
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <Users class="h-4 w-4 text-accent" />
+          <h2 class="text-sm font-semibold text-ink">Jar Members &amp; Lifecycle</h2>
+        </div>
+        <span
+          v-if="jarSummary.jar.status === 'archived'"
+          class="rounded-full bg-warning-soft px-2 py-0.5 text-[11px] font-semibold text-warning"
+        >
+          Archived
+        </span>
+      </div>
+      <p class="text-xs leading-relaxed text-ink-subtle">
+        <template v-if="coOrganizerCount > 0">
+          {{ coOrganizerCount }} Co-Organizer{{ coOrganizerCount === 1 ? "" : "s" }} helping run
+          this Jar. Manage members, archive, or delete this Jar.
+        </template>
+        <template v-else>
+          Add Co-Organizers to help approve tasks, archive this Jar as read-only, or delete it.
+        </template>
+      </p>
+      <AppButton
+        variant="secondary"
+        size="sm"
+        data-testid="manage-jar-button"
+        :disabled="networkDisabled"
+        @click="emit('openJarMembers')"
+      >
+        <Users class="mr-1.5 h-3.5 w-3.5" />
+        Manage Jar
+      </AppButton>
+    </AppCard>
+
+    <AppCard v-if="isAdmin === true" data-testid="admin-members-card" class="space-y-3">
+      <div class="flex items-center gap-2">
+        <Shield class="h-4 w-4 text-accent" />
+        <h2 class="text-sm font-semibold text-ink">Household People</h2>
+      </div>
+      <p class="text-xs leading-relaxed text-ink-subtle">
+        Invite family or household members by email, grant Jar creation access, or revoke access.
+        <span v-if="activeMembersCount !== undefined && activeMembersCount > 0">
+          ({{ activeMembersCount }} active)
+        </span>
+      </p>
+      <AppButton
+        variant="secondary"
+        size="sm"
+        data-testid="manage-members-button"
+        :disabled="networkDisabled"
+        @click="emit('openAdminMembers')"
+      >
+        <Shield class="mr-1.5 h-3.5 w-3.5" />
+        Manage People
       </AppButton>
     </AppCard>
 
@@ -126,7 +216,7 @@ function submitProfile(): void {
           data-testid="pause-mode-toggle"
           aria-label="Toggle Pause Mode"
           :aria-checked="isPaused"
-          :disabled="networkDisabled"
+          :disabled="editDisabled"
           :class="[
             'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-50',
             isPaused ? 'bg-accent' : 'bg-border',
@@ -183,7 +273,7 @@ function submitProfile(): void {
       :local-custom-themes="localCustomThemes"
       :shared-custom-themes="sharedCustomThemes"
       :busy="busy"
-      :offline="offline"
+      :offline="offline || readOnly === true"
       @update-theme="emit('updateTheme', $event)"
       @select-custom-theme="emit('selectCustomTheme', $event)"
       @open-new-theme="emit('openNewTheme')"
@@ -211,7 +301,7 @@ function submitProfile(): void {
         <HouseholdProfileFields
           v-model="profileDraft"
           id-prefix="profile"
-          :disabled="networkDisabled"
+          :disabled="editDisabled"
         />
 
         <p v-if="errorMessage !== null" role="alert" class="text-xs text-danger">
@@ -222,7 +312,7 @@ function submitProfile(): void {
           {{ savedNotice }}
         </p>
 
-        <AppButton type="submit" block :disabled="networkDisabled">
+        <AppButton type="submit" block :disabled="editDisabled">
           {{ busy ? "Saving..." : "Save Labels" }}
         </AppButton>
       </form>

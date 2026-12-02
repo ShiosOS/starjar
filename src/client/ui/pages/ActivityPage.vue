@@ -10,16 +10,23 @@ import {
 import { computed } from "vue";
 import type { DecryptedActivityItem } from "../../application/ports";
 import type {
+  ActivityEntry,
   ActivityReaction,
   ActivityType,
 } from "../../../shared/domain/activity/activity-entry";
 import type { WeeklyRecapSummary } from "../../../shared/domain/activity/weekly-recap";
 import {
+  earnerDisplayName,
   memberDisplayName,
   type HouseholdProfile,
   type HouseholdSnapshot,
 } from "../../../shared/domain/household/household";
 import type { MemberSlot } from "../../../shared/domain/household/member-slot";
+import {
+  isJarOrganizerRole,
+  type InstanceMember,
+  type JarMember,
+} from "../../../shared/domain/jars/jar";
 import { assertNever } from "../../../shared/domain/shared/exhaustive";
 import ActivityReactionBar from "../components/ActivityReactionBar.vue";
 import WeeklyRecapCard from "../components/WeeklyRecapCard.vue";
@@ -34,8 +41,13 @@ const props = defineProps<{
   loading: boolean;
   busy: boolean;
   offline: boolean;
+  readOnly?: boolean;
   profile: HouseholdProfile;
   weeklyRecap: WeeklyRecapSummary;
+  jarMembers?: readonly JarMember[] | undefined;
+  instanceMembers?: readonly InstanceMember[] | undefined;
+  currentMemberId?: string | undefined;
+  currentMemberEmail?: string | undefined;
 }>();
 
 const emit = defineEmits<{
@@ -46,6 +58,9 @@ const emit = defineEmits<{
 }>();
 
 const isAssigner = computed(() => props.currentSlot === props.household.assignerSlot);
+const hasMultipleOrganizers = computed(
+  () => (props.jarMembers ?? []).filter((member) => isJarOrganizerRole(member.role)).length > 1,
+);
 
 const reversedTargetIds = computed(() => {
   const ids = new Set<string>();
@@ -75,8 +90,41 @@ const latestReversibleEntryId = computed<string | null>(() => {
   return null;
 });
 
-function actorName(slot: MemberSlot): string {
-  return memberDisplayName(props.profile, slot);
+function actorName(entry: ActivityEntry): string {
+  if (
+    entry.actorMemberId === undefined ||
+    props.jarMembers === undefined ||
+    props.jarMembers.length === 0
+  ) {
+    return memberDisplayName(props.profile, entry.actorSlot);
+  }
+  const jarMember = props.jarMembers.find((member) => member.memberId === entry.actorMemberId);
+  if (jarMember?.role === "earner") {
+    return earnerDisplayName(props.profile, props.household.assignerSlot);
+  }
+  if (jarMember?.role === "owner" && !hasMultipleOrganizers.value) {
+    return memberDisplayName(props.profile, entry.actorSlot);
+  }
+  const directoryMember = props.instanceMembers?.find(
+    (member) => member.id === entry.actorMemberId,
+  );
+  if (directoryMember !== undefined) {
+    return directoryMember.email;
+  }
+  if (
+    props.currentMemberId !== undefined &&
+    entry.actorMemberId === props.currentMemberId &&
+    props.currentMemberEmail !== undefined
+  ) {
+    return props.currentMemberEmail;
+  }
+  if (jarMember?.role === "owner") {
+    return `${props.profile.assignerRoleLabel} (Owner)`;
+  }
+  if (jarMember?.role === "organizer") {
+    return `Co-${props.profile.assignerRoleLabel}`;
+  }
+  return "Former Co-Organizer";
 }
 
 function titleForType(type: ActivityType): string {
@@ -197,7 +245,7 @@ function formatDelta(type: ActivityType, delta: number): string {
                   {{ item.note }}
                 </p>
                 <p class="mt-1 text-xs text-ink-subtle">
-                  {{ actorName(item.entry.actorSlot) }} &middot;
+                  {{ actorName(item.entry) }} &middot;
                   {{ formatTimestamp(item.entry.createdAt) }}
                 </p>
               </div>
@@ -216,7 +264,7 @@ function formatDelta(type: ActivityType, delta: number): string {
               :entry="item.entry"
               :current-slot="currentSlot"
               :profile="profile"
-              :disabled="offline"
+              :disabled="offline || readOnly === true"
               @react="emit('react', $event)"
             />
 
@@ -225,7 +273,7 @@ function formatDelta(type: ActivityType, delta: number): string {
               variant="ghost"
               size="sm"
               data-testid="reverse-adjustment-button"
-              :disabled="busy || offline"
+              :disabled="busy || offline || readOnly === true"
               @click="emit('reverseAdjustment', item)"
             >
               <RotateCcw class="mr-1 h-3 w-3" />

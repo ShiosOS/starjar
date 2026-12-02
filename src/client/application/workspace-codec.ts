@@ -30,59 +30,64 @@ import type {
   DecryptedRewardItem,
 } from "./ports";
 
-export const PROFILE_AAD: AadContext = {
-  entity: "household",
-  id: "primary",
-  field: "profile",
-};
-
-export function activityMetaAad(entryId: string): AadContext {
-  return { entity: "activity", id: entryId, field: "meta" };
+function withJarId(base: AadContext, jarId?: string): AadContext {
+  return jarId !== undefined ? { ...base, jarId } : base;
 }
 
-export function questPayloadAad(questId: string): AadContext {
-  return { entity: "quest", id: questId, field: "payload" };
+export function profileAad(jarId?: string): AadContext {
+  return withJarId({ entity: "household", id: "primary", field: "profile" }, jarId);
+}
+
+export function activityMetaAad(entryId: string, jarId?: string): AadContext {
+  return withJarId({ entity: "activity", id: entryId, field: "meta" }, jarId);
+}
+
+export function questPayloadAad(questId: string, jarId?: string): AadContext {
+  return withJarId({ entity: "quest", id: questId, field: "payload" }, jarId);
 }
 
 export function questNoteAad(
   questId: string,
   field: "pending_note" | "rejection_note" | "approval_note",
+  jarId?: string,
 ): AadContext {
-  return { entity: "quest", id: questId, field };
+  return withJarId({ entity: "quest", id: questId, field }, jarId);
 }
 
-export function rewardPayloadAad(rewardId: string): AadContext {
-  return { entity: "reward", id: rewardId, field: "payload" };
+export function rewardPayloadAad(rewardId: string, jarId?: string): AadContext {
+  return withJarId({ entity: "reward", id: rewardId, field: "payload" }, jarId);
 }
 
-export function rulePayloadAad(ruleId: string): AadContext {
-  return { entity: "rule", id: ruleId, field: "payload" };
+export function rulePayloadAad(ruleId: string, jarId?: string): AadContext {
+  return withJarId({ entity: "rule", id: ruleId, field: "payload" }, jarId);
 }
 
-export function makeupPayloadAad(makeupId: string): AadContext {
-  return { entity: "makeup", id: makeupId, field: "payload" };
+export function makeupPayloadAad(makeupId: string, jarId?: string): AadContext {
+  return withJarId({ entity: "makeup", id: makeupId, field: "payload" }, jarId);
 }
 
 export function makeupNoteAad(
   makeupId: string,
   field: "pending_note" | "feedback_note",
+  jarId?: string,
 ): AadContext {
-  return { entity: "makeup", id: makeupId, field };
+  return withJarId({ entity: "makeup", id: makeupId, field }, jarId);
 }
 
 export function redemptionAad(
   redemptionId: string,
   field: "snapshot" | "resolved_note",
+  jarId?: string,
 ): AadContext {
-  return { entity: "redemption", id: redemptionId, field };
+  return withJarId({ entity: "redemption", id: redemptionId, field }, jarId);
 }
 
 export function pushPayloadAad(eventId: string): AadContext {
   return { entity: "push", id: eventId, field: "payload" };
 }
 
-export function themePayloadAad(themeId: string): AadContext {
-  return { entity: "theme", id: themeId, field: "payload" };
+export function themePayloadAad(themeId: string, jarId?: string): AadContext {
+  return withJarId({ entity: "theme", id: themeId, field: "payload" }, jarId);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -191,7 +196,11 @@ function parseTitledDetail(
 }
 
 interface WorkspaceCodec {
-  decryptProfile(rawKey: Uint8Array, envelope: CipherEnvelope): Promise<HouseholdProfile>;
+  decryptProfile(
+    rawKey: Uint8Array,
+    envelope: CipherEnvelope,
+    jarId?: string,
+  ): Promise<HouseholdProfile>;
   encryptOptionalNote(
     rawKey: Uint8Array,
     aad: AadContext,
@@ -200,30 +209,37 @@ interface WorkspaceCodec {
   decryptActivityEntries(
     rawKey: Uint8Array,
     entries: readonly ActivityEntry[],
+    jarId?: string,
   ): Promise<readonly DecryptedActivityItem[]>;
   decryptQuests(
     rawKey: Uint8Array,
     quests: readonly QuestSnapshot[],
+    jarId?: string,
   ): Promise<readonly DecryptedQuestItem[]>;
   decryptRewards(
     rawKey: Uint8Array,
     rewards: readonly RewardSnapshot[],
+    jarId?: string,
   ): Promise<readonly DecryptedRewardItem[]>;
   decryptRedemptions(
     rawKey: Uint8Array,
     redemptions: readonly RedemptionSnapshot[],
+    jarId?: string,
   ): Promise<readonly DecryptedRedemptionItem[]>;
   decryptHouseRules(
     rawKey: Uint8Array,
     rules: readonly HouseRuleSnapshot[],
+    jarId?: string,
   ): Promise<readonly DecryptedHouseRuleItem[]>;
   decryptMakeups(
     rawKey: Uint8Array,
     makeups: readonly MakeupSnapshot[],
+    jarId?: string,
   ): Promise<readonly DecryptedMakeupItem[]>;
   decryptCustomThemes(
     rawKey: Uint8Array,
     snapshots: readonly CustomThemeSnapshot[],
+    jarId?: string,
   ): Promise<readonly SavedCustomTheme[]>;
 }
 
@@ -270,8 +286,12 @@ export function createWorkspaceCodec(cipher: CipherPort): WorkspaceCodec {
   }
 
   return {
-    async decryptProfile(rawKey: Uint8Array, envelope: CipherEnvelope): Promise<HouseholdProfile> {
-      const decrypted = await cipher.decryptJson(rawKey, PROFILE_AAD, envelope);
+    async decryptProfile(
+      rawKey: Uint8Array,
+      envelope: CipherEnvelope,
+      jarId?: string,
+    ): Promise<HouseholdProfile> {
+      const decrypted = await cipher.decryptJson(rawKey, profileAad(jarId), envelope);
       return parseDecryptedProfile(decrypted);
     },
 
@@ -291,12 +311,13 @@ export function createWorkspaceCodec(cipher: CipherPort): WorkspaceCodec {
     async decryptActivityEntries(
       rawKey: Uint8Array,
       entries: readonly ActivityEntry[],
+      jarId?: string,
     ): Promise<readonly DecryptedActivityItem[]> {
       const items: DecryptedActivityItem[] = [];
       for (const entry of entries) {
         const note = await decryptOptionalNote(
           rawKey,
-          activityMetaAad(entry.id),
+          activityMetaAad(entry.id, jarId),
           entry.encryptedMeta,
         );
         items.push({ entry, note });
@@ -307,26 +328,31 @@ export function createWorkspaceCodec(cipher: CipherPort): WorkspaceCodec {
     async decryptQuests(
       rawKey: Uint8Array,
       quests: readonly QuestSnapshot[],
+      jarId?: string,
     ): Promise<readonly DecryptedQuestItem[]> {
       const items: DecryptedQuestItem[] = [];
       for (const quest of quests) {
         const payload = await decryptTitledDescription(
           rawKey,
-          questPayloadAad(quest.id),
+          questPayloadAad(quest.id, jarId),
           quest.encryptedPayload,
           "Encrypted Quest",
         );
 
         const [pendingNote, lastRejectionNote, lastApprovalNote] = await Promise.all([
-          decryptOptionalNote(rawKey, questNoteAad(quest.id, "pending_note"), quest.pendingNoteEnc),
           decryptOptionalNote(
             rawKey,
-            questNoteAad(quest.id, "rejection_note"),
+            questNoteAad(quest.id, "pending_note", jarId),
+            quest.pendingNoteEnc,
+          ),
+          decryptOptionalNote(
+            rawKey,
+            questNoteAad(quest.id, "rejection_note", jarId),
             quest.lastRejectionNoteEnc,
           ),
           decryptOptionalNote(
             rawKey,
-            questNoteAad(quest.id, "approval_note"),
+            questNoteAad(quest.id, "approval_note", jarId),
             quest.lastApprovalNoteEnc,
           ),
         ]);
@@ -339,12 +365,13 @@ export function createWorkspaceCodec(cipher: CipherPort): WorkspaceCodec {
     async decryptRewards(
       rawKey: Uint8Array,
       rewards: readonly RewardSnapshot[],
+      jarId?: string,
     ): Promise<readonly DecryptedRewardItem[]> {
       const items: DecryptedRewardItem[] = [];
       for (const reward of rewards) {
         const payload: RewardPayload = await decryptTitledDescription(
           rawKey,
-          rewardPayloadAad(reward.id),
+          rewardPayloadAad(reward.id, jarId),
           reward.encryptedPayload,
           "Encrypted Reward",
         );
@@ -356,19 +383,20 @@ export function createWorkspaceCodec(cipher: CipherPort): WorkspaceCodec {
     async decryptRedemptions(
       rawKey: Uint8Array,
       redemptions: readonly RedemptionSnapshot[],
+      jarId?: string,
     ): Promise<readonly DecryptedRedemptionItem[]> {
       const items: DecryptedRedemptionItem[] = [];
       for (const redemption of redemptions) {
         const snapshot: RewardPayload = await decryptTitledDescription(
           rawKey,
-          redemptionAad(redemption.id, "snapshot"),
+          redemptionAad(redemption.id, "snapshot", jarId),
           redemption.encryptedSnapshot,
           "Encrypted Reward",
         );
 
         const resolvedNote = await decryptOptionalNote(
           rawKey,
-          redemptionAad(redemption.id, "resolved_note"),
+          redemptionAad(redemption.id, "resolved_note", jarId),
           redemption.resolvedNoteEnc,
         );
 
@@ -380,12 +408,13 @@ export function createWorkspaceCodec(cipher: CipherPort): WorkspaceCodec {
     async decryptHouseRules(
       rawKey: Uint8Array,
       rules: readonly HouseRuleSnapshot[],
+      jarId?: string,
     ): Promise<readonly DecryptedHouseRuleItem[]> {
       const items: DecryptedHouseRuleItem[] = [];
       for (const rule of rules) {
         const payload = await decryptTitledDetail(
           rawKey,
-          rulePayloadAad(rule.id),
+          rulePayloadAad(rule.id, jarId),
           rule.encryptedPayload,
           "Encrypted Rule",
         );
@@ -397,12 +426,13 @@ export function createWorkspaceCodec(cipher: CipherPort): WorkspaceCodec {
     async decryptMakeups(
       rawKey: Uint8Array,
       makeups: readonly MakeupSnapshot[],
+      jarId?: string,
     ): Promise<readonly DecryptedMakeupItem[]> {
       const items: DecryptedMakeupItem[] = [];
       for (const makeup of makeups) {
         const payload: MakeupPayload = await decryptTitledDetail(
           rawKey,
-          makeupPayloadAad(makeup.id),
+          makeupPayloadAad(makeup.id, jarId),
           makeup.encryptedPayload,
           "Encrypted Make-Up",
         );
@@ -410,12 +440,12 @@ export function createWorkspaceCodec(cipher: CipherPort): WorkspaceCodec {
         const [pendingNote, lastFeedbackNote] = await Promise.all([
           decryptOptionalNote(
             rawKey,
-            makeupNoteAad(makeup.id, "pending_note"),
+            makeupNoteAad(makeup.id, "pending_note", jarId),
             makeup.pendingNoteEnc,
           ),
           decryptOptionalNote(
             rawKey,
-            makeupNoteAad(makeup.id, "feedback_note"),
+            makeupNoteAad(makeup.id, "feedback_note", jarId),
             makeup.lastFeedbackNoteEnc,
           ),
         ]);
@@ -428,13 +458,14 @@ export function createWorkspaceCodec(cipher: CipherPort): WorkspaceCodec {
     async decryptCustomThemes(
       rawKey: Uint8Array,
       snapshots: readonly CustomThemeSnapshot[],
+      jarId?: string,
     ): Promise<readonly SavedCustomTheme[]> {
       const items: SavedCustomTheme[] = [];
       for (const snapshot of snapshots) {
         try {
           const decrypted = await cipher.decryptJson(
             rawKey,
-            themePayloadAad(snapshot.id),
+            themePayloadAad(snapshot.id, jarId),
             snapshot.encryptedPayload,
           );
           const payload = parseCustomThemePayload(decrypted);

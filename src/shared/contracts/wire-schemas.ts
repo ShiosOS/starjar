@@ -598,3 +598,36 @@ export const addJarMemberBodySchema = v.object({
   memberId: v.exactOptional(v.pipe(v.string(), v.minLength(1), v.maxLength(64))),
   email: v.exactOptional(v.pipe(v.string(), v.minLength(3), v.maxLength(254))),
 });
+
+export const memberListDtoSchema = v.object({
+  members: v.array(instanceMemberSchema),
+});
+
+export const memberMutationDtoSchema = v.object({
+  member: instanceMemberSchema,
+});
+
+export const jarListDtoSchema = v.object({
+  jars: v.array(jarSummarySchema),
+});
+
+export const jarMutationDtoSchema = v.object({
+  jar: jarSnapshotSchema,
+});
+
+export const deleteJarDtoSchema = v.object({
+  deleted: v.boolean(),
+  jarId: v.string(),
+});
+
+export const addJarMemberDtoSchema = v.object({
+  member: jarMemberSchema,
+  members: v.array(jarMemberSchema),
+  version: v.number(),
+});
+
+export const removeJarMemberDtoSchema = v.object({
+  removed: v.boolean(),
+  members: v.array(jarMemberSchema),
+  version: v.number(),
+});

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AlertTriangle, RotateCcw, Settings, X } from "@lucide/vue";
+import { AlertTriangle, Archive, ChevronDown, Plus, RotateCcw, Settings, X } from "@lucide/vue";
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import type { PointAdjustmentKind } from "../../../shared/domain/activity/activity-entry";
 import type {
@@ -11,9 +11,11 @@ import type {
   RoleSwapBalanceMode,
 } from "../../../shared/domain/household/household";
 import type { MemberSlot } from "../../../shared/domain/household/member-slot";
+import { actorSlotForJarRole, isJarOrganizerRole } from "../../../shared/domain/jars/jar";
 import type { AppController } from "../../application/app-controller";
 import type {
   BrowserPushPort,
+  CreateNewJarInput,
   DecryptedHouseRuleItem,
   DecryptedMakeupItem,
   DecryptedQuestItem,
@@ -27,11 +29,16 @@ import type {
   RuleSlipInput,
   SaveCustomThemeInput,
 } from "../../application/ports";
+import AdminMembersSheet from "../components/AdminMembersSheet.vue";
 import BalanceHeader from "../components/BalanceHeader.vue";
 import BottomTabBar from "../components/BottomTabBar.vue";
+import CreateJarSheet from "../components/CreateJarSheet.vue";
 import DevMemberSwitcher from "../components/DevMemberSwitcher.vue";
 import DiagnosticsSheet from "../components/DiagnosticsSheet.vue";
 import HeaderEmblem from "../components/HeaderEmblem.vue";
+import { jarDisplayLabel } from "../components/jar-display";
+import JarMembersSheet from "../components/JarMembersSheet.vue";
+import JarSwitcherSheet from "../components/JarSwitcherSheet.vue";
 import MakeupActionSheet from "../components/MakeupActionSheet.vue";
 import MakeupFormSheet from "../components/MakeupFormSheet.vue";
 import type { AppTab } from "../components/navigation";
@@ -68,6 +75,54 @@ const { controller, state } = provideAppController({
   qrDecoder: props.qrDecoder,
 });
 
+const effectiveSlot = computed<MemberSlot>(() => {
+  if (state.value.activeJarSummary !== null) {
+    return actorSlotForJarRole(state.value.activeJarSummary.jar, state.value.activeJarSummary.role);
+  }
+  return state.value.member?.slot ?? "member_a";
+});
+
+const canCreateJars = computed(
+  () => state.value.member?.canCreateJars === true || state.value.member?.isAdmin === true,
+);
+
+const isArchivedJar = computed(() => state.value.activeJarSummary?.jar.status === "archived");
+
+const showJarSwitcher = computed(
+  () =>
+    state.value.member !== null &&
+    state.value.session !== null &&
+    state.value.session.kind !== "uninitialized" &&
+    (state.value.jars.length > 1 || canCreateJars.value),
+);
+
+const jarSwitcherLabel = computed<string>(() => {
+  const active = state.value.activeJarSummary;
+  if (active === null) {
+    return "Jars";
+  }
+  if (active.profile === null && active.needsPairing) {
+    return "Link Jar";
+  }
+  return jarDisplayLabel(active);
+});
+
+const otherJarsPendingCount = computed<number>(() =>
+  state.value.jars
+    .filter((item) => item.jar.id !== state.value.activeJarId && item.jar.status === "active")
+    .reduce((sum, item) => sum + item.pendingApprovalsCount, 0),
+);
+
+const copyableJars = computed(() =>
+  state.value.jars.filter(
+    (item) => !item.needsPairing && item.profile !== null && isJarOrganizerRole(item.role),
+  ),
+);
+
+const activeInstanceMembersCount = computed(
+  () => state.value.instanceMembers.filter((item) => item.revokedAt === null).length,
+);
+
 const pinnedGoal = computed<DecryptedRewardItem | null>(() => {
   if (state.value.session?.kind !== "ready") {
     return null;
@@ -100,6 +155,10 @@ function handleUndoToastAnimationEnd(event: AnimationEvent): void {
 }
 
 type ActiveSheetInput =
+  | { readonly kind: "jar_switcher" }
+  | { readonly kind: "create_jar"; readonly created: boolean }
+  | { readonly kind: "jar_members" }
+  | { readonly kind: "admin_members" }
   | { readonly kind: "adjust"; readonly initialKind: PointAdjustmentKind }
   | { readonly kind: "role_swap" }
   | { readonly kind: "diagnostics" }
@@ -148,6 +207,46 @@ function closeActiveSheet(): void {
 function handleSheetOpenChange(kind: ActiveSheet["kind"], open: boolean): void {
   if (!open && activeSheet.value?.kind === kind) {
     closeActiveSheet();
+  }
+}
+
+function openCreateJarSheet(): void {
+  void controller.loadInstanceMembers();
+  openSheet({ kind: "create_jar", created: false });
+}
+
+function openJarMembersSheet(): void {
+  void controller.loadInstanceMembers();
+  openSheet({ kind: "jar_members" });
+}
+
+function openAdminMembersSheet(): void {
+  void controller.loadInstanceMembers();
+  openSheet({ kind: "admin_members" });
+}
+
+async function handleSelectJar(jarId: string): Promise<void> {
+  closeActiveSheet();
+  await controller.selectJar(jarId);
+  if (state.value.session?.kind === "ready") {
+    activeTab.value = "tasks";
+  }
+}
+
+async function handleCreateJar(input: CreateNewJarInput): Promise<void> {
+  const result = await controller.createNewJar(input);
+  if (result !== null) {
+    activeTab.value = "tasks";
+    sheetNonce += 1;
+    activeSheet.value = { kind: "create_jar", created: true, key: sheetNonce };
+  }
+}
+
+async function handleDeleteActiveJar(): Promise<void> {
+  const ok = await controller.deleteJar(state.value.activeJarId);
+  if (ok) {
+    closeActiveSheet();
+    activeTab.value = "tasks";
   }
 }
 
@@ -377,31 +476,51 @@ onUnmounted(() => {
   >
     <div class="space-y-4">
       <header class="space-y-3 py-4">
-        <div class="flex items-center justify-between gap-3">
-          <div class="flex items-center gap-3">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex min-w-0 items-center gap-3">
             <div
-              class="flex h-10 w-10 items-center justify-center rounded-2xl bg-accent-soft text-warning shadow-md"
+              class="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-accent-soft text-warning shadow-md"
             >
               <HeaderEmblem :emblem="state.resolvedTheme.headerEmblem" class="h-5 w-5" />
             </div>
             <h1 class="text-lg font-semibold tracking-tight text-ink">Starjar</h1>
           </div>
 
-          <button
-            v-if="state.session?.kind === 'ready'"
-            type="button"
-            aria-label="Settings"
-            data-testid="settings-gear-button"
-            :class="[
-              'flex h-10 w-10 items-center justify-center rounded-2xl border transition',
-              activeTab === 'settings'
-                ? 'border-accent bg-accent-soft text-accent'
-                : 'border-border bg-surface-card text-ink-subtle hover:text-ink',
-            ]"
-            @click="activeTab = activeTab === 'settings' ? 'tasks' : 'settings'"
-          >
-            <Settings class="h-5 w-5" />
-          </button>
+          <div class="flex shrink-0 items-center gap-2">
+            <button
+              v-if="showJarSwitcher"
+              type="button"
+              data-testid="jar-switcher-pill"
+              aria-label="Switch Jar"
+              class="inline-flex h-10 max-w-40 items-center gap-1.5 rounded-2xl border border-border bg-surface-card px-3 text-xs font-semibold text-ink transition hover:border-accent"
+              @click="openSheet({ kind: 'jar_switcher' })"
+            >
+              <span class="truncate">{{ jarSwitcherLabel }}</span>
+              <span
+                v-if="otherJarsPendingCount > 0"
+                class="rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-bold text-accent-ink tabular-nums"
+              >
+                {{ otherJarsPendingCount }}
+              </span>
+              <ChevronDown class="h-3.5 w-3.5 shrink-0 text-ink-subtle" />
+            </button>
+
+            <button
+              v-if="state.session?.kind === 'ready'"
+              type="button"
+              aria-label="Settings"
+              data-testid="settings-gear-button"
+              :class="[
+                'flex h-10 w-10 items-center justify-center rounded-2xl border transition',
+                activeTab === 'settings'
+                  ? 'border-accent bg-accent-soft text-accent'
+                  : 'border-border bg-surface-card text-ink-subtle hover:text-ink',
+              ]"
+              @click="activeTab = activeTab === 'settings' ? 'tasks' : 'settings'"
+            >
+              <Settings class="h-5 w-5" />
+            </button>
+          </div>
         </div>
 
         <DevMemberSwitcher
@@ -410,6 +529,27 @@ onUnmounted(() => {
           :busy="state.loading || state.busy || state.isOffline"
           @select="handleSwitchDevMember"
         />
+
+        <div
+          v-if="state.session?.kind === 'ready' && isArchivedJar"
+          data-testid="archived-jar-banner"
+          role="status"
+          class="flex items-center justify-between gap-2 rounded-2xl border border-warning/40 bg-warning-soft px-3.5 py-2.5 text-xs text-ink"
+        >
+          <span class="flex items-center gap-2 font-semibold text-warning">
+            <Archive class="h-4 w-4 shrink-0" />
+            <span>This Jar is archived &middot; Read-only</span>
+          </span>
+          <AppButton
+            v-if="state.activeJarSummary?.role === 'owner'"
+            variant="ghost"
+            size="sm"
+            :disabled="state.busy || state.isOffline"
+            @click="openJarMembersSheet"
+          >
+            Manage
+          </AppButton>
+        </div>
 
         <OfflineBanner
           v-if="state.isOffline"
@@ -502,10 +642,33 @@ onUnmounted(() => {
         @pair="handlePair"
       />
 
+      <AppCard v-else-if="state.session.kind === 'no_jars'" class="space-y-4">
+        <div class="space-y-1">
+          <h2 class="text-base font-semibold text-ink">No Jars Yet</h2>
+          <p class="text-xs leading-relaxed text-ink-subtle">
+            <template v-if="canCreateJars">
+              Start your first Jar to begin tracking tasks, rules, and rewards.
+            </template>
+            <template v-else>
+              Ask an Organizer to add you to a Jar and share its QR code or Backup Code.
+            </template>
+          </p>
+        </div>
+        <AppButton
+          v-if="canCreateJars"
+          block
+          :disabled="state.busy || state.isOffline"
+          @click="openCreateJarSheet"
+        >
+          <Plus class="mr-1.5 h-4 w-4" />
+          New Jar
+        </AppButton>
+      </AppCard>
+
       <OnboardingPage
         v-else-if="state.session.kind === 'needs_pairing'"
         mode="needs_pairing"
-        :current-slot="state.member.slot"
+        :current-slot="effectiveSlot"
         :household="state.session.household"
         :show-ios-install-guide="state.showIosInstallGuide"
         :busy="state.busy || state.isOffline"
@@ -517,26 +680,27 @@ onUnmounted(() => {
 
       <template v-else>
         <BalanceHeader
-          :current-slot="state.member.slot"
+          :current-slot="effectiveSlot"
           :household="state.session.household"
           :profile="state.session.profile"
           :live-connected="state.liveConnected"
           :offline="state.isOffline"
+          :read-only="isArchivedJar"
           :pinned-goal="pinnedGoal"
           @open-adjust="openSheet({ kind: 'adjust', initialKind: $event })"
         />
 
         <QuestsPage
           v-if="activeTab === 'tasks'"
-          :current-slot="state.member.slot"
+          :current-slot="effectiveSlot"
           :household="state.session.household"
           :profile="state.session.profile"
           :items="state.questItems"
           :makeups="state.makeupItems"
           :activity-items="state.activityItems"
           :loading="state.loadingQuests || state.loadingMakeups"
-          :busy="state.busy"
-          :offline="state.isOffline"
+          :busy="state.busy || isArchivedJar"
+          :offline="state.isOffline || isArchivedJar"
           @open-create="openSheet({ kind: 'quest_form', editing: null })"
           @open-edit="openSheet({ kind: 'quest_form', editing: $event })"
           @archive="handleArchiveQuest"
@@ -556,13 +720,13 @@ onUnmounted(() => {
 
         <RulesPage
           v-else-if="activeTab === 'rules'"
-          :current-slot="state.member.slot"
+          :current-slot="effectiveSlot"
           :household="state.session.household"
           :profile="state.session.profile"
           :items="state.ruleItems"
           :loading="state.loadingRules"
-          :busy="state.busy"
-          :offline="state.isOffline"
+          :busy="state.busy || isArchivedJar"
+          :offline="state.isOffline || isArchivedJar"
           @open-create="openSheet({ kind: 'rule_form', editing: null })"
           @open-edit="openSheet({ kind: 'rule_form', editing: $event })"
           @delete="handleDeleteRule"
@@ -572,14 +736,14 @@ onUnmounted(() => {
 
         <ShopPage
           v-else-if="activeTab === 'rewards'"
-          :current-slot="state.member.slot"
+          :current-slot="effectiveSlot"
           :household="state.session.household"
           :profile="state.session.profile"
           :rewards="state.rewardItems"
           :redemptions="state.redemptionItems"
           :loading="state.loadingShop"
-          :busy="state.busy"
-          :offline="state.isOffline"
+          :busy="state.busy || isArchivedJar"
+          :offline="state.isOffline || isArchivedJar"
           @open-create-reward="openSheet({ kind: 'reward_form', editing: null })"
           @open-edit-reward="openSheet({ kind: 'reward_form', editing: $event })"
           @redeem-reward="controller.redeemReward($event)"
@@ -591,15 +755,20 @@ onUnmounted(() => {
 
         <ActivityPage
           v-else-if="activeTab === 'history'"
-          :current-slot="state.member.slot"
+          :current-slot="effectiveSlot"
           :household="state.session.household"
           :items="state.activityItems"
           :has-more="state.activityHasMore && !state.isOffline"
           :loading="state.loadingActivity"
           :busy="state.busy"
           :offline="state.isOffline"
+          :read-only="isArchivedJar"
           :profile="state.session.profile"
           :weekly-recap="state.weeklyRecap"
+          :jar-members="state.activeJarSummary?.members"
+          :instance-members="state.instanceMembers"
+          :current-member-id="state.member.memberId"
+          :current-member-email="state.member.email"
           @refresh="controller.refreshActivity()"
           @load-more="controller.loadMoreActivity()"
           @reverse-adjustment="controller.reverseAdjustment($event)"
@@ -608,10 +777,14 @@ onUnmounted(() => {
 
         <ProfileSettingsPage
           v-else
-          :key="state.member.slot"
-          :current-slot="state.member.slot"
+          :key="`${state.member.memberId ?? state.member.slot}:${state.activeJarId}`"
+          :current-slot="effectiveSlot"
           :household="state.session.household"
           :profile="state.session.profile"
+          :jar-summary="state.activeJarSummary"
+          :is-admin="state.member.isAdmin === true"
+          :active-members-count="activeInstanceMembersCount"
+          :read-only="isArchivedJar"
           :theme="state.theme"
           :active-theme-selection="state.activeThemeSelection"
           :local-custom-themes="state.localCustomThemes"
@@ -626,6 +799,8 @@ onUnmounted(() => {
           @save-profile="controller.updateProfile($event)"
           @toggle-pause="controller.setPauseMode($event)"
           @open-role-swap="openSheet({ kind: 'role_swap' })"
+          @open-jar-members="openJarMembersSheet"
+          @open-admin-members="openAdminMembersSheet"
           @export-data="handleExportData"
           @update-theme="controller.selectBuiltInTheme($event)"
           @select-custom-theme="controller.selectCustomTheme($event.scope, $event.themeId)"
@@ -793,13 +968,77 @@ onUnmounted(() => {
           :initial-mode="state.resolvedTheme.mode"
           :profile="state.session.profile"
           :busy="state.busy"
-          :offline="state.isOffline"
+          :offline="state.isOffline || isArchivedJar"
           :error-message="state.errorMessage"
           @update:open="handleSheetOpenChange('theme_editor', $event)"
           @save="handleSaveCustomTheme"
           @delete="handleDeleteCustomTheme"
         />
       </template>
+
+      <JarSwitcherSheet
+        v-if="activeSheet?.kind === 'jar_switcher' && state.member !== null"
+        :key="activeSheet.key"
+        :open="true"
+        :jars="state.jars"
+        :active-jar-id="state.activeJarId"
+        :can-create-jars="canCreateJars"
+        :busy="state.busy"
+        :offline="state.isOffline"
+        @update:open="handleSheetOpenChange('jar_switcher', $event)"
+        @select="handleSelectJar"
+        @open-create="openCreateJarSheet"
+      />
+
+      <CreateJarSheet
+        v-else-if="activeSheet?.kind === 'create_jar' && state.member !== null"
+        :key="activeSheet.key"
+        :open="true"
+        :current-member-id="state.member.memberId ?? state.member.slot"
+        :instance-members="state.instanceMembers"
+        :copyable-jars="copyableJars"
+        :busy="state.busy"
+        :error-message="state.errorMessage"
+        :created="activeSheet.created"
+        @update:open="handleSheetOpenChange('create_jar', $event)"
+        @submit="handleCreateJar"
+        @done="closeActiveSheet"
+      />
+
+      <JarMembersSheet
+        v-else-if="activeSheet?.kind === 'jar_members' && state.activeJarSummary !== null"
+        :key="activeSheet.key"
+        :open="true"
+        :jar-summary="state.activeJarSummary"
+        :instance-members="state.instanceMembers"
+        :busy="state.busy"
+        :offline="state.isOffline"
+        :error-message="state.errorMessage"
+        :add-co-organizer="(payload) => controller.addCoOrganizer(state.activeJarId, payload)"
+        @update:open="handleSheetOpenChange('jar_members', $event)"
+        @remove-co-organizer="controller.removeCoOrganizer(state.activeJarId, $event)"
+        @toggle-archive="controller.setJarArchived(state.activeJarId, $event)"
+        @delete-jar="handleDeleteActiveJar"
+      />
+
+      <AdminMembersSheet
+        v-else-if="activeSheet?.kind === 'admin_members' && state.member !== null"
+        :key="activeSheet.key"
+        :open="true"
+        :current-member-id="state.member.memberId ?? state.member.slot"
+        :members="state.instanceMembers"
+        :loading="state.loadingMembers"
+        :busy="state.busy"
+        :offline="state.isOffline"
+        :error-message="state.errorMessage"
+        :saved-notice="state.savedNotice"
+        :invite-member="(payload) => controller.inviteInstanceMember(payload)"
+        @update:open="handleSheetOpenChange('admin_members', $event)"
+        @toggle-can-create-jars="
+          controller.setMemberCanCreateJars($event.memberId, $event.canCreateJars)
+        "
+        @revoke="controller.revokeInstanceMember($event)"
+      />
     </div>
 
     <div
@@ -822,7 +1061,7 @@ onUnmounted(() => {
               variant="secondary"
               size="sm"
               data-testid="undo-adjustment-button"
-              :disabled="state.busy || state.isOffline"
+              :disabled="state.busy || state.isOffline || isArchivedJar"
               @click="controller.undoLastAdjustment()"
             >
               <RotateCcw class="mr-1 h-3.5 w-3.5" />

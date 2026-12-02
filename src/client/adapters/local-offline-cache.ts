@@ -9,6 +9,7 @@ import {
 } from "../../shared/contracts/wire-schemas";
 
 const LAST_MEMBER_STORAGE_KEY = "starjar:last-member";
+const ACTIVE_JAR_STORAGE_KEY = "starjar:active-jar";
 
 function isOfflineSnapshot(value: unknown): value is OfflineWorkspaceSnapshot {
   if (typeof value !== "object" || value === null) {
@@ -30,6 +31,7 @@ export function createLocalOfflineCache(cipher: CipherPort): OfflineCachePort {
   const store = createStore("starjar-offline-cache", "snapshots");
   const memoryFallback = new Map<string, CipherEnvelope>();
   let lastMemberFallback: AuthenticatedMember | null = null;
+  let activeJarIdFallback: string | null = null;
 
   return {
     saveLastMember(member: AuthenticatedMember): void {
@@ -58,6 +60,38 @@ export function createLocalOfflineCache(cipher: CipherPort): OfflineCachePort {
         return parsed.success ? parsed.output : lastMemberFallback;
       } catch (_error) {
         return lastMemberFallback;
+      }
+    },
+
+    saveActiveJarId(jarId: string): void {
+      const trimmed = jarId.trim();
+      if (trimmed.length === 0) {
+        return;
+      }
+      if (typeof window === "undefined") {
+        activeJarIdFallback = trimmed;
+        return;
+      }
+      try {
+        window.localStorage.setItem(ACTIVE_JAR_STORAGE_KEY, trimmed);
+        activeJarIdFallback = trimmed;
+      } catch (_error) {
+        activeJarIdFallback = trimmed;
+      }
+    },
+
+    loadActiveJarId(): string | null {
+      if (typeof window === "undefined") {
+        return activeJarIdFallback;
+      }
+      try {
+        const raw = window.localStorage.getItem(ACTIVE_JAR_STORAGE_KEY);
+        if (raw === null || raw.trim().length === 0) {
+          return activeJarIdFallback;
+        }
+        return raw.trim();
+      } catch (_error) {
+        return activeJarIdFallback;
       }
     },
 

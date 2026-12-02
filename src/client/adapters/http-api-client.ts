@@ -1,18 +1,26 @@
 import * as v from "valibot";
 import {
   activityPageDtoSchema,
+  addJarMemberDtoSchema,
   adjustPointsResponseSchema,
   apiErrorBodySchema,
   authenticatedMemberSchema,
   customThemeMutationDtoSchema,
   deleteCustomThemeDtoSchema,
   deleteHouseRuleDtoSchema,
+  deleteJarDtoSchema,
   houseRuleListDtoSchema,
   houseRuleMutationDtoSchema,
   householdStateDtoSchema,
+  jarListDtoSchema,
+  jarMutationDtoSchema,
+  jarSummarySchema,
+  jarSyncStateDtoSchema,
   makeupActionResponseSchema,
   makeupListDtoSchema,
   makeupMutationDtoSchema,
+  memberListDtoSchema,
+  memberMutationDtoSchema,
   pushConfigDtoSchema,
   pushDispatchResultSchema,
   pushSubscriptionListDtoSchema,
@@ -21,6 +29,7 @@ import {
   questListDtoSchema,
   questMutationDtoSchema,
   redemptionActionResponseSchema,
+  removeJarMemberDtoSchema,
   rewardMutationDtoSchema,
   setActivityReactionResponseSchema,
   shopDtoSchema,
@@ -33,28 +42,37 @@ import {
   type AuthenticatedMember,
   type MemberSlot,
 } from "../../shared/domain/household/member-slot";
+import type { JarSummary } from "../../shared/domain/jars/jar";
 import type { PushSubscriptionRecord } from "../../shared/domain/notifications/notification-event";
 import {
   ApiHttpError,
   ApiResponseParseError,
   type ActivityPageDto,
+  type AddJarMemberDto,
   type AdjustPointsResponseDto,
   type ClientApiPort,
   type CustomThemeMutationDto,
   type DeleteCustomThemeDto,
   type DeleteHouseRuleDto,
+  type DeleteJarDto,
   type HouseRuleListDto,
   type HouseRuleMutationDto,
   type HouseholdStateDto,
+  type JarListDto,
+  type JarMutationDto,
+  type JarSyncStateDto,
   type MakeupActionResponseDto,
   type MakeupListDto,
   type MakeupMutationDto,
+  type MemberListDto,
+  type MemberMutationDto,
   type PushConfigDto,
   type PushDispatchResult,
   type QuestActionResponseDto,
   type QuestListDto,
   type QuestMutationDto,
   type RedemptionActionResponseDto,
+  type RemoveJarMemberDto,
   type ReverseAdjustmentRequest,
   type RewardMutationDto,
   type SavePushSubscriptionRequest,
@@ -101,6 +119,33 @@ function defaultStorage(): Pick<Storage, "getItem" | "setItem"> | null {
   }
   const candidate: unknown = globalThis.localStorage;
   return isStorageLike(candidate) ? candidate : null;
+}
+
+function jarRoute(jarId: string | undefined, suffix: string): string {
+  return jarId !== undefined ? `/api/jars/${encodeURIComponent(jarId)}${suffix}` : `/api${suffix}`;
+}
+
+function householdOrJarRoute(jarId: string | undefined, suffix: string): string {
+  return jarId !== undefined
+    ? `/api/jars/${encodeURIComponent(jarId)}${suffix}`
+    : `/api/household${suffix}`;
+}
+
+function buildSyncQuery(options: SyncWorkspaceOptions): string {
+  const params = new URLSearchParams();
+  if (options.includeArchivedQuests === true) {
+    params.set("includeArchived", "true");
+  }
+  if (options.includeClearedMakeups === true) {
+    params.set("includeCleared", "true");
+  }
+  if (options.includeInactiveRewards === true) {
+    params.set("includeInactive", "true");
+  }
+  if (options.activityLimit !== undefined) {
+    params.set("activityLimit", String(options.activityLimit));
+  }
+  return params.toString();
 }
 
 export function createHttpApiClient(options: HttpApiClientOptions = {}): ClientApiPort {
@@ -215,21 +260,114 @@ export function createHttpApiClient(options: HttpApiClientOptions = {}): ClientA
       });
     },
 
+    listMembers(): Promise<MemberListDto> {
+      return requestJson({
+        method: "GET",
+        path: "/api/members",
+        schema: memberListDtoSchema,
+        fallbackError: "Failed to load household members.",
+      });
+    },
+
+    inviteMember(request): Promise<MemberMutationDto> {
+      return requestJson({
+        method: "POST",
+        path: "/api/members",
+        schema: memberMutationDtoSchema,
+        fallbackError: "Failed to invite member.",
+        body: request,
+      });
+    },
+
+    updateMemberPermissions(memberId, request): Promise<MemberMutationDto> {
+      return requestJson({
+        method: "PATCH",
+        path: `/api/members/${encodeURIComponent(memberId)}`,
+        schema: memberMutationDtoSchema,
+        fallbackError: "Failed to update member permissions.",
+        body: request,
+      });
+    },
+
+    revokeMember(memberId): Promise<MemberMutationDto> {
+      return requestJson({
+        method: "DELETE",
+        path: `/api/members/${encodeURIComponent(memberId)}`,
+        schema: memberMutationDtoSchema,
+        fallbackError: "Failed to revoke member.",
+      });
+    },
+
+    listJars(): Promise<JarListDto> {
+      return requestJson({
+        method: "GET",
+        path: "/api/jars",
+        schema: jarListDtoSchema,
+        fallbackError: "Failed to load Jars.",
+      });
+    },
+
+    createJar(request): Promise<JarSummary> {
+      return requestJson({
+        method: "POST",
+        path: "/api/jars",
+        schema: jarSummarySchema,
+        fallbackError: "Failed to create Jar.",
+        body: request,
+      });
+    },
+
+    archiveJar(jarId, archived): Promise<JarMutationDto> {
+      return requestJson({
+        method: "PATCH",
+        path: `/api/jars/${encodeURIComponent(jarId)}/archive`,
+        schema: jarMutationDtoSchema,
+        fallbackError: archived ? "Failed to archive Jar." : "Failed to unarchive Jar.",
+        body: { archived },
+      });
+    },
+
+    deleteJar(jarId): Promise<DeleteJarDto> {
+      return requestJson({
+        method: "DELETE",
+        path: `/api/jars/${encodeURIComponent(jarId)}`,
+        schema: deleteJarDtoSchema,
+        fallbackError: "Failed to delete Jar.",
+      });
+    },
+
+    addJarMember(jarId, request): Promise<AddJarMemberDto> {
+      return requestJson({
+        method: "POST",
+        path: `/api/jars/${encodeURIComponent(jarId)}/members`,
+        schema: addJarMemberDtoSchema,
+        fallbackError: "Failed to add Co-Organizer.",
+        body: request,
+      });
+    },
+
+    removeJarMember(jarId, memberId): Promise<RemoveJarMemberDto> {
+      return requestJson({
+        method: "DELETE",
+        path: `/api/jars/${encodeURIComponent(jarId)}/members/${encodeURIComponent(memberId)}`,
+        schema: removeJarMemberDtoSchema,
+        fallbackError: "Failed to remove Co-Organizer.",
+      });
+    },
+
+    syncJarWorkspace(jarId: string, options: SyncWorkspaceOptions = {}): Promise<JarSyncStateDto> {
+      const query = buildSyncQuery(options);
+      const base = `/api/jars/${encodeURIComponent(jarId)}/sync`;
+      return requestJson({
+        method: "GET",
+        path: query.length > 0 ? `${base}?${query}` : base,
+        schema: jarSyncStateDtoSchema,
+        fallbackError: "Failed to sync Jar state.",
+      });
+    },
+
     syncWorkspace(options: SyncWorkspaceOptions = {}): Promise<SyncStateDto> {
-      const params = new URLSearchParams();
-      if (options.includeArchivedQuests === true) {
-        params.set("includeArchived", "true");
-      }
-      if (options.includeClearedMakeups === true) {
-        params.set("includeCleared", "true");
-      }
-      if (options.includeInactiveRewards === true) {
-        params.set("includeInactive", "true");
-      }
-      if (options.activityLimit !== undefined) {
-        params.set("activityLimit", String(options.activityLimit));
-      }
-      const query = params.toString();
+      const query = buildSyncQuery(options);
       return requestJson({
         method: "GET",
         path: query.length > 0 ? `/api/sync?${query}` : "/api/sync",
@@ -248,40 +386,40 @@ export function createHttpApiClient(options: HttpApiClientOptions = {}): ClientA
       });
     },
 
-    updateHouseholdProfile(request): Promise<HouseholdStateDto> {
+    updateHouseholdProfile(request, jarId?: string): Promise<HouseholdStateDto> {
       return requestJson({
         method: "PATCH",
-        path: "/api/household/profile",
+        path: householdOrJarRoute(jarId, "/profile"),
         schema: householdStateDtoSchema,
         fallbackError: "Failed to update household profile.",
         body: request,
       });
     },
 
-    setPauseMode(paused): Promise<HouseholdStateDto> {
+    setPauseMode(paused, jarId?: string): Promise<HouseholdStateDto> {
       return requestJson({
         method: "PATCH",
-        path: "/api/household/pause",
+        path: householdOrJarRoute(jarId, "/pause"),
         schema: householdStateDtoSchema,
         fallbackError: "Failed to update pause mode.",
         body: { paused },
       });
     },
 
-    setPinnedReward(rewardId: string | null): Promise<HouseholdStateDto> {
+    setPinnedReward(rewardId: string | null, jarId?: string): Promise<HouseholdStateDto> {
       return requestJson({
         method: "PATCH",
-        path: "/api/household/pinned-reward",
+        path: householdOrJarRoute(jarId, "/pinned-reward"),
         schema: householdStateDtoSchema,
         fallbackError: "Failed to update pinned goal.",
         body: { rewardId },
       });
     },
 
-    swapRoles(request): Promise<SwapRolesResponseDto> {
+    swapRoles(request, jarId?: string): Promise<SwapRolesResponseDto> {
       return requestJson({
         method: "POST",
-        path: "/api/household/swap-roles",
+        path: householdOrJarRoute(jarId, "/swap-roles"),
         schema: swapRolesResponseSchema,
         fallbackError: "Failed to swap roles.",
         idempotencyKey: request.idempotencyKey,
@@ -293,10 +431,10 @@ export function createHttpApiClient(options: HttpApiClientOptions = {}): ClientA
       });
     },
 
-    adjustPoints(request): Promise<AdjustPointsResponseDto> {
+    adjustPoints(request, jarId?: string): Promise<AdjustPointsResponseDto> {
       return requestJson({
         method: "POST",
-        path: "/api/points/adjust",
+        path: jarRoute(jarId, "/points/adjust"),
         schema: adjustPointsResponseSchema,
         fallbackError: "Failed to adjust points.",
         idempotencyKey: request.idempotencyKey,
@@ -312,10 +450,11 @@ export function createHttpApiClient(options: HttpApiClientOptions = {}): ClientA
     reversePointAdjustment(
       targetEntryId: string,
       request: ReverseAdjustmentRequest,
+      jarId?: string,
     ): Promise<AdjustPointsResponseDto> {
       return requestJson({
         method: "POST",
-        path: `/api/activity/${encodeURIComponent(targetEntryId)}/reverse`,
+        path: jarRoute(jarId, `/activity/${encodeURIComponent(targetEntryId)}/reverse`),
         schema: adjustPointsResponseSchema,
         fallbackError: "Failed to reverse adjustment.",
         idempotencyKey: request.idempotencyKey,
@@ -329,17 +468,18 @@ export function createHttpApiClient(options: HttpApiClientOptions = {}): ClientA
     setActivityReaction(
       entryId: string,
       reaction: ActivityReaction | null,
+      jarId?: string,
     ): Promise<SetActivityReactionResponseDto> {
       return requestJson({
         method: "PUT",
-        path: `/api/activity/${encodeURIComponent(entryId)}/reaction`,
+        path: jarRoute(jarId, `/activity/${encodeURIComponent(entryId)}/reaction`),
         schema: setActivityReactionResponseSchema,
         fallbackError: "Failed to save reaction.",
         body: { reaction },
       });
     },
 
-    listActivity(limit?: number, beforeSeq?: number): Promise<ActivityPageDto> {
+    listActivity(limit?: number, beforeSeq?: number, jarId?: string): Promise<ActivityPageDto> {
       const params = new URLSearchParams();
       if (limit !== undefined) {
         params.set("limit", String(limit));
@@ -348,56 +488,58 @@ export function createHttpApiClient(options: HttpApiClientOptions = {}): ClientA
         params.set("beforeSeq", String(beforeSeq));
       }
       const query = params.toString();
+      const base = jarRoute(jarId, "/activity");
       return requestJson({
         method: "GET",
-        path: query.length > 0 ? `/api/activity?${query}` : "/api/activity",
+        path: query.length > 0 ? `${base}?${query}` : base,
         schema: activityPageDtoSchema,
         fallbackError: "Failed to load activity.",
       });
     },
 
-    listQuests(includeArchived = false): Promise<QuestListDto> {
+    listQuests(includeArchived = false, jarId?: string): Promise<QuestListDto> {
+      const base = jarRoute(jarId, "/quests");
       return requestJson({
         method: "GET",
-        path: includeArchived ? "/api/quests?includeArchived=true" : "/api/quests",
+        path: includeArchived ? `${base}?includeArchived=true` : base,
         schema: questListDtoSchema,
         fallbackError: "Failed to load quests.",
       });
     },
 
-    createQuest(request): Promise<QuestMutationDto> {
+    createQuest(request, jarId?: string): Promise<QuestMutationDto> {
       return requestJson({
         method: "POST",
-        path: "/api/quests",
+        path: jarRoute(jarId, "/quests"),
         schema: questMutationDtoSchema,
         fallbackError: "Failed to create quest.",
         body: request,
       });
     },
 
-    updateQuest(questId, request): Promise<QuestMutationDto> {
+    updateQuest(questId, request, jarId?: string): Promise<QuestMutationDto> {
       return requestJson({
         method: "PATCH",
-        path: `/api/quests/${encodeURIComponent(questId)}`,
+        path: jarRoute(jarId, `/quests/${encodeURIComponent(questId)}`),
         schema: questMutationDtoSchema,
         fallbackError: "Failed to update quest.",
         body: request,
       });
     },
 
-    archiveQuest(questId): Promise<QuestMutationDto> {
+    archiveQuest(questId, jarId?: string): Promise<QuestMutationDto> {
       return requestJson({
         method: "POST",
-        path: `/api/quests/${encodeURIComponent(questId)}/archive`,
+        path: jarRoute(jarId, `/quests/${encodeURIComponent(questId)}/archive`),
         schema: questMutationDtoSchema,
         fallbackError: "Failed to archive quest.",
       });
     },
 
-    completeQuest(questId, request): Promise<QuestActionResponseDto> {
+    completeQuest(questId, request, jarId?: string): Promise<QuestActionResponseDto> {
       return requestJson({
         method: "POST",
-        path: `/api/quests/${encodeURIComponent(questId)}/complete`,
+        path: jarRoute(jarId, `/quests/${encodeURIComponent(questId)}/complete`),
         schema: questActionResponseSchema,
         fallbackError: "Failed to complete quest.",
         idempotencyKey: request.idempotencyKey,
@@ -410,10 +552,10 @@ export function createHttpApiClient(options: HttpApiClientOptions = {}): ClientA
       });
     },
 
-    approveQuest(questId, request): Promise<QuestActionResponseDto> {
+    approveQuest(questId, request, jarId?: string): Promise<QuestActionResponseDto> {
       return requestJson({
         method: "POST",
-        path: `/api/quests/${encodeURIComponent(questId)}/approve`,
+        path: jarRoute(jarId, `/quests/${encodeURIComponent(questId)}/approve`),
         schema: questActionResponseSchema,
         fallbackError: "Failed to approve quest.",
         idempotencyKey: request.idempotencyKey,
@@ -425,10 +567,10 @@ export function createHttpApiClient(options: HttpApiClientOptions = {}): ClientA
       });
     },
 
-    rejectQuest(questId, request): Promise<QuestActionResponseDto> {
+    rejectQuest(questId, request, jarId?: string): Promise<QuestActionResponseDto> {
       return requestJson({
         method: "POST",
-        path: `/api/quests/${encodeURIComponent(questId)}/reject`,
+        path: jarRoute(jarId, `/quests/${encodeURIComponent(questId)}/reject`),
         schema: questActionResponseSchema,
         fallbackError: "Failed to send quest back.",
         body: {
@@ -437,67 +579,68 @@ export function createHttpApiClient(options: HttpApiClientOptions = {}): ClientA
       });
     },
 
-    listHouseRules(): Promise<HouseRuleListDto> {
+    listHouseRules(jarId?: string): Promise<HouseRuleListDto> {
       return requestJson({
         method: "GET",
-        path: "/api/rules",
+        path: jarRoute(jarId, "/rules"),
         schema: houseRuleListDtoSchema,
         fallbackError: "Failed to load house rules.",
       });
     },
 
-    createHouseRule(request): Promise<HouseRuleMutationDto> {
+    createHouseRule(request, jarId?: string): Promise<HouseRuleMutationDto> {
       return requestJson({
         method: "POST",
-        path: "/api/rules",
+        path: jarRoute(jarId, "/rules"),
         schema: houseRuleMutationDtoSchema,
         fallbackError: "Failed to create house rule.",
         body: request,
       });
     },
 
-    updateHouseRule(ruleId, request): Promise<HouseRuleMutationDto> {
+    updateHouseRule(ruleId, request, jarId?: string): Promise<HouseRuleMutationDto> {
       return requestJson({
         method: "PATCH",
-        path: `/api/rules/${encodeURIComponent(ruleId)}`,
+        path: jarRoute(jarId, `/rules/${encodeURIComponent(ruleId)}`),
         schema: houseRuleMutationDtoSchema,
         fallbackError: "Failed to update house rule.",
         body: request,
       });
     },
 
-    deleteHouseRule(ruleId): Promise<DeleteHouseRuleDto> {
+    deleteHouseRule(ruleId, jarId?: string): Promise<DeleteHouseRuleDto> {
       return requestJson({
         method: "DELETE",
-        path: `/api/rules/${encodeURIComponent(ruleId)}`,
+        path: jarRoute(jarId, `/rules/${encodeURIComponent(ruleId)}`),
         schema: deleteHouseRuleDtoSchema,
         fallbackError: "Failed to delete house rule.",
       });
     },
 
-    listMakeups(includeCleared = false): Promise<MakeupListDto> {
+    listMakeups(includeCleared = false, jarId?: string): Promise<MakeupListDto> {
+      const base = jarRoute(jarId, "/makeups");
       return requestJson({
         method: "GET",
-        path: includeCleared ? "/api/makeups?includeCleared=true" : "/api/makeups",
+        path: includeCleared ? `${base}?includeCleared=true` : base,
         schema: makeupListDtoSchema,
         fallbackError: "Failed to load make-up tasks.",
       });
     },
 
-    createMakeup(request): Promise<MakeupMutationDto> {
+    createMakeup(request, jarId?: string): Promise<MakeupMutationDto> {
       return requestJson({
         method: "POST",
-        path: "/api/makeups",
+        path: jarRoute(jarId, "/makeups"),
         schema: makeupMutationDtoSchema,
         fallbackError: "Failed to create make-up task.",
         body: request,
       });
     },
 
-    submitMakeupDone(makeupId, request): Promise<MakeupActionResponseDto> {
+    submitMakeupDone(makeupId, request, jarId?: string): Promise<MakeupActionResponseDto> {
       return requestJson({
         method: "POST",
-        path: `/api/makeups/${encodeURIComponent(makeupId)}/submit`,
+        path: jarRoute(jarId, `/makeups/${encodeURIComponent(makeupId)}/submit`),
         schema: makeupActionResponseSchema,
         fallbackError: "Failed to mark make-up done.",
         body: {
@@ -506,10 +649,10 @@ export function createHttpApiClient(options: HttpApiClientOptions = {}): ClientA
       });
     },
 
-    signOffMakeup(makeupId, request): Promise<MakeupActionResponseDto> {
+    signOffMakeup(makeupId, request, jarId?: string): Promise<MakeupActionResponseDto> {
       return requestJson({
         method: "POST",
-        path: `/api/makeups/${encodeURIComponent(makeupId)}/sign-off`,
+        path: jarRoute(jarId, `/makeups/${encodeURIComponent(makeupId)}/sign-off`),
         schema: makeupActionResponseSchema,
         fallbackError: "Failed to sign off on make-up task.",
         idempotencyKey: request.idempotencyKey,
@@ -520,10 +663,10 @@ export function createHttpApiClient(options: HttpApiClientOptions = {}): ClientA
       });
     },
 
-    sendBackMakeup(makeupId, request): Promise<MakeupActionResponseDto> {
+    sendBackMakeup(makeupId, request, jarId?: string): Promise<MakeupActionResponseDto> {
       return requestJson({
         method: "POST",
-        path: `/api/makeups/${encodeURIComponent(makeupId)}/send-back`,
+        path: jarRoute(jarId, `/makeups/${encodeURIComponent(makeupId)}/send-back`),
         schema: makeupActionResponseSchema,
         fallbackError: "Failed to send make-up task back.",
         body: {
@@ -532,39 +675,40 @@ export function createHttpApiClient(options: HttpApiClientOptions = {}): ClientA
       });
     },
 
-    listShop(includeInactive = false): Promise<ShopDto> {
+    listShop(includeInactive = false, jarId?: string): Promise<ShopDto> {
+      const base = jarRoute(jarId, "/shop");
       return requestJson({
         method: "GET",
-        path: includeInactive ? "/api/shop?includeInactive=true" : "/api/shop",
+        path: includeInactive ? `${base}?includeInactive=true` : base,
         schema: shopDtoSchema,
         fallbackError: "Failed to load shop.",
       });
     },
 
-    createReward(request): Promise<RewardMutationDto> {
+    createReward(request, jarId?: string): Promise<RewardMutationDto> {
       return requestJson({
         method: "POST",
-        path: "/api/rewards",
+        path: jarRoute(jarId, "/rewards"),
         schema: rewardMutationDtoSchema,
         fallbackError: "Failed to create reward.",
         body: request,
       });
     },
 
-    updateReward(rewardId, request): Promise<RewardMutationDto> {
+    updateReward(rewardId, request, jarId?: string): Promise<RewardMutationDto> {
       return requestJson({
         method: "PATCH",
-        path: `/api/rewards/${encodeURIComponent(rewardId)}`,
+        path: jarRoute(jarId, `/rewards/${encodeURIComponent(rewardId)}`),
         schema: rewardMutationDtoSchema,
         fallbackError: "Failed to update reward.",
         body: request,
       });
     },
 
-    redeemReward(rewardId, request): Promise<RedemptionActionResponseDto> {
+    redeemReward(rewardId, request, jarId?: string): Promise<RedemptionActionResponseDto> {
       return requestJson({
         method: "POST",
-        path: `/api/rewards/${encodeURIComponent(rewardId)}/redeem`,
+        path: jarRoute(jarId, `/rewards/${encodeURIComponent(rewardId)}/redeem`),
         schema: redemptionActionResponseSchema,
         fallbackError: "Failed to redeem reward.",
         idempotencyKey: request.idempotencyKey,
@@ -577,10 +721,10 @@ export function createHttpApiClient(options: HttpApiClientOptions = {}): ClientA
       });
     },
 
-    fulfillRedemption(redemptionId, request): Promise<RedemptionActionResponseDto> {
+    fulfillRedemption(redemptionId, request, jarId?: string): Promise<RedemptionActionResponseDto> {
       return requestJson({
         method: "POST",
-        path: `/api/redemptions/${encodeURIComponent(redemptionId)}/fulfill`,
+        path: jarRoute(jarId, `/redemptions/${encodeURIComponent(redemptionId)}/fulfill`),
         schema: redemptionActionResponseSchema,
         fallbackError: "Failed to fulfill redemption.",
         idempotencyKey: request.idempotencyKey,
@@ -590,10 +734,10 @@ export function createHttpApiClient(options: HttpApiClientOptions = {}): ClientA
       });
     },
 
-    refundRedemption(redemptionId, request): Promise<RedemptionActionResponseDto> {
+    refundRedemption(redemptionId, request, jarId?: string): Promise<RedemptionActionResponseDto> {
       return requestJson({
         method: "POST",
-        path: `/api/redemptions/${encodeURIComponent(redemptionId)}/refund`,
+        path: jarRoute(jarId, `/redemptions/${encodeURIComponent(redemptionId)}/refund`),
         schema: redemptionActionResponseSchema,
         fallbackError: "Failed to refund redemption.",
         idempotencyKey: request.idempotencyKey,
@@ -605,10 +749,10 @@ export function createHttpApiClient(options: HttpApiClientOptions = {}): ClientA
       });
     },
 
-    createCustomTheme(request): Promise<CustomThemeMutationDto> {
+    createCustomTheme(request, jarId?: string): Promise<CustomThemeMutationDto> {
       return requestJson({
         method: "POST",
-        path: "/api/themes",
+        path: jarRoute(jarId, "/themes"),
         schema: customThemeMutationDtoSchema,
         fallbackError: "Failed to save custom theme.",
         idempotencyKey: request.idempotencyKey,
@@ -619,10 +763,10 @@ export function createHttpApiClient(options: HttpApiClientOptions = {}): ClientA
       });
     },
 
-    updateCustomTheme(themeId, request): Promise<CustomThemeMutationDto> {
+    updateCustomTheme(themeId, request, jarId?: string): Promise<CustomThemeMutationDto> {
       return requestJson({
         method: "PUT",
-        path: `/api/themes/${encodeURIComponent(themeId)}`,
+        path: jarRoute(jarId, `/themes/${encodeURIComponent(themeId)}`),
         schema: customThemeMutationDtoSchema,
         fallbackError: "Failed to update custom theme.",
         idempotencyKey: request.idempotencyKey,
@@ -632,10 +776,10 @@ export function createHttpApiClient(options: HttpApiClientOptions = {}): ClientA
       });
     },
 
-    deleteCustomTheme(themeId, idempotencyKey): Promise<DeleteCustomThemeDto> {
+    deleteCustomTheme(themeId, idempotencyKey, jarId?: string): Promise<DeleteCustomThemeDto> {
       return requestJson({
         method: "DELETE",
-        path: `/api/themes/${encodeURIComponent(themeId)}`,
+        path: jarRoute(jarId, `/themes/${encodeURIComponent(themeId)}`),
         schema: deleteCustomThemeDtoSchema,
         fallbackError: "Failed to delete custom theme.",
         idempotencyKey,
