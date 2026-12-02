@@ -67,6 +67,7 @@ const props = defineProps<{
   controller: AppController;
   browserPush: BrowserPushPort;
   qrDecoder: QrDecoderPort;
+  initialJarId?: string;
 }>();
 
 const { controller, state } = provideAppController({
@@ -447,7 +448,7 @@ function handleWindowBlur(): void {
 }
 
 onMounted(() => {
-  void controller.start();
+  void controller.start(props.initialJarId);
   unsubscribeUpdates = props.browserPush.subscribeToUpdates(() => {
     updateAvailable.value = true;
   });
@@ -782,6 +783,7 @@ onUnmounted(() => {
           :household="state.session.household"
           :profile="state.session.profile"
           :jar-summary="state.activeJarSummary"
+          :jars="state.jars"
           :is-admin="state.member.isAdmin === true"
           :active-members-count="activeInstanceMembersCount"
           :read-only="isArchivedJar"

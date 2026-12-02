@@ -1,5 +1,11 @@
 import type { MemberSlot } from "../../shared/domain/household/member-slot";
 import {
+  isJarOrganizerRole,
+  validateJarId,
+  validateMemberId,
+  type MemberId,
+} from "../../shared/domain/jars/jar";
+import {
   shouldDeliverPush,
   validateQuietHours,
   type NotificationEventType,
@@ -7,7 +13,7 @@ import {
 } from "../../shared/domain/notifications/notification-event";
 import type { CipherEnvelope } from "../../shared/domain/privacy/cipher-envelope";
 import { DomainError } from "../../shared/domain/shared/errors";
-import type { HouseholdUnitOfWork } from "./household-repository";
+import type { HouseholdUnitOfWork, MultiJarUnitOfWork } from "./household-repository";
 
 export type PushDeliveryOutcome = "delivered" | "expired" | "failed";
 
@@ -16,23 +22,27 @@ export interface PushDeliveryPort {
     subscription: PushSubscriptionRecord,
     envelope: CipherEnvelope,
     eventId: string,
+    jarId: string,
   ): Promise<PushDeliveryOutcome>;
 }
 
 export interface RegisterPushSubscriptionCommand {
   readonly actor: MemberSlot;
+  readonly memberId?: MemberId;
   readonly id: string;
   readonly endpoint: string;
   readonly p256dh: string;
   readonly auth: string;
   readonly enabledEvents: readonly NotificationEventType[];
+  readonly mutedJarIds?: readonly string[];
   readonly quietStartMinutes?: number | null;
   readonly quietEndMinutes?: number | null;
   readonly timezone?: string | null;
 }
 
-export interface DispatchEncryptedPushCommand {
-  readonly targetSlot: MemberSlot;
+export interface DispatchJarEncryptedPushCommand {
+  readonly jarId: string;
+  readonly actorMemberId: MemberId;
   readonly eventId: string;
   readonly eventType: NotificationEventType;
   readonly encryptedEnvelope: CipherEnvelope;
@@ -58,10 +68,10 @@ function validateHttpsEndpoint(raw: string): string {
 
 export function listMyPushSubscriptions(
   uow: HouseholdUnitOfWork,
-  actor: MemberSlot,
+  actorMemberId: MemberId,
 ): PushSubscriptionListDto {
   return uow.run((repo) => ({
-    subscriptions: repo.listPushSubscriptions(actor),
+    subscriptions: repo.listPushSubscriptions(actorMemberId),
   }));
 }
 
@@ -82,14 +92,20 @@ export function registerPushSubscription(
     quietEndMinutes: command.quietEndMinutes ?? null,
     timezone: command.timezone ?? null,
   });
+  const memberId = validateMemberId(command.memberId ?? command.actor);
   const dedupedEvents = Array.from(new Set(command.enabledEvents));
+  const dedupedMutedJarIds = Array.from(
+    new Set((command.mutedJarIds ?? []).map((jarId) => validateJarId(jarId))),
+  );
   const record: PushSubscriptionRecord = {
     id: command.id.trim() || endpoint,
     memberSlot: command.actor,
+    memberId,
     endpoint,
     p256dh,
     auth,
     enabledEvents: dedupedEvents,
+    mutedJarIds: dedupedMutedJarIds,
     quietStartMinutes: quietHours.quietStartMinutes,
     quietEndMinutes: quietHours.quietEndMinutes,
     timezone: quietHours.timezone,
@@ -106,22 +122,57 @@ export function registerPushSubscription(
 
 export function unregisterPushSubscription(
   uow: HouseholdUnitOfWork,
-  actor: MemberSlot,
+  actorMemberId: MemberId,
   endpoint: string,
 ): void {
   const cleanEndpoint = validateHttpsEndpoint(endpoint);
   uow.run((repo) => {
-    repo.deletePushSubscription(cleanEndpoint, actor);
+    repo.deletePushSubscription(cleanEndpoint, actorMemberId);
   });
 }
 
-export async function dispatchEncryptedPush(
-  uow: HouseholdUnitOfWork,
+export async function dispatchJarEncryptedPush(
+  uow: MultiJarUnitOfWork,
   delivery: PushDeliveryPort,
-  command: DispatchEncryptedPushCommand,
+  command: DispatchJarEncryptedPushCommand,
   nowMs: number,
 ): Promise<PushDispatchResult> {
-  const subscriptions = uow.run((repo) => repo.listPushSubscriptions(command.targetSlot));
+  const jarId = validateJarId(command.jarId);
+  const subscriptions = uow.runMultiJar((repo) => {
+    const jar = repo.getJar(jarId);
+    const callerMembership = repo.getJarMember(jarId, command.actorMemberId);
+    if (jar === null || callerMembership === null) {
+      throw new DomainError("NOT_FOUND", "Not Found");
+    }
+    const callerRecord = repo.getMemberById(command.actorMemberId);
+    if (callerRecord !== null && callerRecord.revokedAt !== null) {
+      throw new DomainError("NOT_FOUND", "Not Found");
+    }
+
+    let targetMemberIds: MemberId[];
+    if (command.eventType === "test_push") {
+      targetMemberIds = [command.actorMemberId];
+    } else {
+      const jarMembers = repo.listJarMembers(jarId);
+      const activeOthers = jarMembers.filter((member) => {
+        if (member.memberId === command.actorMemberId) {
+          return false;
+        }
+        const record = repo.getMemberById(member.memberId);
+        return (record?.revokedAt ?? null) === null;
+      });
+      targetMemberIds =
+        callerMembership.role === "earner"
+          ? activeOthers
+              .filter((member) => isJarOrganizerRole(member.role))
+              .map((member) => member.memberId)
+          : activeOthers
+              .filter((member) => member.role === "earner")
+              .map((member) => member.memberId);
+    }
+
+    return repo.listPushSubscriptionsForMembers(targetMemberIds);
+  });
 
   let sent = 0;
   let pruned = 0;
@@ -129,7 +180,7 @@ export async function dispatchEncryptedPush(
   const expiredEndpoints: string[] = [];
 
   for (const sub of subscriptions) {
-    if (!shouldDeliverPush(sub, command.eventType, nowMs)) {
+    if (!shouldDeliverPush(sub, command.eventType, nowMs, jarId)) {
       skipped += 1;
       continue;
     }
@@ -138,6 +189,7 @@ export async function dispatchEncryptedPush(
       sub,
       command.encryptedEnvelope,
       command.eventId,
+      jarId,
     );
     if (outcome === "delivered") {
       sent += 1;

@@ -97,7 +97,11 @@ describe("Worker + SQLite DO encrypted household custom themes acceptance", () =
     ws.addEventListener("message", (event) => {
       if (typeof event.data === "string") {
         const parsed = v.safeParse(
-          v.object({ type: v.literal("state_updated"), version: v.number() }),
+          v.object({
+            type: v.literal("jar_updated"),
+            jarId: v.literal("jar-primary"),
+            version: v.number(),
+          }),
           JSON.parse(event.data),
         );
         if (parsed.success) {

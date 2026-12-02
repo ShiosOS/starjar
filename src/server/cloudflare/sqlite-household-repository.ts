@@ -205,10 +205,12 @@ interface IdempotencyRow extends Record<string, SqlStorageValue> {
 interface PushSubscriptionRow extends Record<string, SqlStorageValue> {
   id: string;
   member_slot: string;
+  member_id: string | null;
   endpoint: string;
   p256dh: string;
   auth: string;
   enabled_events: string;
+  muted_jar_ids: string;
   quiet_start_minutes: number | null;
   quiet_end_minutes: number | null;
   timezone: string | null;
@@ -479,13 +481,16 @@ function mapPushSubscriptionRow(row: PushSubscriptionRow): PushSubscriptionRecor
       enabledEvents.push(parsed);
     }
   }
+  const mutedJarIds = v.parse(v.array(v.string()), JSON.parse(row.muted_jar_ids));
   return {
     id: row.id,
     memberSlot,
+    memberId: row.member_id ?? memberSlot,
     endpoint: row.endpoint,
     p256dh: row.p256dh,
     auth: row.auth,
     enabledEvents,
+    mutedJarIds,
     quietStartMinutes: row.quiet_start_minutes,
     quietEndMinutes: row.quiet_end_minutes,
     timezone: row.timezone,
@@ -851,6 +856,18 @@ const MIGRATIONS: readonly SqliteMigration[] = [
       }
     },
   },
+  {
+    version: 7,
+    up(sql: SqlStorage): void {
+      if (addColumnIfMissing(sql, "push_subscriptions", "member_id", "TEXT")) {
+        sql.exec("UPDATE push_subscriptions SET member_id = member_slot WHERE member_id IS NULL");
+        sql.exec(
+          "CREATE INDEX IF NOT EXISTS idx_push_subscriptions_member_id ON push_subscriptions(member_id)",
+        );
+      }
+      addColumnIfMissing(sql, "push_subscriptions", "muted_jar_ids", "TEXT NOT NULL DEFAULT '[]'");
+    },
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;
@@ -1210,6 +1227,27 @@ export class SqliteHouseholdUnitOfWork implements MultiJarUnitOfWork {
           jarId,
           nextOwner,
         );
+      },
+
+      listPushSubscriptionsForMembers(
+        memberIds: readonly MemberId[],
+      ): readonly PushSubscriptionRecord[] {
+        const uniqueIds = Array.from(new Set(memberIds));
+        if (uniqueIds.length === 0) {
+          return [];
+        }
+        const placeholders = uniqueIds.map(() => "?").join(", ");
+        const rows = sql
+          .exec<PushSubscriptionRow>(
+            `SELECT id, member_slot, member_id, endpoint, p256dh, auth, enabled_events, muted_jar_ids,
+                    quiet_start_minutes, quiet_end_minutes, timezone, created_at, last_seen_at
+             FROM push_subscriptions
+             WHERE member_id IN (${placeholders})
+             ORDER BY created_at ASC`,
+            ...uniqueIds,
+          )
+          .toArray();
+        return rows.map(mapPushSubscriptionRow);
       },
     };
   }
@@ -1887,22 +1925,22 @@ export class SqliteHouseholdUnitOfWork implements MultiJarUnitOfWork {
         return true;
       },
 
-      listPushSubscriptions(memberSlot?: MemberSlot): readonly PushSubscriptionRecord[] {
+      listPushSubscriptions(memberId?: MemberId): readonly PushSubscriptionRecord[] {
         const rows =
-          memberSlot !== undefined
+          memberId !== undefined
             ? sql
                 .exec<PushSubscriptionRow>(
-                  `SELECT id, member_slot, endpoint, p256dh, auth, enabled_events,
+                  `SELECT id, member_slot, member_id, endpoint, p256dh, auth, enabled_events, muted_jar_ids,
                           quiet_start_minutes, quiet_end_minutes, timezone, created_at, last_seen_at
                    FROM push_subscriptions
-                   WHERE member_slot = ?
+                   WHERE member_id = ?
                    ORDER BY created_at ASC`,
-                  memberSlot,
+                  memberId,
                 )
                 .toArray()
             : sql
                 .exec<PushSubscriptionRow>(
-                  `SELECT id, member_slot, endpoint, p256dh, auth, enabled_events,
+                  `SELECT id, member_slot, member_id, endpoint, p256dh, auth, enabled_events, muted_jar_ids,
                           quiet_start_minutes, quiet_end_minutes, timezone, created_at, last_seen_at
                    FROM push_subscriptions
                    ORDER BY created_at ASC`,
@@ -1914,24 +1952,28 @@ export class SqliteHouseholdUnitOfWork implements MultiJarUnitOfWork {
       upsertPushSubscription(subscription: PushSubscriptionRecord): void {
         sql.exec(
           `INSERT INTO push_subscriptions (
-             id, member_slot, endpoint, p256dh, auth, enabled_events,
+             id, member_slot, member_id, endpoint, p256dh, auth, enabled_events, muted_jar_ids,
              quiet_start_minutes, quiet_end_minutes, timezone, created_at, last_seen_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(endpoint) DO UPDATE SET
              member_slot = excluded.member_slot,
+             member_id = excluded.member_id,
              p256dh = excluded.p256dh,
              auth = excluded.auth,
              enabled_events = excluded.enabled_events,
+             muted_jar_ids = excluded.muted_jar_ids,
              quiet_start_minutes = excluded.quiet_start_minutes,
              quiet_end_minutes = excluded.quiet_end_minutes,
              timezone = excluded.timezone,
              last_seen_at = excluded.last_seen_at`,
           subscription.id,
           subscription.memberSlot,
+          subscription.memberId,
           subscription.endpoint,
           subscription.p256dh,
           subscription.auth,
           JSON.stringify(subscription.enabledEvents),
+          JSON.stringify(subscription.mutedJarIds),
           subscription.quietStartMinutes,
           subscription.quietEndMinutes,
           subscription.timezone,
@@ -1940,12 +1982,12 @@ export class SqliteHouseholdUnitOfWork implements MultiJarUnitOfWork {
         );
       },
 
-      deletePushSubscription(endpoint: string, memberSlot?: MemberSlot): void {
-        if (memberSlot !== undefined) {
+      deletePushSubscription(endpoint: string, memberId?: MemberId): void {
+        if (memberId !== undefined) {
           sql.exec(
-            `DELETE FROM push_subscriptions WHERE endpoint = ? AND member_slot = ?`,
+            `DELETE FROM push_subscriptions WHERE endpoint = ? AND member_id = ?`,
             endpoint,
-            memberSlot,
+            memberId,
           );
           return;
         }

@@ -71,8 +71,45 @@ async function loadDiscreetConfig() {
   return DEFAULT_DISCREET;
 }
 
-async function loadHouseholdKey() {
-  const scopes = ["household-key", "dev:member_a", "dev:member_b"];
+const PRIMARY_JAR_ID = "jar-primary";
+
+function resolveJarId(raw) {
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (trimmed.length > 0) {
+      return trimmed;
+    }
+  }
+  return PRIMARY_JAR_ID;
+}
+
+function resolveSameOriginUrl(rawUrl, fallback = "/") {
+  try {
+    const candidate = typeof rawUrl === "string" && rawUrl.length > 0 ? rawUrl : fallback;
+    const resolved = new URL(candidate, self.location.origin);
+    if (resolved.origin !== self.location.origin) {
+      return fallback;
+    }
+    return `${resolved.pathname}${resolved.search}${resolved.hash}`;
+  } catch {
+    return fallback;
+  }
+}
+
+function buildJarUrl(baseUrl, jarId) {
+  const safePath = resolveSameOriginUrl(baseUrl, "/");
+  const resolved = new URL(safePath, self.location.origin);
+  resolved.searchParams.set("jar", jarId);
+  return `${resolved.pathname}${resolved.search}${resolved.hash}`;
+}
+
+async function loadJarKey(jarId) {
+  const scopes = [
+    `jar:${jarId}`,
+    `dev:member_a:jar:${jarId}`,
+    `dev:member_b:jar:${jarId}`,
+    ...(jarId === PRIMARY_JAR_ID ? ["household-key", "dev:member_a", "dev:member_b"] : []),
+  ];
   for (const scope of scopes) {
     const candidate = await readIdbValue(KEYSTORE_DB, KEYSTORE_STORE, scope);
     if (candidate instanceof Uint8Array && candidate.length === 32) {
@@ -82,7 +119,7 @@ async function loadHouseholdKey() {
   return null;
 }
 
-async function tryDecryptPushPayload(rawKey, eventId, envelope) {
+async function tryDecryptPushPayload(rawKey, jarId, eventId, envelope) {
   if (!rawKey || !eventId || !envelope || envelope.v !== 1) {
     return null;
   }
@@ -92,7 +129,11 @@ async function tryDecryptPushPayload(rawKey, eventId, envelope) {
     ]);
     const iv = fromBase64Url(envelope.iv);
     const ciphertext = fromBase64Url(envelope.ct);
-    const aad = new TextEncoder().encode(`starjar:v1:push:${eventId}:payload`);
+    const aadText =
+      jarId !== PRIMARY_JAR_ID
+        ? `starjar:v1:jar:${jarId}:push:${eventId}:payload`
+        : `starjar:v1:push:${eventId}:payload`;
+    const aad = new TextEncoder().encode(aadText);
     const plaintext = await crypto.subtle.decrypt(
       { name: "AES-GCM", iv, additionalData: aad },
       cryptoKey,
@@ -179,13 +220,24 @@ self.addEventListener("push", (event) => {
       let displayTitle = discreet.coverTitle;
       let displayBody = discreet.coverBody;
       let targetUrl = "/";
+      let jarId = PRIMARY_JAR_ID;
 
-      if (!discreet.enabled && event.data) {
+      let payload = null;
+      if (event.data) {
         try {
-          const payload = event.data.json();
-          const rawKey = await loadHouseholdKey();
+          payload = event.data.json();
+          jarId = resolveJarId(payload?.jarId);
+        } catch {
+          payload = null;
+        }
+      }
+
+      if (!discreet.enabled && payload !== null) {
+        try {
+          const rawKey = await loadJarKey(jarId);
           const decrypted = await tryDecryptPushPayload(
             rawKey,
+            jarId,
             payload?.eventId,
             payload?.envelope,
           );
@@ -199,11 +251,13 @@ self.addEventListener("push", (event) => {
         }
       }
 
+      const resolvedUrl = buildJarUrl(targetUrl, jarId);
+
       await self.registration.showNotification(displayTitle, {
         body: displayBody,
         icon: "/icons/icon-192.png",
         badge: "/icons/icon-192.png",
-        data: { url: targetUrl },
+        data: { url: resolvedUrl, jarId },
       });
     })(),
   );
@@ -211,19 +265,33 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const targetUrl =
+  const rawUrl =
     typeof event.notification?.data?.url === "string" ? event.notification.data.url : "/";
+  const rawJarId =
+    typeof event.notification?.data?.jarId === "string" ? event.notification.data.jarId : null;
+  const safeUrl = resolveSameOriginUrl(rawUrl, "/");
+  const targetUrl = rawJarId !== null ? buildJarUrl(safeUrl, resolveJarId(rawJarId)) : safeUrl;
   event.waitUntil(
     (async () => {
+      const resolvedTarget = new URL(targetUrl, self.location.origin).href;
       const allClients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       for (const client of allClients) {
         if ("focus" in client) {
+          if (
+            "navigate" in client &&
+            typeof client.navigate === "function" &&
+            client.url !== resolvedTarget
+          ) {
+            try {
+              await client.navigate(resolvedTarget);
+            } catch {}
+          }
           await client.focus();
           return;
         }
       }
       if (self.clients.openWindow) {
-        await self.clients.openWindow(targetUrl);
+        await self.clients.openWindow(resolvedTarget);
       }
     })(),
   );

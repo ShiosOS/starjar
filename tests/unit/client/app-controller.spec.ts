@@ -13,6 +13,7 @@ import {
   type HouseholdStateDto,
   type KeyStorePort,
   type LiveSyncCallbacks,
+  type LiveSyncEvent,
   type LiveSyncPort,
   type OfflineCachePort,
   type OfflineQueuePort,
@@ -27,6 +28,8 @@ import {
   type ThemePreferencesPort,
 } from "../../../src/client/application/ports";
 import { createPrivacyLockService } from "../../../src/client/application/privacy-lock-service";
+import { pushPayloadAad } from "../../../src/client/application/workspace-codec";
+import type { CipherEnvelope } from "../../../src/shared/domain/privacy/cipher-envelope";
 import type { ActivityEntry } from "../../../src/shared/domain/activity/activity-entry";
 import {
   DEFAULT_PRIVACY_LOCK_CONFIG,
@@ -960,10 +963,12 @@ function createTestHarness(
       const record: PushSubscriptionRecord = {
         id: nextId(),
         memberSlot: backend.member.slot,
+        memberId: backend.member.slot,
         endpoint: req.endpoint,
         p256dh: req.p256dh,
         auth: req.auth,
         enabledEvents: [...req.enabledEvents],
+        mutedJarIds: [...(req.mutedJarIds ?? [])],
         quietStartMinutes: req.quietStartMinutes,
         quietEndMinutes: req.quietEndMinutes,
         timezone: req.timezone,
@@ -1208,7 +1213,7 @@ function createTestHarness(
       onlineListener?.(next);
     },
     emitLiveVersion(version: number) {
-      liveCallbacks?.onVersionChanged(version);
+      liveCallbacks?.onEvent({ type: "state_updated", version });
     },
     emitLiveResume() {
       liveCallbacks?.onResume();
@@ -2954,6 +2959,15 @@ function createMultiJarHarness(
   const jars = new Map<string, MultiJarStoreEntry>();
   let liveCallbacks: LiveSyncCallbacks | null = null;
   let failNextCreateReward = false;
+  let listJarsCalls = 0;
+  let syncJarWorkspaceCalls = 0;
+  let pushSubscriptions: PushSubscriptionRecord[] = [];
+  const notifyPushCalls: {
+    readonly eventId: string;
+    readonly eventType: NotificationEventType;
+    readonly encryptedEnvelope: CipherEnvelope;
+    readonly jarId?: string;
+  }[] = [];
 
   function nextId(): string {
     idCounter += 1;
@@ -3034,6 +3048,7 @@ function createMultiJarHarness(
       return Promise.resolve({ member: revoked });
     },
     listJars() {
+      listJarsCalls += 1;
       const me = currentMemberId();
       const summaries: JarSummary[] = [];
       for (const entry of jars.values()) {
@@ -3158,6 +3173,7 @@ function createMultiJarHarness(
       });
     },
     syncJarWorkspace(jarId): Promise<JarSyncStateDto> {
+      syncJarWorkspaceCalls += 1;
       const entry = requireJarEntry(jarId);
       const membership = entry.members.find((m) => m.memberId === currentMemberId());
       if (membership === undefined) {
@@ -3437,11 +3453,43 @@ function createMultiJarHarness(
     deleteCustomTheme() {
       return Promise.reject(new Error("Unused"));
     },
-    getPushConfig: () => Promise.resolve({ vapidPublicKey: null, configured: false }),
-    listPushSubscriptions: () => Promise.resolve([]),
-    savePushSubscription: () => Promise.reject(new Error("Unused")),
-    deletePushSubscription: () => Promise.resolve(),
-    notifyPush: () => Promise.resolve({ sent: 0, pruned: 0, skipped: 0 }),
+    getPushConfig: () => Promise.resolve({ vapidPublicKey: "vapid-pub", configured: true }),
+    listPushSubscriptions: () => Promise.resolve([...pushSubscriptions]),
+    savePushSubscription(req) {
+      const record: PushSubscriptionRecord = {
+        id: nextId(),
+        memberSlot: activeMember.slot,
+        memberId: currentMemberId(),
+        endpoint: req.endpoint,
+        p256dh: req.p256dh,
+        auth: req.auth,
+        enabledEvents: [...req.enabledEvents],
+        mutedJarIds: [...(req.mutedJarIds ?? [])],
+        quietStartMinutes: req.quietStartMinutes,
+        quietEndMinutes: req.quietEndMinutes,
+        timezone: req.timezone,
+        createdAt: nowMs,
+        lastSeenAt: nowMs,
+      };
+      pushSubscriptions = pushSubscriptions.filter(
+        (existing) => existing.endpoint !== req.endpoint,
+      );
+      pushSubscriptions.push(record);
+      return Promise.resolve(record);
+    },
+    deletePushSubscription(endpoint) {
+      pushSubscriptions = pushSubscriptions.filter((existing) => existing.endpoint !== endpoint);
+      return Promise.resolve();
+    },
+    notifyPush(req, jarId) {
+      notifyPushCalls.push({
+        eventId: req.eventId,
+        eventType: req.eventType,
+        encryptedEnvelope: req.encryptedEnvelope,
+        ...(jarId !== undefined ? { jarId } : {}),
+      });
+      return Promise.resolve({ sent: 1, pruned: 0, skipped: 0 });
+    },
   };
 
   const controller = createAppController({
@@ -3551,11 +3599,24 @@ function createMultiJarHarness(
     keys,
     offlineSnapshots,
     queuedMutations,
+    notifyPushCalls,
+    getPushSubscriptions: () => [...pushSubscriptions],
+    getListJarsCalls: () => listJarsCalls,
+    getSyncJarWorkspaceCalls: () => syncJarWorkspaceCalls,
+    setLastActiveJarId(jarId: string | null) {
+      lastActiveJarId = jarId;
+    },
     setOnline(next: boolean) {
       online = next;
     },
     setActiveMember(member: AuthenticatedMember) {
       activeMember = member;
+    },
+    emitLiveEvent(event: LiveSyncEvent) {
+      liveCallbacks?.onEvent(event);
+    },
+    emitLiveRevoked() {
+      liveCallbacks?.onMembershipRevoked();
     },
     emitLiveResume() {
       liveCallbacks?.onResume();
@@ -4058,6 +4119,302 @@ describe("Multi-Jar keystore, per-Jar AAD, Copy-from-Jar, and governance (#65)",
     expect(h.controller.getState().questItems).toHaveLength(0);
     expect(h.controller.getState().rewardItems).toHaveLength(0);
     expect(h.controller.getState().errorMessage).toContain("key did not match");
+
+    h.controller.dispose();
+  });
+});
+
+describe("Per-Jar live sync, push scoping, deep-links, and per-Jar mute (#66)", () => {
+  it("prioritizes ?jar=<jarId> initial deep-link over persisted activeJarId and falls back cleanly when unknown", async () => {
+    const h = createMultiJarHarness();
+    await h.controller.start();
+    await h.controller.initializeHousehold("member_a", {
+      ...DEFAULT_HOUSEHOLD_PROFILE,
+      memberBName: "KidA",
+    });
+
+    const created = await h.controller.createNewJar({
+      earnerMemberId: "member_charlie",
+      profile: { ...DEFAULT_HOUSEHOLD_PROFILE, memberBName: "Charlie" },
+    });
+    const charlieJarId = created?.jarId ?? "";
+    expect(charlieJarId.length).toBeGreaterThan(0);
+
+    await h.controller.selectJar(PRIMARY_JAR_ID);
+    expect(h.controller.getState().activeJarId).toBe(PRIMARY_JAR_ID);
+
+    await h.controller.start(charlieJarId);
+    const afterDeepLink = h.controller.getState();
+    expect(afterDeepLink.activeJarId).toBe(charlieJarId);
+    expect(afterDeepLink.session?.kind).toBe("ready");
+    if (afterDeepLink.session?.kind === "ready") {
+      expect(afterDeepLink.session.profile.memberBName).toBe("Charlie");
+    }
+
+    h.setLastActiveJarId(charlieJarId);
+    await h.controller.start("jar-does-not-exist");
+    expect(h.controller.getState().activeJarId).toBe(charlieJarId);
+
+    h.controller.dispose();
+  });
+
+  it("refreshes active Jar on active jar_updated and refreshes only Jar summaries on background jar_updated", async () => {
+    const h = createMultiJarHarness();
+    await h.controller.start();
+    await h.controller.initializeHousehold("member_a", {
+      ...DEFAULT_HOUSEHOLD_PROFILE,
+      memberBName: "KidA",
+    });
+    const created = await h.controller.createNewJar({
+      earnerMemberId: "member_charlie",
+      profile: { ...DEFAULT_HOUSEHOLD_PROFILE, memberBName: "Charlie" },
+    });
+    const charlieJarId = created?.jarId ?? "";
+
+    await h.controller.selectJar(PRIMARY_JAR_ID);
+    const primaryBefore = h.jars.get(PRIMARY_JAR_ID);
+    const charlieBefore = h.jars.get(charlieJarId);
+    expect(primaryBefore).toBeDefined();
+    expect(charlieBefore).toBeDefined();
+    if (primaryBefore === undefined || charlieBefore === undefined) {
+      throw new Error("Expected both jars to exist");
+    }
+
+    const syncCallsBeforeBg = h.getSyncJarWorkspaceCalls();
+    const listCallsBeforeBg = h.getListJarsCalls();
+
+    charlieBefore.jar = {
+      ...charlieBefore.jar,
+      balance: 42,
+      version: charlieBefore.jar.version + 1,
+    };
+    charlieBefore.quests = [
+      {
+        id: "q-pending-bg",
+        encryptedPayload: { v: 1, iv: "aXY", ct: "Y3Q" },
+        points: 10,
+        requiresApproval: true,
+        recurrence: { type: "none" },
+        status: "pending_approval",
+        currentCycleKey: "2023-11-14",
+        streakCount: 0,
+        lastCompletedCycle: null,
+        pendingSubmissionId: "sub-1",
+        pendingNoteEnc: null,
+        lastRejectionNoteEnc: null,
+        lastApprovalNoteEnc: null,
+        sortOrder: 1,
+        createdAt: 1000,
+        updatedAt: 2000,
+      },
+    ];
+
+    h.emitLiveEvent({
+      type: "jar_updated",
+      jarId: charlieJarId,
+      version: charlieBefore.jar.version,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    expect(h.getListJarsCalls()).toBe(listCallsBeforeBg + 1);
+    expect(h.getSyncJarWorkspaceCalls()).toBe(syncCallsBeforeBg);
+    expect(h.controller.getState().activeJarId).toBe(PRIMARY_JAR_ID);
+    const updatedCharlieSummary = h.controller
+      .getState()
+      .jars.find((item) => item.jar.id === charlieJarId);
+    expect(updatedCharlieSummary?.jar.balance).toBe(42);
+    expect(updatedCharlieSummary?.pendingApprovalsCount).toBe(1);
+
+    const listCallsAfterBg = h.getListJarsCalls();
+    h.emitLiveEvent({
+      type: "jar_updated",
+      jarId: charlieJarId,
+      version: charlieBefore.jar.version,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    expect(h.getListJarsCalls()).toBe(listCallsAfterBg);
+
+    primaryBefore.jar = {
+      ...primaryBefore.jar,
+      balance: 77,
+      version: primaryBefore.jar.version + 1,
+    };
+    h.emitLiveEvent({
+      type: "jar_updated",
+      jarId: PRIMARY_JAR_ID,
+      version: primaryBefore.jar.version,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    expect(h.getSyncJarWorkspaceCalls()).toBe(syncCallsBeforeBg + 1);
+    const afterActiveUpdate = h.controller.getState();
+    if (afterActiveUpdate.session?.kind === "ready") {
+      expect(afterActiveUpdate.session.household.balance).toBe(77);
+    }
+
+    h.controller.dispose();
+  });
+
+  it("handles membership_updated when active Jar is removed (switches to remaining Jar or no_jars) and handles 4003 revocation", async () => {
+    const h = createMultiJarHarness();
+    await h.controller.start();
+    await h.controller.initializeHousehold("member_a", {
+      ...DEFAULT_HOUSEHOLD_PROFILE,
+      memberBName: "KidA",
+    });
+    const created = await h.controller.createNewJar({
+      earnerMemberId: "member_charlie",
+      profile: { ...DEFAULT_HOUSEHOLD_PROFILE, memberBName: "Charlie" },
+    });
+    const charlieJarId = created?.jarId ?? "";
+    expect(h.controller.getState().activeJarId).toBe(charlieJarId);
+
+    h.jars.delete(charlieJarId);
+    h.emitLiveEvent({ type: "membership_updated" });
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    expect(h.controller.getState().activeJarId).toBe(PRIMARY_JAR_ID);
+    expect(h.controller.getState().session?.kind).toBe("ready");
+    expect(h.controller.getState().jars.map((j) => j.jar.id)).toEqual([PRIMARY_JAR_ID]);
+
+    h.jars.delete(PRIMARY_JAR_ID);
+    h.emitLiveEvent({ type: "membership_updated" });
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    expect(h.controller.getState().session?.kind).toBe("no_jars");
+    expect(h.controller.getState().jars).toEqual([]);
+
+    h.emitLiveRevoked();
+    expect(h.controller.getState().member).toBeNull();
+    expect(h.controller.getState().session).toBeNull();
+    expect(h.controller.getState().liveConnected).toBe(false);
+    expect(h.controller.getState().errorMessage).toContain("revoked");
+
+    h.controller.dispose();
+  });
+
+  it("dispatches Jar-scoped encrypted push with active jarId and Jar-scoped push AAD", async () => {
+    const h = createMultiJarHarness();
+    await h.controller.start();
+    await h.controller.initializeHousehold("member_a");
+    const created = await h.controller.createNewJar({
+      earnerMemberId: "member_charlie",
+      profile: { ...DEFAULT_HOUSEHOLD_PROFILE, memberBName: "Charlie" },
+    });
+    const charlieJarId = created?.jarId ?? "";
+    expect(h.controller.getState().activeJarId).toBe(charlieJarId);
+
+    const charlieKey = h.keys.get(`dev:member_a:jar:${charlieJarId}`);
+    expect(charlieKey).toBeDefined();
+    if (charlieKey === undefined) {
+      throw new Error("Expected Charlie Jar key in keystore");
+    }
+
+    expect(
+      await h.controller.adjustPoints({
+        kind: "bonus",
+        amount: 15,
+        note: "Great reading",
+      }),
+    ).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    const adjustPush = h.notifyPushCalls.find((call) => call.eventType === "points_adjusted");
+    expect(adjustPush).toBeDefined();
+    expect(adjustPush?.jarId).toBe(charlieJarId);
+    if (adjustPush !== undefined) {
+      const decrypted = await h.cipher.decryptJson(
+        charlieKey,
+        pushPayloadAad(adjustPush.eventId, charlieJarId),
+        adjustPush.encryptedEnvelope,
+      );
+      expect(decrypted).toEqual({
+        title: "⭐ +15 Stars",
+        body: "Great reading",
+        url: "/",
+      });
+      await expect(
+        h.cipher.decryptJson(
+          charlieKey,
+          pushPayloadAad(adjustPush.eventId),
+          adjustPush.encryptedEnvelope,
+        ),
+      ).rejects.toThrow();
+    }
+
+    const testResult = await h.controller.sendTestPush();
+    expect(testResult.sent).toBe(1);
+    const testPush = h.notifyPushCalls.find((call) => call.eventType === "test_push");
+    expect(testPush).toBeDefined();
+    expect(testPush?.jarId).toBe(charlieJarId);
+    if (testPush !== undefined) {
+      const decryptedTest = await h.cipher.decryptJson(
+        charlieKey,
+        pushPayloadAad(testPush.eventId, charlieJarId),
+        testPush.encryptedEnvelope,
+      );
+      expect(decryptedTest).toEqual({
+        title: "⭐ Starjar Test",
+        body: "End-to-end encrypted push decrypted locally on your device.",
+        url: "/",
+      });
+    }
+
+    h.controller.dispose();
+  });
+
+  it("toggles per-Jar push mute via savePushSubscription while preserving global events and quiet hours", async () => {
+    const h = createMultiJarHarness();
+    await h.controller.start();
+    await h.controller.initializeHousehold("member_a");
+    const created = await h.controller.createNewJar({
+      earnerMemberId: "member_charlie",
+      profile: { ...DEFAULT_HOUSEHOLD_PROFILE, memberBName: "Charlie" },
+    });
+    const charlieJarId = created?.jarId ?? "";
+
+    await expect(h.controller.toggleJarPushMute(charlieJarId)).rejects.toThrow("not enabled");
+
+    const endpoint = "https://push.example.test/multi-jar-device";
+    await h.controller.savePushSubscription({
+      endpoint,
+      p256dh: "p256dh-key",
+      auth: "auth-key",
+      enabledEvents: ["quest_submitted", "points_adjusted"],
+      quietHours: {
+        quietStartMinutes: 1320,
+        quietEndMinutes: 420,
+        timezone: "UTC",
+      },
+    });
+
+    const muted = await h.controller.toggleJarPushMute(charlieJarId);
+    expect(muted).toEqual([charlieJarId]);
+
+    await h.controller.savePushSubscription({
+      endpoint,
+      p256dh: "p256dh-key",
+      auth: "auth-key",
+      enabledEvents: ["quest_submitted", "points_adjusted"],
+      quietHours: {
+        quietStartMinutes: 1320,
+        quietEndMinutes: 420,
+        timezone: "UTC",
+      },
+    });
+
+    const prefsAfterMute = await h.controller.getActivePushPreferences(endpoint);
+    expect(prefsAfterMute.mutedJarIds).toEqual([charlieJarId]);
+    expect(prefsAfterMute.enabledEvents).toEqual(["quest_submitted", "points_adjusted"]);
+    expect(prefsAfterMute.quietHours).toEqual({
+      quietStartMinutes: 1320,
+      quietEndMinutes: 420,
+      timezone: "UTC",
+    });
+
+    const unmuted = await h.controller.toggleJarPushMute(charlieJarId, endpoint);
+    expect(unmuted).toEqual([]);
+    expect((await h.controller.getActivePushPreferences(endpoint)).mutedJarIds).toEqual([]);
 
     h.controller.dispose();
   });

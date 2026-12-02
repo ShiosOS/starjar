@@ -39,6 +39,7 @@ const props = defineProps<{
   household: HouseholdSnapshot;
   profile: HouseholdProfile;
   jarSummary?: DecryptedJarSummaryItem | null;
+  jars?: readonly DecryptedJarSummaryItem[];
   isAdmin?: boolean;
   activeMembersCount?: number;
   readOnly?: boolean;
@@ -265,7 +266,7 @@ function submitProfile(): void {
 
     <PairingKeyModal v-if="showPairing" @close="showPairing = false" />
 
-    <NotificationsCard :profile="profile" />
+    <NotificationsCard :profile="profile" :jars="jars ?? []" />
 
     <AppearanceCard
       :theme="theme"

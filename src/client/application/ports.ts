@@ -1,4 +1,8 @@
-import type { JarSyncStateDto, SyncStateDto } from "../../shared/contracts/wire-schemas";
+import type {
+  JarSyncStateDto,
+  LiveSyncEvent,
+  SyncStateDto,
+} from "../../shared/contracts/wire-schemas";
 import type {
   ActivityEntry,
   ActivityReaction,
@@ -233,6 +237,7 @@ export interface SavePushSubscriptionRequest extends QuietHoursConfig {
   readonly p256dh: string;
   readonly auth: string;
   readonly enabledEvents: readonly NotificationEventType[];
+  readonly mutedJarIds?: readonly string[];
 }
 
 export interface ClientApiPort {
@@ -486,11 +491,14 @@ export interface ClientApiPort {
   listPushSubscriptions(): Promise<readonly PushSubscriptionRecord[]>;
   savePushSubscription(request: SavePushSubscriptionRequest): Promise<PushSubscriptionRecord>;
   deletePushSubscription(endpoint: string): Promise<void>;
-  notifyPush(request: {
-    readonly eventId: string;
-    readonly eventType: NotificationEventType;
-    readonly encryptedEnvelope: CipherEnvelope;
-  }): Promise<PushDispatchResult>;
+  notifyPush(
+    request: {
+      readonly eventId: string;
+      readonly eventType: NotificationEventType;
+      readonly encryptedEnvelope: CipherEnvelope;
+    },
+    jarId?: string,
+  ): Promise<PushDispatchResult>;
 }
 
 export interface CipherPort {
@@ -506,8 +514,11 @@ export interface KeyStorePort {
   clearKey(scope: string): Promise<void>;
 }
 
+export type { LiveSyncEvent };
+
 export interface LiveSyncCallbacks {
-  onVersionChanged(version: number, jarId?: string): void;
+  onEvent(event: LiveSyncEvent): void;
+  onMembershipRevoked(): void;
   onStatusChange(connected: boolean): void;
   onResume(): void;
 }

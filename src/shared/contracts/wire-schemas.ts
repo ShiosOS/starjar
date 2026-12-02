@@ -214,10 +214,12 @@ export const pushConfigDtoSchema = v.object({
 export const pushSubscriptionSchema: v.GenericSchema<PushSubscriptionRecord> = v.object({
   id: v.string(),
   memberSlot: memberSlotSchema,
+  memberId: v.string(),
   endpoint: v.string(),
   p256dh: v.string(),
   auth: v.string(),
   enabledEvents: v.array(notificationEventSchema),
+  mutedJarIds: v.array(v.string()),
   quietStartMinutes: v.nullable(v.number()),
   quietEndMinutes: v.nullable(v.number()),
   timezone: v.nullable(v.string()),
@@ -356,6 +358,10 @@ export const registerPushSubscriptionBodySchema = v.object({
   p256dh: v.pipe(v.string(), v.minLength(1), v.maxLength(512)),
   auth: v.pipe(v.string(), v.minLength(1), v.maxLength(256)),
   enabledEvents: v.array(notificationEventSchema),
+  mutedJarIds: v.optional(
+    v.pipe(v.array(v.pipe(v.string(), v.minLength(1), v.maxLength(64))), v.maxLength(100)),
+    [],
+  ),
   quietStartMinutes: v.optional(quietMinutesSchema),
   quietEndMinutes: v.optional(quietMinutesSchema),
   timezone: v.optional(v.nullable(v.pipe(v.string(), v.minLength(1), v.maxLength(64)))),
@@ -631,3 +637,41 @@ export const removeJarMemberDtoSchema = v.object({
   members: v.array(jarMemberSchema),
   version: v.number(),
 });
+
+export const WS_CLOSE_MEMBERSHIP_REVOKED = 4003;
+
+export type LiveSyncEvent =
+  | { readonly type: "jar_updated"; readonly jarId: string; readonly version: number }
+  | { readonly type: "membership_updated" }
+  | { readonly type: "state_updated"; readonly version: number; readonly jarId?: string };
+
+const wsJarUpdatedEventSchema = v.object({
+  type: v.literal("jar_updated"),
+  jarId: v.pipe(v.string(), v.minLength(1)),
+  version: v.number(),
+});
+
+const wsMembershipUpdatedEventSchema = v.object({
+  type: v.literal("membership_updated"),
+});
+
+const wsLegacyStateUpdatedEventSchema = v.object({
+  type: v.literal("state_updated"),
+  version: v.number(),
+  jarId: v.exactOptional(v.string()),
+});
+
+const wsLiveSyncEventSchema: v.GenericSchema<LiveSyncEvent> = v.variant("type", [
+  wsJarUpdatedEventSchema,
+  wsMembershipUpdatedEventSchema,
+  wsLegacyStateUpdatedEventSchema,
+]);
+
+export function parseLiveSyncEvent(raw: string): LiveSyncEvent | null {
+  try {
+    const parsed = v.safeParse(wsLiveSyncEventSchema, JSON.parse(raw));
+    return parsed.success ? parsed.output : null;
+  } catch (_error) {
+    return null;
+  }
+}

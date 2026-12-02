@@ -65,7 +65,11 @@ import {
   type RevokeMemberCommand,
   type UpdateMemberCommand,
 } from "../use-cases/members";
-import type { JarSyncStateDto, SyncStateDto } from "../../shared/contracts/wire-schemas";
+import {
+  WS_CLOSE_MEMBERSHIP_REVOKED,
+  type JarSyncStateDto,
+  type SyncStateDto,
+} from "../../shared/contracts/wire-schemas";
 import {
   createMakeup,
   listMakeups,
@@ -81,11 +85,11 @@ import {
   type SubmitMakeupDoneCommand,
 } from "../use-cases/makeups";
 import {
-  dispatchEncryptedPush,
+  dispatchJarEncryptedPush,
   listMyPushSubscriptions,
   registerPushSubscription,
   unregisterPushSubscription,
-  type DispatchEncryptedPushCommand,
+  type DispatchJarEncryptedPushCommand,
   type PushDispatchResult,
   type PushSubscriptionListDto,
   type RegisterPushSubscriptionCommand,
@@ -148,7 +152,7 @@ import {
   type DeleteCustomThemeResult,
   type UpdateCustomThemeCommand,
 } from "../use-cases/themes";
-import type { AuthenticatedMember, MemberSlot } from "../../shared/domain/household/member-slot";
+import type { AuthenticatedMember } from "../../shared/domain/household/member-slot";
 import {
   assertCanSwapJarRoles,
   assertJarActive,
@@ -161,6 +165,8 @@ import { DomainError, type DomainErrorCode } from "../../shared/domain/shared/er
 import { createHealthStatus, type HealthStatus } from "../../shared/domain/shared/health";
 import { SqliteHouseholdUnitOfWork } from "./sqlite-household-repository";
 import { createVapidPushDelivery, type VapidEnvConfig } from "./vapid-push-adapter";
+
+export const AUTHENTICATED_MEMBER_HEADER = "X-Starjar-Member-Id";
 
 export type DoResult<T> =
   | { readonly ok: true; readonly data: T }
@@ -180,10 +186,14 @@ export class HouseholdDurableObject extends DurableObject<Env> {
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
       return new Response("Not Found", { status: 404 });
     }
+    const rawMemberId = request.headers.get(AUTHENTICATED_MEMBER_HEADER)?.trim();
+    if (rawMemberId === undefined || rawMemberId.length === 0) {
+      return new Response("Not Found", { status: 404 });
+    }
     const pair = new WebSocketPair();
     const client = pair[0];
     const server = pair[1];
-    this.ctx.acceptWebSocket(server);
+    this.ctx.acceptWebSocket(server, [`member:${rawMemberId}`]);
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -235,7 +245,17 @@ export class HouseholdDurableObject extends DurableObject<Env> {
   }
 
   public revokeMember(command: RevokeMemberCommand): DoResult<MemberMutationDto> {
-    return this.#runAction(() => revokeInstanceMember(this.#uow, command, Date.now()));
+    const result = this.#runAction(() => revokeInstanceMember(this.#uow, command, Date.now()));
+    if (result.ok) {
+      const revokedId = result.data.member.id;
+      const affectedMemberIds = this.#uow.runMultiJar((repo) =>
+        repo
+          .listJarsForMember(revokedId)
+          .flatMap((summary) => summary.members.map((member) => member.memberId)),
+      );
+      this.#broadcastMembershipUpdated(affectedMemberIds, revokedId);
+    }
+    return result;
   }
 
   public listJars(actorMemberId: MemberId): DoResult<JarListDto> {
@@ -243,39 +263,49 @@ export class HouseholdDurableObject extends DurableObject<Env> {
   }
 
   public createJar(command: CreateJarCommand): DoResult<JarSummary> {
-    return this.#runMutation(
-      (nowMs) => createJar(this.#uow, command, nowMs),
-      (data) => data.jar.version,
-      command.jarId,
-    );
+    const result = this.#runAction(() => createJar(this.#uow, command, Date.now()));
+    if (result.ok) {
+      this.#broadcastMembershipUpdated(result.data.members.map((member) => member.memberId));
+    }
+    return result;
   }
 
   public setJarArchived(command: ArchiveJarCommand): DoResult<JarMutationDto> {
-    return this.#runMutation(
-      (nowMs) => setJarArchived(this.#uow, command, nowMs),
-      (data) => data.jar.version,
-      command.jarId,
-    );
+    const result = this.#runAction(() => setJarArchived(this.#uow, command, Date.now()));
+    if (result.ok) {
+      this.#broadcastMembershipUpdated(this.#activeJarMemberIds(command.jarId));
+    }
+    return result;
   }
 
   public deleteJar(command: DeleteJarCommand): DoResult<DeleteJarDto> {
-    return this.#runAction(() => deleteJar(this.#uow, command));
+    const priorMembers = this.#uow.runMultiJar((repo) =>
+      repo.listJarMembers(command.jarId).map((member) => member.memberId),
+    );
+    const result = this.#runAction(() => deleteJar(this.#uow, command));
+    if (result.ok) {
+      this.#broadcastMembershipUpdated(priorMembers);
+    }
+    return result;
   }
 
   public addJarMember(command: AddJarMemberCommand): DoResult<AddJarMemberDto> {
-    return this.#runMutation(
-      (nowMs) => addJarMember(this.#uow, command, nowMs),
-      (data) => data.version,
-      command.jarId,
-    );
+    const result = this.#runAction(() => addJarMember(this.#uow, command, Date.now()));
+    if (result.ok) {
+      this.#broadcastMembershipUpdated(result.data.members.map((member) => member.memberId));
+    }
+    return result;
   }
 
   public removeJarMember(command: RemoveJarMemberCommand): DoResult<RemoveJarMemberDto> {
-    return this.#runMutation(
-      (nowMs) => removeJarMember(this.#uow, command, nowMs),
-      (data) => data.version,
-      command.jarId,
-    );
+    const result = this.#runAction(() => removeJarMember(this.#uow, command, Date.now()));
+    if (result.ok) {
+      this.#broadcastMembershipUpdated([
+        ...result.data.members.map((member) => member.memberId),
+        command.targetMemberId,
+      ]);
+    }
+    return result;
   }
 
   public getJarSyncState(
@@ -1140,8 +1170,8 @@ export class HouseholdDurableObject extends DurableObject<Env> {
     );
   }
 
-  public listPushSubscriptions(actor: MemberSlot): DoResult<PushSubscriptionListDto> {
-    return this.#runAction(() => listMyPushSubscriptions(this.#uow, actor));
+  public listPushSubscriptions(actorMemberId: MemberId): DoResult<PushSubscriptionListDto> {
+    return this.#runAction(() => listMyPushSubscriptions(this.#uow, actorMemberId));
   }
 
   public registerPushSubscription(
@@ -1151,22 +1181,22 @@ export class HouseholdDurableObject extends DurableObject<Env> {
   }
 
   public unregisterPushSubscription(
-    actor: MemberSlot,
+    actorMemberId: MemberId,
     endpoint: string,
   ): DoResult<{ readonly deleted: boolean }> {
     return this.#runAction(() => {
-      unregisterPushSubscription(this.#uow, actor, endpoint);
+      unregisterPushSubscription(this.#uow, actorMemberId, endpoint);
       return { deleted: true };
     });
   }
 
-  public async dispatchEncryptedPush(
-    command: DispatchEncryptedPushCommand,
+  public async dispatchJarEncryptedPush(
+    command: DispatchJarEncryptedPushCommand,
     vapid: VapidEnvConfig,
   ): Promise<DoResult<PushDispatchResult>> {
     try {
       const delivery = createVapidPushDelivery(vapid);
-      const result = await dispatchEncryptedPush(this.#uow, delivery, command, Date.now());
+      const result = await dispatchJarEncryptedPush(this.#uow, delivery, command, Date.now());
       return { ok: true, data: result };
     } catch (error) {
       if (error instanceof DomainError) {
@@ -1196,22 +1226,58 @@ export class HouseholdDurableObject extends DurableObject<Env> {
     if (result.ok) {
       const broadcastVersion = versionOf(result.data);
       if (broadcastVersion !== null) {
-        this.#broadcastStateUpdated(broadcastVersion, jarId);
+        this.#broadcastJarUpdated(jarId, broadcastVersion);
       }
     }
     return result;
   }
 
-  #broadcastStateUpdated(version: number, jarId: string): void {
-    const payload =
-      jarId === PRIMARY_JAR_ID
-        ? JSON.stringify({ type: "state_updated", version })
-        : JSON.stringify({ type: "state_updated", jarId, version });
-    for (const socket of this.ctx.getWebSockets()) {
-      try {
-        socket.send(payload);
-      } catch (_error) {
+  #activeJarMemberIds(jarId: string): MemberId[] {
+    return this.#uow.runMultiJar((repo) =>
+      repo
+        .listJarMembers(jarId)
+        .filter((jarMember) => {
+          const member = repo.getMemberById(jarMember.memberId);
+          return (member?.revokedAt ?? null) === null;
+        })
+        .map((jarMember) => jarMember.memberId),
+    );
+  }
+
+  #broadcastJarUpdated(jarId: string, version: number): void {
+    const payload = JSON.stringify({ type: "jar_updated", jarId, version });
+    for (const memberId of this.#activeJarMemberIds(jarId)) {
+      for (const socket of this.ctx.getWebSockets(`member:${memberId}`)) {
+        try {
+          socket.send(payload);
+        } catch (_error) {
+          continue;
+        }
+      }
+    }
+  }
+
+  #broadcastMembershipUpdated(memberIds: readonly MemberId[], revokedMemberId?: MemberId): void {
+    const payload = JSON.stringify({ type: "membership_updated" });
+    for (const memberId of new Set(memberIds)) {
+      if (memberId === revokedMemberId) {
         continue;
+      }
+      for (const socket of this.ctx.getWebSockets(`member:${memberId}`)) {
+        try {
+          socket.send(payload);
+        } catch (_error) {
+          continue;
+        }
+      }
+    }
+    if (revokedMemberId !== undefined) {
+      for (const socket of this.ctx.getWebSockets(`member:${revokedMemberId}`)) {
+        try {
+          socket.close(WS_CLOSE_MEMBERSHIP_REVOKED, "Membership revoked");
+        } catch (_error) {
+          continue;
+        }
       }
     }
   }

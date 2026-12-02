@@ -44,10 +44,26 @@ const controller = createAppController({
   createId: () => crypto.randomUUID(),
 });
 
+function readInitialJarIdFromLocation(): string | undefined {
+  const params = new URLSearchParams(window.location.search);
+  const raw = params.get("jar")?.trim();
+  if (raw === undefined || raw.length === 0) {
+    return undefined;
+  }
+  params.delete("jar");
+  const nextSearch = params.toString();
+  const nextUrl = `${window.location.pathname}${nextSearch.length > 0 ? `?${nextSearch}` : ""}${window.location.hash}`;
+  window.history.replaceState(window.history.state, "", nextUrl);
+  return raw;
+}
+
+const initialJarId = readInitialJarIdFromLocation();
+
 void browserPush.registerServiceWorker();
 
 createApp(App, {
   controller,
   browserPush,
   qrDecoder,
+  ...(initialJarId !== undefined ? { initialJarId } : {}),
 }).mount("#app");

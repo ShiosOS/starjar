@@ -34,9 +34,18 @@ describe("Household aggregate & AAD formatting", () => {
     expect(formatAad({ entity: "household", id: "primary", field: "profile" })).toBe(
       "starjar:v1:household:primary:profile",
     );
+    expect(formatAad({ jarId: "jar-primary", entity: "push", id: "evt-1", field: "payload" })).toBe(
+      "starjar:v1:push:evt-1:payload",
+    );
+    expect(formatAad({ jarId: "jar-kids-1", entity: "push", id: "evt-1", field: "payload" })).toBe(
+      "starjar:v1:jar:jar-kids-1:push:evt-1:payload",
+    );
 
     expect(() => formatAad({ entity: "quest", id: "", field: "payload" })).toThrow(DomainError);
     expect(() => formatAad({ entity: "quest", id: "q1", field: "  " })).toThrow(DomainError);
+    expect(() => formatAad({ jarId: "  ", entity: "quest", id: "q1", field: "payload" })).toThrow(
+      DomainError,
+    );
   });
 
   it("initializes a household with Assigner/Earner roles and balance 0", () => {

@@ -1,10 +1,7 @@
 import { Hono, type Context } from "hono";
 import * as v from "valibot";
-import {
-  otherMemberSlot,
-  type AuthenticatedMember,
-  type MemberSlot,
-} from "../../shared/domain/household/member-slot";
+import type { AuthenticatedMember } from "../../shared/domain/household/member-slot";
+import { PRIMARY_JAR_ID } from "../../shared/domain/jars/jar";
 import type { DomainErrorCode } from "../../shared/domain/shared/errors";
 import { assertNever } from "../../shared/domain/shared/exhaustive";
 import {
@@ -48,7 +45,7 @@ import {
   type AccessAuthenticatorOptions,
   type AuthEnvConfig,
 } from "./access-auth";
-import { HouseholdDurableObject, type DoResult } from "./household-do";
+import { AUTHENTICATED_MEMBER_HEADER, HouseholdDurableObject, type DoResult } from "./household-do";
 import { isVapidConfigured, type VapidEnvConfig } from "./vapid-push-adapter";
 
 export { HouseholdDurableObject };
@@ -128,7 +125,7 @@ function routeParam(c: AppContext, name: string): string {
 
 async function parseJsonBody<T>(
   c: AppContext,
-  schema: v.GenericSchema<T>,
+  schema: v.GenericSchema<unknown, T>,
   invalidMessage: string,
 ): Promise<
   { readonly ok: true; readonly data: T } | { readonly ok: false; readonly response: Response }
@@ -932,10 +929,40 @@ function registerMultiJarRoutes(app: WorkerHono): void {
       });
     return respondDoResult(c, result, 200, ({ deleted, version }) => ({ deleted, version }));
   });
+
+  app.post("/api/jars/:jarId/push/notify", (c) => handlePushNotify(c, c.req.param("jarId")));
+}
+
+async function handlePushNotify(c: AppContext, jarId: string): Promise<Response> {
+  const body = await parseJsonBody(c, notifyPushBodySchema, "Invalid push notify payload.");
+  if (!body.ok) {
+    return body.response;
+  }
+  return respondDoResult(
+    c,
+    await c.get("householdDo").dispatchJarEncryptedPush(
+      {
+        jarId,
+        actorMemberId: actorMemberId(c),
+        ...body.data,
+      },
+      {
+        VAPID_PUBLIC_KEY: c.env.VAPID_PUBLIC_KEY,
+        VAPID_PRIVATE_KEY: c.env.VAPID_PRIVATE_KEY,
+        VAPID_SUBJECT: c.env.VAPID_SUBJECT,
+      },
+    ),
+  );
 }
 
 function registerLegacyRoutes(app: WorkerHono): void {
-  app.get("/api/ws", (c) => c.get("householdDo").fetch(c.req.raw));
+  app.get("/api/ws", (c) => {
+    const headers = new Headers(c.req.raw.headers);
+    headers.set(AUTHENTICATED_MEMBER_HEADER, actorMemberId(c));
+    return c
+      .get("householdDo")
+      .fetch(new Request(c.req.raw.url, { method: c.req.raw.method, headers }));
+  });
 
   app.get("/api/sync", async (c) =>
     respondDoResult(c, await c.get("householdDo").getSyncState(parseSyncOptions(c))),
@@ -1488,7 +1515,7 @@ function registerLegacyRoutes(app: WorkerHono): void {
   });
 
   app.get("/api/push/subscriptions", async (c) =>
-    respondDoResult(c, await c.get("householdDo").listPushSubscriptions(c.get("member").slot)),
+    respondDoResult(c, await c.get("householdDo").listPushSubscriptions(actorMemberId(c))),
   );
 
   app.post("/api/push/subscriptions", async (c) => {
@@ -1504,11 +1531,13 @@ function registerLegacyRoutes(app: WorkerHono): void {
       c,
       await c.get("householdDo").registerPushSubscription({
         actor: c.get("member").slot,
+        memberId: actorMemberId(c),
         id: crypto.randomUUID(),
         endpoint: body.data.endpoint,
         p256dh: body.data.p256dh,
         auth: body.data.auth,
         enabledEvents: body.data.enabledEvents,
+        mutedJarIds: body.data.mutedJarIds,
         quietStartMinutes: body.data.quietStartMinutes ?? null,
         quietEndMinutes: body.data.quietEndMinutes ?? null,
         timezone: body.data.timezone ?? null,
@@ -1527,35 +1556,11 @@ function registerLegacyRoutes(app: WorkerHono): void {
     }
     return respondDoResult(
       c,
-      await c
-        .get("householdDo")
-        .unregisterPushSubscription(c.get("member").slot, body.data.endpoint),
+      await c.get("householdDo").unregisterPushSubscription(actorMemberId(c), body.data.endpoint),
     );
   });
 
-  app.post("/api/push/notify", async (c) => {
-    const body = await parseJsonBody(c, notifyPushBodySchema, "Invalid push notify payload.");
-    if (!body.ok) {
-      return body.response;
-    }
-    const memberSlot = c.get("member").slot;
-    const targetSlot: MemberSlot =
-      body.data.eventType === "test_push" ? memberSlot : otherMemberSlot(memberSlot);
-    return respondDoResult(
-      c,
-      await c.get("householdDo").dispatchEncryptedPush(
-        {
-          targetSlot,
-          ...body.data,
-        },
-        {
-          VAPID_PUBLIC_KEY: c.env.VAPID_PUBLIC_KEY,
-          VAPID_PRIVATE_KEY: c.env.VAPID_PRIVATE_KEY,
-          VAPID_SUBJECT: c.env.VAPID_SUBJECT,
-        },
-      ),
-    );
-  });
+  app.post("/api/push/notify", (c) => handlePushNotify(c, PRIMARY_JAR_ID));
 }
 
 function buildWorkerApp(authOptions: AccessAuthenticatorOptions = {}): WorkerHono {

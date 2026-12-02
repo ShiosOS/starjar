@@ -1,28 +1,9 @@
-import * as v from "valibot";
-import type { LiveSyncCallbacks, LiveSyncPort } from "../application/ports";
+import {
+  parseLiveSyncEvent,
+  WS_CLOSE_MEMBERSHIP_REVOKED,
+} from "../../shared/contracts/wire-schemas";
 import type { MemberSlot } from "../../shared/domain/household/member-slot";
-
-const wsEventSchema = v.object({
-  type: v.literal("state_updated"),
-  version: v.number(),
-  jarId: v.exactOptional(v.string()),
-});
-
-function parseStateUpdateEvent(
-  raw: string,
-): { readonly version: number; readonly jarId?: string } | null {
-  try {
-    const parsed = v.safeParse(wsEventSchema, JSON.parse(raw));
-    if (!parsed.success) {
-      return null;
-    }
-    return parsed.output.jarId !== undefined
-      ? { version: parsed.output.version, jarId: parsed.output.jarId }
-      : { version: parsed.output.version };
-  } catch (_error) {
-    return null;
-  }
-}
+import type { LiveSyncCallbacks, LiveSyncPort } from "../application/ports";
 
 const INITIAL_BACKOFF_MS = 1000;
 const MAX_BACKOFF_MS = 15_000;
@@ -31,6 +12,7 @@ export function createWebSocketLiveSync(getDevMember: () => MemberSlot): LiveSyn
   return {
     connect(callbacks: LiveSyncCallbacks): () => void {
       let disposed = false;
+      let revoked = false;
       let socket: WebSocket | null = null;
       let reconnectTimer: number | null = null;
       let backoffMs = INITIAL_BACKOFF_MS;
@@ -49,7 +31,7 @@ export function createWebSocketLiveSync(getDevMember: () => MemberSlot): LiveSyn
       }
 
       function scheduleReconnect(): void {
-        if (disposed || reconnectTimer !== null) {
+        if (disposed || revoked || reconnectTimer !== null) {
           return;
         }
         reconnectTimer = window.setTimeout(() => {
@@ -60,7 +42,7 @@ export function createWebSocketLiveSync(getDevMember: () => MemberSlot): LiveSyn
       }
 
       function openSocket(): void {
-        if (disposed) {
+        if (disposed || revoked) {
           return;
         }
         if (
@@ -73,7 +55,7 @@ export function createWebSocketLiveSync(getDevMember: () => MemberSlot): LiveSyn
           const ws = new WebSocket(buildWsUrl());
           socket = ws;
           ws.addEventListener("open", () => {
-            if (disposed) {
+            if (disposed || revoked) {
               ws.close();
               return;
             }
@@ -84,16 +66,22 @@ export function createWebSocketLiveSync(getDevMember: () => MemberSlot): LiveSyn
             if (typeof event.data !== "string" || event.data === "pong") {
               return;
             }
-            const parsed = parseStateUpdateEvent(event.data);
+            const parsed = parseLiveSyncEvent(event.data);
             if (parsed !== null) {
-              callbacks.onVersionChanged(parsed.version, parsed.jarId);
+              callbacks.onEvent(parsed);
             }
           });
-          ws.addEventListener("close", () => {
+          ws.addEventListener("close", (event) => {
             if (socket === ws) {
               socket = null;
             }
             callbacks.onStatusChange(false);
+            if (event.code === WS_CLOSE_MEMBERSHIP_REVOKED) {
+              revoked = true;
+              clearReconnect();
+              callbacks.onMembershipRevoked();
+              return;
+            }
             scheduleReconnect();
           });
           ws.addEventListener("error", () => {
@@ -106,7 +94,7 @@ export function createWebSocketLiveSync(getDevMember: () => MemberSlot): LiveSyn
       }
 
       function handleResume(): void {
-        if (disposed) {
+        if (disposed || revoked) {
           return;
         }
         if (document.visibilityState === "visible") {
@@ -118,7 +106,7 @@ export function createWebSocketLiveSync(getDevMember: () => MemberSlot): LiveSyn
       }
 
       function handleOnline(): void {
-        if (disposed) {
+        if (disposed || revoked) {
           return;
         }
         clearReconnect();

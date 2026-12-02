@@ -2,23 +2,27 @@ import { env } from "cloudflare:workers";
 import * as v from "valibot";
 import { describe, expect, it } from "vitest";
 import {
-  dispatchEncryptedPush,
+  dispatchJarEncryptedPush,
   registerPushSubscription,
   type PushDeliveryPort,
 } from "../../../src/server/use-cases/notifications";
+import { PRIMARY_JAR_ID } from "../../../src/shared/domain/jars/jar";
 import type { PushSubscriptionRecord } from "../../../src/shared/domain/notifications/notification-event";
 import type { CipherEnvelope } from "../../../src/shared/domain/privacy/cipher-envelope";
 import { createWorkerApp, type WorkerEnv } from "../../../src/server/cloudflare/worker";
 import type {
   HouseholdRepository,
-  HouseholdUnitOfWork,
+  MultiJarRepository,
+  MultiJarUnitOfWork,
 } from "../../../src/server/use-cases/household-repository";
 
 const subscriptionListSchema = v.object({
   subscriptions: v.array(
     v.object({
+      memberId: v.string(),
       endpoint: v.string(),
       enabledEvents: v.array(v.string()),
+      mutedJarIds: v.array(v.string()),
       quietStartMinutes: v.nullable(v.number()),
       quietEndMinutes: v.nullable(v.number()),
       timezone: v.nullable(v.string()),
@@ -26,8 +30,28 @@ const subscriptionListSchema = v.object({
   ),
 });
 
-function createInMemoryPushUow(stored: Map<string, PushSubscriptionRecord>): HouseholdUnitOfWork {
-  return {
+function createInMemoryPushUow(stored: Map<string, PushSubscriptionRecord>): MultiJarUnitOfWork {
+  const jarMembers = [
+    { jarId: PRIMARY_JAR_ID, memberId: "member_a", role: "owner" as const, createdAt: 1 },
+    { jarId: PRIMARY_JAR_ID, memberId: "member_b", role: "earner" as const, createdAt: 1 },
+  ];
+  const primaryJar = {
+    id: PRIMARY_JAR_ID,
+    ownerMemberId: "member_a",
+    earnerMemberId: "member_b",
+    balance: 0,
+    keyFingerprint: "11223344556677889900aabbccddeeff",
+    encryptedProfile: { v: 1 as const, iv: "cHJvZl9pdg", ct: "cHJvZl9jdA" },
+    timezone: "UTC",
+    status: "active" as const,
+    pausedAt: null,
+    pinnedRewardId: null,
+    version: 1,
+    createdAt: 1,
+    updatedAt: 1,
+  };
+
+  const householdUow: MultiJarUnitOfWork = {
     run<T>(work: (repo: HouseholdRepository) => T): T {
       const repo: HouseholdRepository = {
         get: () => null,
@@ -62,12 +86,15 @@ function createInMemoryPushUow(stored: Map<string, PushSubscriptionRecord>): Hou
         getCustomTheme: () => null,
         saveCustomTheme: () => undefined,
         deleteCustomTheme: () => false,
-        listPushSubscriptions: (slot) =>
-          Array.from(stored.values()).filter((s) => slot === undefined || s.memberSlot === slot),
+        listPushSubscriptions: (memberId) =>
+          Array.from(stored.values()).filter(
+            (s) => memberId === undefined || s.memberId === memberId,
+          ),
         upsertPushSubscription: (sub) => {
           stored.set(sub.endpoint, {
             ...sub,
             enabledEvents: [...sub.enabledEvents],
+            mutedJarIds: [...sub.mutedJarIds],
           });
         },
         deletePushSubscription: (endpoint) => {
@@ -79,7 +106,33 @@ function createInMemoryPushUow(stored: Map<string, PushSubscriptionRecord>): Hou
       };
       return work(repo);
     },
+    runMultiJar<T>(work: (repo: MultiJarRepository) => T): T {
+      const repo: MultiJarRepository = {
+        listMembers: () => [],
+        getMemberById: () => null,
+        getMemberByEmail: () => null,
+        saveMember: () => undefined,
+        countActiveAdmins: () => 1,
+        listJarsForMember: () => [],
+        getJar: (jarId) => (jarId === PRIMARY_JAR_ID ? primaryJar : null),
+        saveJar: () => undefined,
+        deleteJar: () => false,
+        listJarMembers: (jarId) => (jarId === PRIMARY_JAR_ID ? jarMembers : []),
+        getJarMember: (jarId, memberId) =>
+          jarMembers.find((m) => m.jarId === jarId && m.memberId === memberId) ?? null,
+        saveJarMember: () => undefined,
+        deleteJarMember: () => false,
+        swapJarOwnerAndEarner: () => undefined,
+        listPushSubscriptionsForMembers: (memberIds) =>
+          Array.from(stored.values()).filter((s) => memberIds.includes(s.memberId)),
+      };
+      return work(repo);
+    },
+    forJar() {
+      return householdUow;
+    },
   };
+  return householdUow;
 }
 
 describe("Story 4.1: Locally Decrypted VAPID Web Push, Quiet Hours & Per-Device Discreet Mode", () => {
@@ -123,6 +176,7 @@ describe("Story 4.1: Locally Decrypted VAPID Web Push, Quiet Hours & Per-Device 
           p256dh: "test-p256dh-public-key-placeholder",
           auth: "test-auth-token-placeholder",
           enabledEvents: ["quest_approved", "points_adjusted"],
+          mutedJarIds: ["jar-muted-example"],
           quietStartMinutes: 22 * 60,
           quietEndMinutes: 7 * 60,
           timezone: "America/Los_Angeles",
@@ -141,8 +195,10 @@ describe("Story 4.1: Locally Decrypted VAPID Web Push, Quiet Hours & Per-Device 
     const listed = v.parse(subscriptionListSchema, await listRes.json());
     expect(listed.subscriptions).toHaveLength(1);
     expect(listed.subscriptions[0]).toEqual({
+      memberId: "member_b",
       endpoint: "https://web.push.apple.com/Q12345",
       enabledEvents: ["quest_approved", "points_adjusted"],
+      mutedJarIds: ["jar-muted-example"],
       quietStartMinutes: 1320,
       quietEndMinutes: 420,
       timezone: "America/Los_Angeles",
@@ -232,11 +288,12 @@ describe("Story 4.1: Locally Decrypted VAPID Web Push, Quiet Hours & Per-Device 
     };
 
     const nowMs = Date.UTC(2026, 11, 1, 15, 0, 0);
-    const mutedResult = await dispatchEncryptedPush(
+    const mutedResult = await dispatchJarEncryptedPush(
       uow,
       delivery,
       {
-        targetSlot: "member_b",
+        jarId: PRIMARY_JAR_ID,
+        actorMemberId: "member_a",
         eventId: "evt-muted",
         eventType: "reward_redeemed",
         encryptedEnvelope: PUSH_ENV,
@@ -246,11 +303,12 @@ describe("Story 4.1: Locally Decrypted VAPID Web Push, Quiet Hours & Per-Device 
     expect(mutedResult).toEqual({ sent: 0, pruned: 0, skipped: 2 });
     expect(deliveredTo).toHaveLength(0);
 
-    const activeResult = await dispatchEncryptedPush(
+    const activeResult = await dispatchJarEncryptedPush(
       uow,
       delivery,
       {
-        targetSlot: "member_b",
+        jarId: PRIMARY_JAR_ID,
+        actorMemberId: "member_a",
         eventId: "evt-approved",
         eventType: "quest_approved",
         encryptedEnvelope: PUSH_ENV,
@@ -298,11 +356,12 @@ describe("Story 4.1: Locally Decrypted VAPID Web Push, Quiet Hours & Per-Device 
     };
 
     const quietNowMs = Date.UTC(2026, 11, 1, 23, 30, 0);
-    const quietOnly = await dispatchEncryptedPush(
+    const quietOnly = await dispatchJarEncryptedPush(
       uow,
       delivery,
       {
-        targetSlot: "member_b",
+        jarId: PRIMARY_JAR_ID,
+        actorMemberId: "member_a",
         eventId: "evt-quiet-only",
         eventType: "quest_approved",
         encryptedEnvelope: PUSH_ENV,
@@ -328,11 +387,12 @@ describe("Story 4.1: Locally Decrypted VAPID Web Push, Quiet Hours & Per-Device 
       2000,
     );
 
-    const mixedResult = await dispatchEncryptedPush(
+    const mixedResult = await dispatchJarEncryptedPush(
       uow,
       delivery,
       {
-        targetSlot: "member_b",
+        jarId: PRIMARY_JAR_ID,
+        actorMemberId: "member_a",
         eventId: "evt-mixed",
         eventType: "quest_approved",
         encryptedEnvelope: PUSH_ENV,
