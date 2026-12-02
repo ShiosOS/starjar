@@ -1571,6 +1571,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         return;
       }
       if (decrypted.length === 0) {
+        nextEpoch();
         currentRawKey = null;
         setQueueState([]);
         setState({
@@ -1613,9 +1614,13 @@ export function createAppController(deps: AppControllerDeps): AppController {
         return;
       }
       if (error instanceof ApiHttpError && (error.status === 401 || error.status === 403)) {
+        nextEpoch();
+        disconnectLiveSync?.();
+        disconnectLiveSync = null;
         currentRawKey = null;
         setQueueState([]);
         setState({
+          member: null,
           session: null,
           jars: [],
           activeJarSummary: null,
@@ -1666,9 +1671,11 @@ export function createAppController(deps: AppControllerDeps): AppController {
         handleLiveSyncEvent(event);
       },
       onMembershipRevoked(): void {
+        nextEpoch();
         currentRawKey = null;
         setQueueState([]);
         setState({
+          member: null,
           session: null,
           jars: [],
           activeJarSummary: null,
@@ -4179,13 +4186,20 @@ export function createAppController(deps: AppControllerDeps): AppController {
       readonly quietHours?: QuietHoursConfig;
     }): Promise<void> {
       const quietHours = validateQuietHours(input.quietHours ?? DEFAULT_QUIET_HOURS);
+      let mutedJarIds = input.mutedJarIds;
+      if (mutedJarIds === undefined) {
+        const existing = (await deps.api.listPushSubscriptions()).find(
+          (s) => s.endpoint === input.endpoint,
+        );
+        mutedJarIds = existing?.mutedJarIds ?? [];
+      }
       activePushEndpoint = input.endpoint;
       await deps.api.savePushSubscription({
         endpoint: input.endpoint,
         p256dh: input.p256dh,
         auth: input.auth,
         enabledEvents: input.enabledEvents,
-        ...(input.mutedJarIds !== undefined ? { mutedJarIds: input.mutedJarIds } : {}),
+        mutedJarIds,
         quietStartMinutes: quietHours.quietStartMinutes,
         quietEndMinutes: quietHours.quietEndMinutes,
         timezone: quietHours.timezone,
@@ -4193,10 +4207,15 @@ export function createAppController(deps: AppControllerDeps): AppController {
     },
 
     async toggleJarPushMute(jarId: string, endpoint?: string): Promise<readonly string[]> {
-      const subs = await deps.api.listPushSubscriptions();
       const targetEndpoint = endpoint ?? activePushEndpoint;
-      const match =
-        targetEndpoint !== null ? subs.find((s) => s.endpoint === targetEndpoint) : subs[0];
+      if (targetEndpoint === null) {
+        throw new DomainError(
+          "INVALID_STATE_TRANSITION",
+          "Push notifications are not enabled on this device.",
+        );
+      }
+      const subs = await deps.api.listPushSubscriptions();
+      const match = subs.find((s) => s.endpoint === targetEndpoint);
       if (match === undefined) {
         throw new DomainError(
           "INVALID_STATE_TRANSITION",

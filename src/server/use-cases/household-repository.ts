@@ -90,7 +90,6 @@ export interface MultiJarRepository {
   listPushSubscriptionsForMembers(
     memberIds: readonly MemberId[],
   ): readonly PushSubscriptionRecord[];
-  deletePushSubscription(endpoint: string, memberId?: MemberId): void;
 }
 
 export interface MultiJarUnitOfWork extends HouseholdUnitOfWork {

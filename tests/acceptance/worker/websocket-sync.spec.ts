@@ -56,7 +56,6 @@ describe("Worker WebSocket Hibernation broadcast guarantees", () => {
       }
     });
 
-    // Committed mutation #1 -> should broadcast jar_updated(jar-primary, version: 2)
     const adjustBody = JSON.stringify({
       kind: "bonus",
       amount: 15,

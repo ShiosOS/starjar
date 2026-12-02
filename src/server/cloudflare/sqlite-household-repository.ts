@@ -1249,18 +1249,6 @@ export class SqliteHouseholdUnitOfWork implements MultiJarUnitOfWork {
           .toArray();
         return rows.map(mapPushSubscriptionRow);
       },
-
-      deletePushSubscription(endpoint: string, memberId?: MemberId): void {
-        if (memberId !== undefined) {
-          sql.exec(
-            `DELETE FROM push_subscriptions WHERE endpoint = ? AND member_id = ?`,
-            endpoint,
-            memberId,
-          );
-          return;
-        }
-        sql.exec(`DELETE FROM push_subscriptions WHERE endpoint = ?`, endpoint);
-      },
     };
   }
 

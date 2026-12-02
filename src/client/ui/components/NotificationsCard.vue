@@ -87,7 +87,10 @@ const discreetSavedMessage = ref<string | null>(null);
 const pushSupported = browserPush.isSupported();
 const availableJars = computed(() => props.jars ?? []);
 const showPerJarMute = computed(
-  () => activeSubscription.value !== null && availableJars.value.length >= 2,
+  () =>
+    activeSubscription.value !== null &&
+    (availableJars.value.length >= 2 ||
+      availableJars.value.some((j) => mutedJarIds.value.includes(j.jar.id))),
 );
 
 const previewDisplay = computed(() =>
@@ -254,6 +257,7 @@ async function handleToggleJarMute(jarId: string): Promise<void> {
   }
   pushBusy.value = true;
   errorMessage.value = null;
+  statusMessage.value = null;
   try {
     const nextMuted = await controller.toggleJarPushMute(jarId, activeSubscription.value.endpoint);
     mutedJarIds.value = nextMuted;

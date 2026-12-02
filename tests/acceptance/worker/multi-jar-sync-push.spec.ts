@@ -207,8 +207,13 @@ describe("Issue #66: Per-Jar WebSocket Isolation, Revocation & Jar-Scoped Encryp
   it("isolates Jar WebSocket broadcasts to active Jar members, stops leaks on removal, and closes sockets on revocation", async () => {
     const { requestAs, connectWs } = createHarness("alice@family.test");
 
-    // Bootstrap Alice (admin), invite Bob (canCreateJars), Charlie, and Dad
     expect((await requestAs("alice@family.test", "/api/me")).status).toBe(200);
+
+    const directStub = env.HOUSEHOLD_DO.get(env.HOUSEHOLD_DO.idFromName("household-primary"));
+    const unauthenticatedWsRes = await directStub.fetch("http://example.com/api/ws", {
+      headers: { Upgrade: "websocket" },
+    });
+    expect(unauthenticatedWsRes.status).toBe(404);
 
     const inviteBobRes = await requestAs("alice@family.test", "/api/members", {
       method: "POST",
@@ -234,7 +239,6 @@ describe("Issue #66: Per-Jar WebSocket Isolation, Revocation & Jar-Scoped Encryp
     expect(inviteDadRes.status).toBe(201);
     const dadId = v.parse(memberMutationSchema, await inviteDadRes.json()).member.id;
 
-    // Even if Alice tries to spoof X-Starjar-Member-Id with bobId, Worker overwrites it with Alice's memberId
     const aliceWs = await connectWs("alice@family.test", {
       [AUTHENTICATED_MEMBER_HEADER]: bobId,
     });
@@ -242,7 +246,6 @@ describe("Issue #66: Per-Jar WebSocket Isolation, Revocation & Jar-Scoped Encryp
     const charlieWs = await connectWs("charlie@family.test");
     const dadWs = await connectWs("dad@family.test");
 
-    // Bob creates jar-bob-charlie (owner: Bob, earner: Charlie, co-organizer: Dad)
     const createJarRes = await requestAs("bob@family.test", "/api/jars", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -258,17 +261,15 @@ describe("Issue #66: Per-Jar WebSocket Isolation, Revocation & Jar-Scoped Encryp
     expect(createJarRes.status).toBe(201);
     await waitForMessages();
 
-    // Alice MUST NEVER receive anything about Bob -> Charlie's Jar
     expect(aliceWs.messages).toEqual([]);
-    expect(bobWs.messages).toContain(JSON.stringify({ type: "membership_updated" }));
-    expect(charlieWs.messages).toContain(JSON.stringify({ type: "membership_updated" }));
-    expect(dadWs.messages).toContain(JSON.stringify({ type: "membership_updated" }));
+    expect(bobWs.messages).toEqual([JSON.stringify({ type: "membership_updated" })]);
+    expect(charlieWs.messages).toEqual([JSON.stringify({ type: "membership_updated" })]);
+    expect(dadWs.messages).toEqual([JSON.stringify({ type: "membership_updated" })]);
 
     bobWs.messages.length = 0;
     charlieWs.messages.length = 0;
     dadWs.messages.length = 0;
 
-    // Bob adjusts points in jar-bob-charlie -> Bob, Charlie, Dad receive jar_updated; Alice gets ZERO
     const adjustRes1 = await requestAs(
       "bob@family.test",
       "/api/jars/jar-bob-charlie/points/adjust",
@@ -303,7 +304,6 @@ describe("Issue #66: Per-Jar WebSocket Isolation, Revocation & Jar-Scoped Encryp
     charlieWs.messages.length = 0;
     dadWs.messages.length = 0;
 
-    // Bob removes Co-Organizer Dad from jar-bob-charlie
     const removeDadRes = await requestAs(
       "bob@family.test",
       `/api/jars/jar-bob-charlie/members/${dadId}`,
@@ -312,19 +312,15 @@ describe("Issue #66: Per-Jar WebSocket Isolation, Revocation & Jar-Scoped Encryp
     expect(removeDadRes.status).toBe(200);
     await waitForMessages();
 
-    // Dad gets membership_updated (to drop the Jar from switcher) and NOT jar_updated
     expect(dadWs.messages).toEqual([JSON.stringify({ type: "membership_updated" })]);
-    expect(bobWs.messages).toContain(
-      JSON.stringify({ type: "jar_updated", jarId: "jar-bob-charlie", version: 3 }),
-    );
-    expect(bobWs.messages).toContain(JSON.stringify({ type: "membership_updated" }));
+    expect(bobWs.messages).toEqual([JSON.stringify({ type: "membership_updated" })]);
+    expect(charlieWs.messages).toEqual([JSON.stringify({ type: "membership_updated" })]);
     expect(aliceWs.messages).toEqual([]);
 
     bobWs.messages.length = 0;
     charlieWs.messages.length = 0;
     dadWs.messages.length = 0;
 
-    // Subsequent mutation in jar-bob-charlie -> Dad MUST receive ZERO broadcasts!
     const adjustRes2 = await requestAs(
       "bob@family.test",
       "/api/jars/jar-bob-charlie/points/adjust",
@@ -355,7 +351,6 @@ describe("Issue #66: Per-Jar WebSocket Isolation, Revocation & Jar-Scoped Encryp
     expect(dadWs.messages).toEqual([]);
     expect(aliceWs.messages).toEqual([]);
 
-    // Archive and delete notifications stay scoped to Jar members
     bobWs.messages.length = 0;
     charlieWs.messages.length = 0;
     const archiveRes = await requestAs("bob@family.test", "/api/jars/jar-bob-charlie/archive", {
@@ -365,12 +360,11 @@ describe("Issue #66: Per-Jar WebSocket Isolation, Revocation & Jar-Scoped Encryp
     });
     expect(archiveRes.status).toBe(200);
     await waitForMessages();
-    expect(bobWs.messages).toContain(JSON.stringify({ type: "membership_updated" }));
-    expect(charlieWs.messages).toContain(JSON.stringify({ type: "membership_updated" }));
+    expect(bobWs.messages).toEqual([JSON.stringify({ type: "membership_updated" })]);
+    expect(charlieWs.messages).toEqual([JSON.stringify({ type: "membership_updated" })]);
     expect(dadWs.messages).toEqual([]);
     expect(aliceWs.messages).toEqual([]);
 
-    // Admin revokes Charlie -> Charlie's WebSocket is immediately closed with code 4003
     bobWs.messages.length = 0;
     const revokeCharlieRes = await requestAs("alice@family.test", `/api/members/${charlieId}`, {
       method: "DELETE",
@@ -381,7 +375,6 @@ describe("Issue #66: Per-Jar WebSocket Isolation, Revocation & Jar-Scoped Encryp
     expect(charlieWs.closed()).toEqual({ code: 4003, reason: "Membership revoked" });
     expect(bobWs.messages).toEqual([JSON.stringify({ type: "membership_updated" })]);
 
-    // Delete jar -> Bob receives membership_updated; Alice receives ZERO
     bobWs.messages.length = 0;
     const deleteJarRes = await requestAs("bob@family.test", "/api/jars/jar-bob-charlie", {
       method: "DELETE",
@@ -432,7 +425,6 @@ describe("Issue #66: Per-Jar WebSocket Isolation, Revocation & Jar-Scoped Encryp
     expect(inviteKidRes.status).toBe(201);
     const kidId = v.parse(memberMutationSchema, await inviteKidRes.json()).member.id;
 
-    // Create two Jars: jar-kids-active (Mom owner, Dad & Aunt co-organizers, Kid earner) and jar-kids-muted
     expect(
       (
         await requestAs("mom@family.test", "/api/jars", {
@@ -467,7 +459,6 @@ describe("Issue #66: Per-Jar WebSocket Isolation, Revocation & Jar-Scoped Encryp
       ).status,
     ).toBe(201);
 
-    // Register push subscriptions for Mom, Dad (muting jar-kids-muted), Aunt, Kid, and outsider Alice
     const momSubRes = await requestAs("mom@family.test", "/api/push/subscriptions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -542,13 +533,11 @@ describe("Issue #66: Per-Jar WebSocket Isolation, Revocation & Jar-Scoped Encryp
       ).status,
     ).toBe(200);
 
-    // Each member's GET /api/push/subscriptions returns ONLY their own subscription (memberId-scoped)
     const dadSubsRes = await requestAs("dad-push@family.test", "/api/push/subscriptions");
     expect(dadSubsRes.status).toBe(200);
     const dadSubs = v.parse(pushSubscriptionListDtoSchema, await dadSubsRes.json()).subscriptions;
     expect(dadSubs.map((s) => s.endpoint)).toEqual(["https://push.example.com/dad"]);
 
-    // Non-member Alice calling POST /api/jars/jar-kids-active/push/notify gets 404
     const aliceNotifyRes = await requestAs(
       "alice@family.test",
       "/api/jars/jar-kids-active/push/notify",
@@ -564,7 +553,6 @@ describe("Issue #66: Per-Jar WebSocket Isolation, Revocation & Jar-Scoped Encryp
     );
     expect(aliceNotifyRes.status).toBe(404);
 
-    // Exercise real SQLite Jar-scoped push fan-out inside the DO with a recording delivery port
     const stub = env.HOUSEHOLD_DO.get(env.HOUSEHOLD_DO.idFromName("household-primary"));
     const fanOutReport = await runInDurableObject(stub, async (_instance, state) => {
       const uow = new SqliteHouseholdUnitOfWork(state.storage);
@@ -581,7 +569,6 @@ describe("Issue #66: Per-Jar WebSocket Isolation, Revocation & Jar-Scoped Encryp
 
       const nowMs = Date.UTC(2026, 11, 1, 15, 0, 0);
 
-      // 1) Earner Kid submits quest in jar-kids-active -> fans out to ALL Co-Organizers (Mom, Dad, Aunt)
       const activeFanOut = await dispatchJarEncryptedPush(
         uow,
         delivery,
@@ -597,7 +584,6 @@ describe("Issue #66: Per-Jar WebSocket Isolation, Revocation & Jar-Scoped Encryp
       const activeDeliveries = [...deliveries];
       deliveries.length = 0;
 
-      // 2) Earner Kid submits quest in jar-kids-muted -> Mom receives, Dad skipped (mutedJarIds)
       const mutedFanOut = await dispatchJarEncryptedPush(
         uow,
         delivery,
@@ -613,7 +599,6 @@ describe("Issue #66: Per-Jar WebSocket Isolation, Revocation & Jar-Scoped Encryp
       const mutedDeliveries = [...deliveries];
       deliveries.length = 0;
 
-      // 3) Co-Organizer Dad approves quest in jar-kids-active -> delivered ONLY to Earner Kid
       const organizerResult = await dispatchJarEncryptedPush(
         uow,
         delivery,
@@ -629,7 +614,6 @@ describe("Issue #66: Per-Jar WebSocket Isolation, Revocation & Jar-Scoped Encryp
       const organizerDeliveries = [...deliveries];
       deliveries.length = 0;
 
-      // 4) test_push by Dad on jar-kids-muted -> delivered ONLY to Dad even though Jar is muted
       const testPushResult = await dispatchJarEncryptedPush(
         uow,
         delivery,
@@ -726,7 +710,6 @@ describe("Issue #66: Per-Jar WebSocket Isolation, Revocation & Jar-Scoped Encryp
       },
     ]);
 
-    // Remove Co-Organizer Dad from jar-kids-active AND revoke Aunt from the instance
     expect(
       (
         await requestAs("mom@family.test", `/api/jars/jar-kids-active/members/${dadId}`, {
@@ -738,7 +721,6 @@ describe("Issue #66: Per-Jar WebSocket Isolation, Revocation & Jar-Scoped Encryp
       (await requestAs("alice@family.test", `/api/members/${auntId}`, { method: "DELETE" })).status,
     ).toBe(200);
 
-    // Removed Dad calling POST /api/jars/jar-kids-active/push/notify now gets 404
     const removedDadNotify = await requestAs(
       "dad-push@family.test",
       "/api/jars/jar-kids-active/push/notify",
@@ -754,7 +736,6 @@ describe("Issue #66: Per-Jar WebSocket Isolation, Revocation & Jar-Scoped Encryp
     );
     expect(removedDadNotify.status).toBe(404);
 
-    // Push delivery to both removed Dad and revoked Aunt immediately stops; only Mom receives
     const afterRemoval = await runInDurableObject(stub, async (_instance, state) => {
       const uow = new SqliteHouseholdUnitOfWork(state.storage);
       const endpoints: string[] = [];

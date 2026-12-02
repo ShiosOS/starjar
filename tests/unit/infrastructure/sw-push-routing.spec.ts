@@ -299,13 +299,51 @@ describe("Service Worker per-Jar push decryption and deep-link routing (#66)", (
     expect(existingClient.navigatedTo).toEqual(["https://starjar.test/?jar=jar-charlie"]);
     expect(existingClient.focused).toBe(true);
 
-    // When no existing window exists, openWindow is called with the deep-link URL
     const swNoClients = bootServiceWorker({ windowClients: [] });
     await swNoClients.dispatchNotificationClick({
       url: "/",
       jarId: "jar-charlie",
     });
     expect(swNoClients.openedWindows).toEqual(["https://starjar.test/?jar=jar-charlie"]);
+  });
+
+  it("rejects cross-origin and malformed notificationclick URLs even when jarId is absent", async () => {
+    const swCrossOrigin = bootServiceWorker({ windowClients: [] });
+    await swCrossOrigin.dispatchNotificationClick({
+      url: "https://evil.example/phish",
+    });
+    expect(swCrossOrigin.openedWindows).toEqual(["https://starjar.test/"]);
+
+    const swMalformed = bootServiceWorker({ windowClients: [] });
+    await swMalformed.dispatchNotificationClick({
+      url: "http://[invalid",
+    });
+    expect(swMalformed.openedWindows).toEqual(["https://starjar.test/"]);
+  });
+
+  it("decrypts secondary Jar push envelopes using dev-mode keystore scopes", async () => {
+    const charlieKey = cipher.generateRawKey();
+    const eventId = "evt-charlie-dev-1";
+    const envelope = await cipher.encryptJson(charlieKey, pushPayloadAad(eventId, "jar-charlie"), {
+      title: "⭐ +10 Stars",
+      body: "Dev mode alert",
+      url: "/",
+    });
+
+    const sw = bootServiceWorker({
+      keys: new Map<string, Uint8Array>([["dev:member_a:jar:jar-charlie", charlieKey]]),
+    });
+
+    await sw.dispatchPush({
+      v: 1,
+      jarId: "jar-charlie",
+      eventId,
+      envelope,
+    });
+
+    expect(sw.shown).toHaveLength(1);
+    expect(sw.shown[0]?.title).toBe("⭐ +10 Stars");
+    expect(sw.shown[0]?.options.body).toBe("Dev mode alert");
   });
 });
 

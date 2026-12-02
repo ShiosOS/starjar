@@ -65,7 +65,11 @@ import {
   type RevokeMemberCommand,
   type UpdateMemberCommand,
 } from "../use-cases/members";
-import type { JarSyncStateDto, SyncStateDto } from "../../shared/contracts/wire-schemas";
+import {
+  WS_CLOSE_MEMBERSHIP_REVOKED,
+  type JarSyncStateDto,
+  type SyncStateDto,
+} from "../../shared/contracts/wire-schemas";
 import {
   createMakeup,
   listMakeups,
@@ -183,11 +187,13 @@ export class HouseholdDurableObject extends DurableObject<Env> {
       return new Response("Not Found", { status: 404 });
     }
     const rawMemberId = request.headers.get(AUTHENTICATED_MEMBER_HEADER)?.trim();
-    const memberId = rawMemberId !== undefined && rawMemberId.length > 0 ? rawMemberId : "member_a";
+    if (rawMemberId === undefined || rawMemberId.length === 0) {
+      return new Response("Not Found", { status: 404 });
+    }
     const pair = new WebSocketPair();
     const client = pair[0];
     const server = pair[1];
-    this.ctx.acceptWebSocket(server, [`member:${memberId}`]);
+    this.ctx.acceptWebSocket(server, [`member:${rawMemberId}`]);
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -242,17 +248,11 @@ export class HouseholdDurableObject extends DurableObject<Env> {
     const result = this.#runAction(() => revokeInstanceMember(this.#uow, command, Date.now()));
     if (result.ok) {
       const revokedId = result.data.member.id;
-      const affectedMemberIds = this.#uow.runMultiJar((repo) => {
-        const ids = new Set<MemberId>();
-        for (const summary of repo.listJarsForMember(revokedId)) {
-          for (const member of summary.members) {
-            if (member.memberId !== revokedId) {
-              ids.add(member.memberId);
-            }
-          }
-        }
-        return Array.from(ids);
-      });
+      const affectedMemberIds = this.#uow.runMultiJar((repo) =>
+        repo
+          .listJarsForMember(revokedId)
+          .flatMap((summary) => summary.members.map((member) => member.memberId)),
+      );
       this.#broadcastMembershipUpdated(affectedMemberIds, revokedId);
     }
     return result;
@@ -263,11 +263,7 @@ export class HouseholdDurableObject extends DurableObject<Env> {
   }
 
   public createJar(command: CreateJarCommand): DoResult<JarSummary> {
-    const result = this.#runMutation(
-      (nowMs) => createJar(this.#uow, command, nowMs),
-      (data) => data.jar.version,
-      command.jarId,
-    );
+    const result = this.#runAction(() => createJar(this.#uow, command, Date.now()));
     if (result.ok) {
       this.#broadcastMembershipUpdated(result.data.members.map((member) => member.memberId));
     }
@@ -275,11 +271,7 @@ export class HouseholdDurableObject extends DurableObject<Env> {
   }
 
   public setJarArchived(command: ArchiveJarCommand): DoResult<JarMutationDto> {
-    const result = this.#runMutation(
-      (nowMs) => setJarArchived(this.#uow, command, nowMs),
-      (data) => data.jar.version,
-      command.jarId,
-    );
+    const result = this.#runAction(() => setJarArchived(this.#uow, command, Date.now()));
     if (result.ok) {
       this.#broadcastMembershipUpdated(this.#activeJarMemberIds(command.jarId));
     }
@@ -298,11 +290,7 @@ export class HouseholdDurableObject extends DurableObject<Env> {
   }
 
   public addJarMember(command: AddJarMemberCommand): DoResult<AddJarMemberDto> {
-    const result = this.#runMutation(
-      (nowMs) => addJarMember(this.#uow, command, nowMs),
-      (data) => data.version,
-      command.jarId,
-    );
+    const result = this.#runAction(() => addJarMember(this.#uow, command, Date.now()));
     if (result.ok) {
       this.#broadcastMembershipUpdated(result.data.members.map((member) => member.memberId));
     }
@@ -310,11 +298,7 @@ export class HouseholdDurableObject extends DurableObject<Env> {
   }
 
   public removeJarMember(command: RemoveJarMemberCommand): DoResult<RemoveJarMemberDto> {
-    const result = this.#runMutation(
-      (nowMs) => removeJarMember(this.#uow, command, nowMs),
-      (data) => data.version,
-      command.jarId,
-    );
+    const result = this.#runAction(() => removeJarMember(this.#uow, command, Date.now()));
     if (result.ok) {
       this.#broadcastMembershipUpdated([
         ...result.data.members.map((member) => member.memberId),
@@ -1290,7 +1274,7 @@ export class HouseholdDurableObject extends DurableObject<Env> {
     if (revokedMemberId !== undefined) {
       for (const socket of this.ctx.getWebSockets(`member:${revokedMemberId}`)) {
         try {
-          socket.close(4003, "Membership revoked");
+          socket.close(WS_CLOSE_MEMBERSHIP_REVOKED, "Membership revoked");
         } catch (_error) {
           continue;
         }

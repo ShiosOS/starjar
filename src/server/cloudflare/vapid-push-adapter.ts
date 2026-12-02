@@ -67,19 +67,9 @@ export function createVapidPushDelivery(env: VapidEnvConfig): PushDeliveryPort {
       }
 
       try {
-        const pushPayload = createPushPayload(jarId, eventId, envelope);
         const payload = await buildPushPayload(
           {
-            data: {
-              v: pushPayload.v,
-              jarId: pushPayload.jarId,
-              eventId: pushPayload.eventId,
-              envelope: {
-                v: pushPayload.envelope.v,
-                iv: pushPayload.envelope.iv,
-                ct: pushPayload.envelope.ct,
-              },
-            },
+            data: JSON.stringify(createPushPayload(jarId, eventId, envelope)),
             options: {
               ttl: 86_400,
               urgency: "high",

@@ -83,26 +83,33 @@ function resolveJarId(raw) {
   return PRIMARY_JAR_ID;
 }
 
-function buildJarUrl(baseUrl, jarId) {
-  const fallback = `/?jar=${encodeURIComponent(jarId)}`;
+function resolveSameOriginUrl(rawUrl, fallback = "/") {
   try {
-    const candidate = typeof baseUrl === "string" && baseUrl.length > 0 ? baseUrl : "/";
+    const candidate = typeof rawUrl === "string" && rawUrl.length > 0 ? rawUrl : fallback;
     const resolved = new URL(candidate, self.location.origin);
     if (resolved.origin !== self.location.origin) {
       return fallback;
     }
-    resolved.searchParams.set("jar", jarId);
     return `${resolved.pathname}${resolved.search}${resolved.hash}`;
   } catch {
     return fallback;
   }
 }
 
+function buildJarUrl(baseUrl, jarId) {
+  const safePath = resolveSameOriginUrl(baseUrl, "/");
+  const resolved = new URL(safePath, self.location.origin);
+  resolved.searchParams.set("jar", jarId);
+  return `${resolved.pathname}${resolved.search}${resolved.hash}`;
+}
+
 async function loadJarKey(jarId) {
-  const scopes =
-    jarId === PRIMARY_JAR_ID
-      ? [`jar:${jarId}`, "household-key", "dev:member_a", "dev:member_b"]
-      : [`jar:${jarId}`];
+  const scopes = [
+    `jar:${jarId}`,
+    `dev:member_a:jar:${jarId}`,
+    `dev:member_b:jar:${jarId}`,
+    ...(jarId === PRIMARY_JAR_ID ? ["household-key", "dev:member_a", "dev:member_b"] : []),
+  ];
   for (const scope of scopes) {
     const candidate = await readIdbValue(KEYSTORE_DB, KEYSTORE_STORE, scope);
     if (candidate instanceof Uint8Array && candidate.length === 32) {
@@ -262,7 +269,8 @@ self.addEventListener("notificationclick", (event) => {
     typeof event.notification?.data?.url === "string" ? event.notification.data.url : "/";
   const rawJarId =
     typeof event.notification?.data?.jarId === "string" ? event.notification.data.jarId : null;
-  const targetUrl = rawJarId !== null ? buildJarUrl(rawUrl, resolveJarId(rawJarId)) : rawUrl;
+  const safeUrl = resolveSameOriginUrl(rawUrl, "/");
+  const targetUrl = rawJarId !== null ? buildJarUrl(safeUrl, resolveJarId(rawJarId)) : safeUrl;
   event.waitUntil(
     (async () => {
       const resolvedTarget = new URL(targetUrl, self.location.origin).href;
@@ -276,9 +284,7 @@ self.addEventListener("notificationclick", (event) => {
           ) {
             try {
               await client.navigate(resolvedTarget);
-            } catch {
-              // Fall back to focusing existing client if navigation is unavailable.
-            }
+            } catch {}
           }
           await client.focus();
           return;

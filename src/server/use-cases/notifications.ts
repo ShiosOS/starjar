@@ -1,7 +1,6 @@
 import type { MemberSlot } from "../../shared/domain/household/member-slot";
 import {
   isJarOrganizerRole,
-  PRIMARY_JAR_ID,
   validateJarId,
   validateMemberId,
   type MemberId,
@@ -41,15 +40,6 @@ export interface RegisterPushSubscriptionCommand {
   readonly timezone?: string | null;
 }
 
-export interface DispatchEncryptedPushCommand {
-  readonly targetSlot: MemberSlot;
-  readonly targetMemberId?: MemberId;
-  readonly jarId?: string;
-  readonly eventId: string;
-  readonly eventType: NotificationEventType;
-  readonly encryptedEnvelope: CipherEnvelope;
-}
-
 export interface DispatchJarEncryptedPushCommand {
   readonly jarId: string;
   readonly actorMemberId: MemberId;
@@ -74,50 +64,6 @@ function validateHttpsEndpoint(raw: string): string {
     throw new DomainError("INVALID_INPUT", "Push subscription endpoint must be a valid HTTPS URL.");
   }
   return trimmed;
-}
-
-async function deliverEncryptedPushBatch(
-  subscriptions: readonly PushSubscriptionRecord[],
-  delivery: PushDeliveryPort,
-  input: {
-    readonly jarId: string;
-    readonly eventId: string;
-    readonly eventType: NotificationEventType;
-    readonly encryptedEnvelope: CipherEnvelope;
-  },
-  nowMs: number,
-  pruneExpired: (endpoints: readonly string[]) => void,
-): Promise<PushDispatchResult> {
-  let sent = 0;
-  let pruned = 0;
-  let skipped = 0;
-  const expiredEndpoints: string[] = [];
-
-  for (const sub of subscriptions) {
-    if (!shouldDeliverPush(sub, input.eventType, nowMs, input.jarId)) {
-      skipped += 1;
-      continue;
-    }
-
-    const outcome = await delivery.sendEncryptedPush(
-      sub,
-      input.encryptedEnvelope,
-      input.eventId,
-      input.jarId,
-    );
-    if (outcome === "delivered") {
-      sent += 1;
-    } else if (outcome === "expired") {
-      expiredEndpoints.push(sub.endpoint);
-    }
-  }
-
-  if (expiredEndpoints.length > 0) {
-    pruneExpired(expiredEndpoints);
-    pruned = expiredEndpoints.length;
-  }
-
-  return { sent, pruned, skipped };
 }
 
 export function listMyPushSubscriptions(
@@ -185,36 +131,6 @@ export function unregisterPushSubscription(
   });
 }
 
-export async function dispatchEncryptedPush(
-  uow: HouseholdUnitOfWork,
-  delivery: PushDeliveryPort,
-  command: DispatchEncryptedPushCommand,
-  nowMs: number,
-): Promise<PushDispatchResult> {
-  const targetMemberId = command.targetMemberId ?? command.targetSlot;
-  const jarId = command.jarId !== undefined ? validateJarId(command.jarId) : PRIMARY_JAR_ID;
-  const subscriptions = uow.run((repo) => repo.listPushSubscriptions(targetMemberId));
-
-  return deliverEncryptedPushBatch(
-    subscriptions,
-    delivery,
-    {
-      jarId,
-      eventId: command.eventId,
-      eventType: command.eventType,
-      encryptedEnvelope: command.encryptedEnvelope,
-    },
-    nowMs,
-    (expiredEndpoints) => {
-      uow.run((repo) => {
-        for (const endpoint of expiredEndpoints) {
-          repo.deletePushSubscription(endpoint);
-        }
-      });
-    },
-  );
-}
-
 export async function dispatchJarEncryptedPush(
   uow: MultiJarUnitOfWork,
   delivery: PushDeliveryPort,
@@ -258,22 +174,38 @@ export async function dispatchJarEncryptedPush(
     return repo.listPushSubscriptionsForMembers(targetMemberIds);
   });
 
-  return deliverEncryptedPushBatch(
-    subscriptions,
-    delivery,
-    {
+  let sent = 0;
+  let pruned = 0;
+  let skipped = 0;
+  const expiredEndpoints: string[] = [];
+
+  for (const sub of subscriptions) {
+    if (!shouldDeliverPush(sub, command.eventType, nowMs, jarId)) {
+      skipped += 1;
+      continue;
+    }
+
+    const outcome = await delivery.sendEncryptedPush(
+      sub,
+      command.encryptedEnvelope,
+      command.eventId,
       jarId,
-      eventId: command.eventId,
-      eventType: command.eventType,
-      encryptedEnvelope: command.encryptedEnvelope,
-    },
-    nowMs,
-    (expiredEndpoints) => {
-      uow.runMultiJar((repo) => {
-        for (const endpoint of expiredEndpoints) {
-          repo.deletePushSubscription(endpoint);
-        }
-      });
-    },
-  );
+    );
+    if (outcome === "delivered") {
+      sent += 1;
+    } else if (outcome === "expired") {
+      expiredEndpoints.push(sub.endpoint);
+    }
+  }
+
+  if (expiredEndpoints.length > 0) {
+    uow.run((repo) => {
+      for (const endpoint of expiredEndpoints) {
+        repo.deletePushSubscription(endpoint);
+      }
+    });
+    pruned = expiredEndpoints.length;
+  }
+
+  return { sent, pruned, skipped };
 }

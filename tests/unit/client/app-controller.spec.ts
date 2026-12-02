@@ -4140,7 +4140,6 @@ describe("Per-Jar live sync, push scoping, deep-links, and per-Jar mute (#66)", 
     const charlieJarId = created?.jarId ?? "";
     expect(charlieJarId.length).toBeGreaterThan(0);
 
-    // Persisted active Jar is primary, but deep-link requests Charlie's Jar
     await h.controller.selectJar(PRIMARY_JAR_ID);
     expect(h.controller.getState().activeJarId).toBe(PRIMARY_JAR_ID);
 
@@ -4152,7 +4151,6 @@ describe("Per-Jar live sync, push scoping, deep-links, and per-Jar mute (#66)", 
       expect(afterDeepLink.session.profile.memberBName).toBe("Charlie");
     }
 
-    // Unknown deep-link Jar ID falls back to persisted active Jar (Charlie's Jar)
     h.setLastActiveJarId(charlieJarId);
     await h.controller.start("jar-does-not-exist");
     expect(h.controller.getState().activeJarId).toBe(charlieJarId);
@@ -4173,7 +4171,6 @@ describe("Per-Jar live sync, push scoping, deep-links, and per-Jar mute (#66)", 
     });
     const charlieJarId = created?.jarId ?? "";
 
-    // Stay on Primary Jar
     await h.controller.selectJar(PRIMARY_JAR_ID);
     const primaryBefore = h.jars.get(PRIMARY_JAR_ID);
     const charlieBefore = h.jars.get(charlieJarId);
@@ -4186,7 +4183,6 @@ describe("Per-Jar live sync, push scoping, deep-links, and per-Jar mute (#66)", 
     const syncCallsBeforeBg = h.getSyncJarWorkspaceCalls();
     const listCallsBeforeBg = h.getListJarsCalls();
 
-    // Mutate background Jar (Charlie's Jar) server-side: balance + pending approval
     charlieBefore.jar = {
       ...charlieBefore.jar,
       balance: 42,
@@ -4220,7 +4216,6 @@ describe("Per-Jar live sync, push scoping, deep-links, and per-Jar mute (#66)", 
     });
     await new Promise((resolve) => setTimeout(resolve, 25));
 
-    // Background Jar update calls listJars only (does NOT re-sync active Jar workspace)
     expect(h.getListJarsCalls()).toBe(listCallsBeforeBg + 1);
     expect(h.getSyncJarWorkspaceCalls()).toBe(syncCallsBeforeBg);
     expect(h.controller.getState().activeJarId).toBe(PRIMARY_JAR_ID);
@@ -4230,7 +4225,6 @@ describe("Per-Jar live sync, push scoping, deep-links, and per-Jar mute (#66)", 
     expect(updatedCharlieSummary?.jar.balance).toBe(42);
     expect(updatedCharlieSummary?.pendingApprovalsCount).toBe(1);
 
-    // Duplicate/stale version for background Jar is ignored
     const listCallsAfterBg = h.getListJarsCalls();
     h.emitLiveEvent({
       type: "jar_updated",
@@ -4240,7 +4234,6 @@ describe("Per-Jar live sync, push scoping, deep-links, and per-Jar mute (#66)", 
     await new Promise((resolve) => setTimeout(resolve, 15));
     expect(h.getListJarsCalls()).toBe(listCallsAfterBg);
 
-    // Active Jar update triggers immediate syncJarWorkspace refresh
     primaryBefore.jar = {
       ...primaryBefore.jar,
       balance: 77,
@@ -4276,7 +4269,6 @@ describe("Per-Jar live sync, push scoping, deep-links, and per-Jar mute (#66)", 
     const charlieJarId = created?.jarId ?? "";
     expect(h.controller.getState().activeJarId).toBe(charlieJarId);
 
-    // Remove active Jar server-side and emit membership_updated -> switches cleanly to Primary Jar
     h.jars.delete(charlieJarId);
     h.emitLiveEvent({ type: "membership_updated" });
     await new Promise((resolve) => setTimeout(resolve, 25));
@@ -4285,7 +4277,6 @@ describe("Per-Jar live sync, push scoping, deep-links, and per-Jar mute (#66)", 
     expect(h.controller.getState().session?.kind).toBe("ready");
     expect(h.controller.getState().jars.map((j) => j.jar.id)).toEqual([PRIMARY_JAR_ID]);
 
-    // Remove final remaining Jar server-side and emit membership_updated -> transitions to no_jars
     h.jars.delete(PRIMARY_JAR_ID);
     h.emitLiveEvent({ type: "membership_updated" });
     await new Promise((resolve) => setTimeout(resolve, 25));
@@ -4293,8 +4284,8 @@ describe("Per-Jar live sync, push scoping, deep-links, and per-Jar mute (#66)", 
     expect(h.controller.getState().session?.kind).toBe("no_jars");
     expect(h.controller.getState().jars).toEqual([]);
 
-    // WS close 4003 (membership revoked) clears session and surfaces error message
     h.emitLiveRevoked();
+    expect(h.controller.getState().member).toBeNull();
     expect(h.controller.getState().session).toBeNull();
     expect(h.controller.getState().liveConnected).toBe(false);
     expect(h.controller.getState().errorMessage).toContain("revoked");
@@ -4319,7 +4310,6 @@ describe("Per-Jar live sync, push scoping, deep-links, and per-Jar mute (#66)", 
       throw new Error("Expected Charlie Jar key in keystore");
     }
 
-    // 1. Points adjustment dispatches best-effort push scoped to charlieJarId
     expect(
       await h.controller.adjustPoints({
         kind: "bonus",
@@ -4352,7 +4342,6 @@ describe("Per-Jar live sync, push scoping, deep-links, and per-Jar mute (#66)", 
       ).rejects.toThrow();
     }
 
-    // 2. Test push also dispatches scoped to active charlieJarId + Jar-scoped AAD
     const testResult = await h.controller.sendTestPush();
     expect(testResult.sent).toBe(1);
     const testPush = h.notifyPushCalls.find((call) => call.eventType === "test_push");
@@ -4384,7 +4373,6 @@ describe("Per-Jar live sync, push scoping, deep-links, and per-Jar mute (#66)", 
     });
     const charlieJarId = created?.jarId ?? "";
 
-    // Attempting to mute before enabling push fails clearly
     await expect(h.controller.toggleJarPushMute(charlieJarId)).rejects.toThrow("not enabled");
 
     const endpoint = "https://push.example.test/multi-jar-device";
@@ -4400,9 +4388,20 @@ describe("Per-Jar live sync, push scoping, deep-links, and per-Jar mute (#66)", 
       },
     });
 
-    // Mute Charlie's Jar
     const muted = await h.controller.toggleJarPushMute(charlieJarId);
     expect(muted).toEqual([charlieJarId]);
+
+    await h.controller.savePushSubscription({
+      endpoint,
+      p256dh: "p256dh-key",
+      auth: "auth-key",
+      enabledEvents: ["quest_submitted", "points_adjusted"],
+      quietHours: {
+        quietStartMinutes: 1320,
+        quietEndMinutes: 420,
+        timezone: "UTC",
+      },
+    });
 
     const prefsAfterMute = await h.controller.getActivePushPreferences(endpoint);
     expect(prefsAfterMute.mutedJarIds).toEqual([charlieJarId]);
@@ -4413,7 +4412,6 @@ describe("Per-Jar live sync, push scoping, deep-links, and per-Jar mute (#66)", 
       timezone: "UTC",
     });
 
-    // Unmute Charlie's Jar
     const unmuted = await h.controller.toggleJarPushMute(charlieJarId, endpoint);
     expect(unmuted).toEqual([]);
     expect((await h.controller.getActivePushPreferences(endpoint)).mutedJarIds).toEqual([]);

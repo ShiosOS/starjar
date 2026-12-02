@@ -661,7 +661,7 @@ const wsLegacyStateUpdatedEventSchema = v.object({
   jarId: v.exactOptional(v.string()),
 });
 
-const wsLiveSyncEventSchema = v.variant("type", [
+const wsLiveSyncEventSchema: v.GenericSchema<LiveSyncEvent> = v.variant("type", [
   wsJarUpdatedEventSchema,
   wsMembershipUpdatedEventSchema,
   wsLegacyStateUpdatedEventSchema,
@@ -670,19 +670,7 @@ const wsLiveSyncEventSchema = v.variant("type", [
 export function parseLiveSyncEvent(raw: string): LiveSyncEvent | null {
   try {
     const parsed = v.safeParse(wsLiveSyncEventSchema, JSON.parse(raw));
-    if (!parsed.success) {
-      return null;
-    }
-    const output = parsed.output;
-    if (output.type === "jar_updated") {
-      return { type: "jar_updated", jarId: output.jarId, version: output.version };
-    }
-    if (output.type === "membership_updated") {
-      return { type: "membership_updated" };
-    }
-    return output.jarId !== undefined
-      ? { type: "state_updated", version: output.version, jarId: output.jarId }
-      : { type: "state_updated", version: output.version };
+    return parsed.success ? parsed.output : null;
   } catch (_error) {
     return null;
   }
