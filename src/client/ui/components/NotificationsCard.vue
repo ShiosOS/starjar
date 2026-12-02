@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Bell, BellOff, EyeOff, Send, ShieldCheck } from "@lucide/vue";
+import { Bell, BellOff, EyeOff, Moon, Send, ShieldCheck } from "@lucide/vue";
 import { computed, onMounted, ref } from "vue";
 import type { HouseholdProfile } from "../../../shared/domain/household/household";
 import {
@@ -7,6 +7,7 @@ import {
   resolveNotificationDisplay,
   SUBSCRIBABLE_NOTIFICATION_EVENTS,
   type NotificationEventType,
+  type QuietHoursConfig,
 } from "../../../shared/domain/notifications/notification-event";
 import type {
   BrowserNotificationPermission,
@@ -17,6 +18,9 @@ import { useApp } from "../stores/use-app";
 import AppButton from "./ui/AppButton.vue";
 import AppCard from "./ui/AppCard.vue";
 import AppInput from "./ui/AppInput.vue";
+
+const DEFAULT_QUIET_START = "22:00";
+const DEFAULT_QUIET_END = "07:00";
 
 const EVENT_LABELS: Readonly<Record<NotificationEventType, string>> = {
   quest_submitted: "Task submitted",
@@ -29,6 +33,26 @@ const EVENT_LABELS: Readonly<Record<NotificationEventType, string>> = {
   test_push: "Test alert",
 };
 
+function minutesToTimeString(minutes: number): string {
+  const clamped = Math.max(0, Math.min(1439, Math.trunc(minutes)));
+  const hours = String(Math.floor(clamped / 60)).padStart(2, "0");
+  const mins = String(clamped % 60).padStart(2, "0");
+  return `${hours}:${mins}`;
+}
+
+function parseTimeStringToMinutes(value: string): number | null {
+  const match = /^(\d{2}):(\d{2})$/.exec(value.trim());
+  if (match === null) {
+    return null;
+  }
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (hours > 23 || minutes > 59) {
+    return null;
+  }
+  return hours * 60 + minutes;
+}
+
 const props = defineProps<{
   profile: HouseholdProfile;
 }>();
@@ -39,6 +63,11 @@ const pushConfig = ref<PushConfigDto>({ vapidPublicKey: null, configured: false 
 const permission = ref<BrowserNotificationPermission>(browserPush.getPermission());
 const activeSubscription = ref<BrowserPushSubscriptionKeys | null>(null);
 const enabledEvents = ref<readonly NotificationEventType[]>([...SUBSCRIBABLE_NOTIFICATION_EVENTS]);
+
+const quietHoursEnabled = ref(false);
+const quietStart = ref(DEFAULT_QUIET_START);
+const quietEnd = ref(DEFAULT_QUIET_END);
+const deviceTimezone = ref(controller.detectTimezone());
 
 const discreetEnabled = ref(DEFAULT_DISCREET_CONFIG.enabled);
 const coverTitle = ref(DEFAULT_DISCREET_CONFIG.coverTitle);
@@ -67,6 +96,47 @@ const previewDisplay = computed(() =>
   }),
 );
 
+function buildQuietHoursConfig(): QuietHoursConfig {
+  if (!quietHoursEnabled.value) {
+    return { quietStartMinutes: null, quietEndMinutes: null, timezone: null };
+  }
+  const startMinutes = parseTimeStringToMinutes(quietStart.value);
+  const endMinutes = parseTimeStringToMinutes(quietEnd.value);
+  if (startMinutes === null || endMinutes === null) {
+    throw new Error("Enter valid start and end times for Quiet Hours.");
+  }
+  return {
+    quietStartMinutes: startMinutes,
+    quietEndMinutes: endMinutes,
+    timezone: deviceTimezone.value,
+  };
+}
+
+async function persistPushPreferences(
+  nextEvents: readonly NotificationEventType[],
+  successMessage: string,
+): Promise<void> {
+  if (activeSubscription.value === null) {
+    return;
+  }
+  pushBusy.value = true;
+  errorMessage.value = null;
+  try {
+    await controller.savePushSubscription({
+      endpoint: activeSubscription.value.endpoint,
+      p256dh: activeSubscription.value.p256dh,
+      auth: activeSubscription.value.auth,
+      enabledEvents: nextEvents,
+      quietHours: buildQuietHoursConfig(),
+    });
+    statusMessage.value = successMessage;
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : "Failed to update preferences.";
+  } finally {
+    pushBusy.value = false;
+  }
+}
+
 async function loadState(): Promise<void> {
   loading.value = true;
   errorMessage.value = null;
@@ -82,9 +152,26 @@ async function loadState(): Promise<void> {
     coverBody.value = discreet.coverBody;
     activeSubscription.value = browserSub;
     permission.value = browserPush.getPermission();
-    enabledEvents.value = await controller
-      .getActivePushEvents(browserSub?.endpoint ?? null)
-      .catch(() => [...SUBSCRIBABLE_NOTIFICATION_EVENTS]);
+
+    const prefs = await controller
+      .getActivePushPreferences(browserSub?.endpoint ?? null)
+      .catch(() => ({
+        enabledEvents: [...SUBSCRIBABLE_NOTIFICATION_EVENTS],
+        quietHours: { quietStartMinutes: null, quietEndMinutes: null, timezone: null },
+      }));
+    enabledEvents.value = prefs.enabledEvents;
+
+    if (prefs.quietHours.quietStartMinutes !== null && prefs.quietHours.quietEndMinutes !== null) {
+      quietHoursEnabled.value = true;
+      quietStart.value = minutesToTimeString(prefs.quietHours.quietStartMinutes);
+      quietEnd.value = minutesToTimeString(prefs.quietHours.quietEndMinutes);
+      deviceTimezone.value = prefs.quietHours.timezone ?? controller.detectTimezone();
+    } else {
+      quietHoursEnabled.value = false;
+      quietStart.value = DEFAULT_QUIET_START;
+      quietEnd.value = DEFAULT_QUIET_END;
+      deviceTimezone.value = controller.detectTimezone();
+    }
   } finally {
     loading.value = false;
   }
@@ -105,6 +192,7 @@ async function handleEnablePush(): Promise<void> {
       p256dh: sub.p256dh,
       auth: sub.auth,
       enabledEvents: enabledEvents.value,
+      quietHours: buildQuietHoursConfig(),
     });
     activeSubscription.value = sub;
     permission.value = browserPush.getPermission();
@@ -143,24 +231,32 @@ async function toggleEvent(eventType: NotificationEventType): Promise<void> {
     : [...enabledEvents.value, eventType];
   enabledEvents.value = next;
 
-  if (activeSubscription.value === null) {
+  await persistPushPreferences(next, "Notification preferences saved.");
+}
+
+async function handleToggleQuietHours(): Promise<void> {
+  const nextEnabled = !quietHoursEnabled.value;
+  quietHoursEnabled.value = nextEnabled;
+  if (nextEnabled) {
+    if (parseTimeStringToMinutes(quietStart.value) === null) {
+      quietStart.value = DEFAULT_QUIET_START;
+    }
+    if (parseTimeStringToMinutes(quietEnd.value) === null) {
+      quietEnd.value = DEFAULT_QUIET_END;
+    }
+    deviceTimezone.value = controller.detectTimezone();
+  }
+  await persistPushPreferences(
+    enabledEvents.value,
+    nextEnabled ? "Quiet Hours saved for this device." : "Quiet Hours turned off for this device.",
+  );
+}
+
+async function handleQuietHoursTimeChange(): Promise<void> {
+  if (!quietHoursEnabled.value) {
     return;
   }
-  pushBusy.value = true;
-  errorMessage.value = null;
-  try {
-    await controller.savePushSubscription({
-      endpoint: activeSubscription.value.endpoint,
-      p256dh: activeSubscription.value.p256dh,
-      auth: activeSubscription.value.auth,
-      enabledEvents: next,
-    });
-    statusMessage.value = "Notification preferences saved.";
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : "Failed to update preferences.";
-  } finally {
-    pushBusy.value = false;
-  }
+  await persistPushPreferences(enabledEvents.value, "Quiet Hours saved for this device.");
 }
 
 async function handleSendTestPush(): Promise<void> {
@@ -272,8 +368,8 @@ onMounted(() => {
       </div>
 
       <p v-if="!pushConfig.configured" class="text-xs text-ink-subtle">
-        Push alerts are not enabled on this server yet. Discreet lock screen settings below still
-        save on this device.
+        Push alerts are not enabled on this server yet. Quiet Hours and discreet lock screen
+        settings below still apply on this device.
       </p>
 
       <div class="space-y-2 border-t border-border pt-3">
@@ -295,6 +391,70 @@ onMounted(() => {
           >
             {{ EVENT_LABELS[eventType] }}
           </button>
+        </div>
+      </div>
+
+      <div data-testid="quiet-hours-section" class="space-y-3 border-t border-border pt-3">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <Moon class="h-4 w-4 text-accent" />
+            <div>
+              <p class="text-sm font-semibold text-ink">Quiet Hours</p>
+              <p class="text-xs text-ink-subtle">Pause alerts overnight on this device</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            data-testid="quiet-hours-toggle"
+            aria-label="Toggle Quiet Hours"
+            :aria-checked="quietHoursEnabled"
+            :disabled="pushBusy"
+            :class="[
+              'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-50',
+              quietHoursEnabled ? 'bg-accent' : 'bg-border',
+            ]"
+            @click="handleToggleQuietHours"
+          >
+            <span
+              :class="[
+                'inline-block h-4 w-4 rounded-full bg-white transition-transform',
+                quietHoursEnabled ? 'translate-x-6' : 'translate-x-1',
+              ]"
+            />
+          </button>
+        </div>
+
+        <div v-if="quietHoursEnabled" class="space-y-2.5">
+          <div class="grid grid-cols-2 gap-2.5">
+            <label for="quiet-hours-start" class="block space-y-1">
+              <span class="block text-xs font-medium text-ink-muted">Start</span>
+              <input
+                id="quiet-hours-start"
+                v-model="quietStart"
+                type="time"
+                data-testid="quiet-start-input"
+                :disabled="pushBusy"
+                class="w-full rounded-2xl border border-border bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-accent disabled:opacity-50"
+                @change="handleQuietHoursTimeChange"
+              />
+            </label>
+            <label for="quiet-hours-end" class="block space-y-1">
+              <span class="block text-xs font-medium text-ink-muted">End</span>
+              <input
+                id="quiet-hours-end"
+                v-model="quietEnd"
+                type="time"
+                data-testid="quiet-end-input"
+                :disabled="pushBusy"
+                class="w-full rounded-2xl border border-border bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-accent disabled:opacity-50"
+                @change="handleQuietHoursTimeChange"
+              />
+            </label>
+          </div>
+          <p class="text-xs text-ink-subtle">
+            No alerts will be sent during these hours ({{ deviceTimezone }})
+          </p>
         </div>
       </div>
 

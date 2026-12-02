@@ -35,7 +35,13 @@ export function parseNotificationEventType(raw: string): NotificationEventType |
   return null;
 }
 
-export interface PushSubscriptionRecord {
+export interface QuietHoursConfig {
+  readonly quietStartMinutes: number | null;
+  readonly quietEndMinutes: number | null;
+  readonly timezone: string | null;
+}
+
+export interface PushSubscriptionRecord extends QuietHoursConfig {
   readonly id: string;
   readonly memberSlot: MemberSlot;
   readonly endpoint: string;
@@ -64,6 +70,77 @@ export interface DecryptedPushContent {
   readonly url?: string;
 }
 
+function isValidQuietMinute(value: number): boolean {
+  return Number.isInteger(value) && value >= 0 && value <= 1439;
+}
+
+export function validateQuietHours(input: QuietHoursConfig): QuietHoursConfig {
+  const { quietStartMinutes, quietEndMinutes, timezone } = input;
+  if (quietStartMinutes === null && quietEndMinutes === null && timezone === null) {
+    return { quietStartMinutes: null, quietEndMinutes: null, timezone: null };
+  }
+  if (quietStartMinutes === null || quietEndMinutes === null || timezone === null) {
+    throw new DomainError(
+      "INVALID_INPUT",
+      "Quiet hours require start time, end time, and timezone together.",
+    );
+  }
+  if (!isValidQuietMinute(quietStartMinutes) || !isValidQuietMinute(quietEndMinutes)) {
+    throw new DomainError(
+      "INVALID_INPUT",
+      "Quiet hours start and end must be integers between 0 and 1439.",
+    );
+  }
+  const trimmedTz = timezone.trim();
+  if (trimmedTz.length === 0 || trimmedTz.length > 64) {
+    throw new DomainError(
+      "INVALID_INPUT",
+      "Quiet hours timezone must be a valid IANA timezone name.",
+    );
+  }
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: trimmedTz });
+  } catch (_error) {
+    throw new DomainError("INVALID_INPUT", `Invalid IANA timezone: ${trimmedTz}.`);
+  }
+  return {
+    quietStartMinutes,
+    quietEndMinutes,
+    timezone: trimmedTz,
+  };
+}
+
+export function isWithinQuietHours(subscription: QuietHoursConfig, nowMs: number): boolean {
+  const { quietStartMinutes: start, quietEndMinutes: end, timezone } = subscription;
+  if (start === null || end === null || timezone === null || start === end) {
+    return false;
+  }
+  let parts: Intl.DateTimeFormatPart[];
+  try {
+    parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: timezone,
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).formatToParts(new Date(nowMs));
+  } catch (_error) {
+    return false;
+  }
+  const hourStr = parts.find((part) => part.type === "hour")?.value;
+  const minuteStr = parts.find((part) => part.type === "minute")?.value;
+  if (hourStr === undefined || minuteStr === undefined) {
+    return false;
+  }
+  const rawHour = Number(hourStr);
+  const minute = Number(minuteStr);
+  const hour = rawHour === 24 ? 0 : rawHour;
+  const localMinutes = hour * 60 + minute;
+  if (start > end) {
+    return localMinutes >= start || localMinutes < end;
+  }
+  return localMinutes >= start && localMinutes < end;
+}
+
 export function validateDiscreetConfig(config: DiscreetModeConfig): DiscreetModeConfig {
   const coverTitle = config.coverTitle.trim();
   const coverBody = config.coverBody.trim();
@@ -89,11 +166,18 @@ export function validateDiscreetConfig(config: DiscreetModeConfig): DiscreetMode
 export function shouldDeliverPush(
   subscription: PushSubscriptionRecord,
   eventType: NotificationEventType,
+  nowMs?: number,
 ): boolean {
   if (eventType === "test_push") {
     return true;
   }
-  return subscription.enabledEvents.includes(eventType);
+  if (!subscription.enabledEvents.includes(eventType)) {
+    return false;
+  }
+  if (nowMs !== undefined && isWithinQuietHours(subscription, nowMs)) {
+    return false;
+  }
+  return true;
 }
 
 export function resolveNotificationDisplay(input: {

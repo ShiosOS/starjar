@@ -56,9 +56,42 @@ describe("Household aggregate & AAD formatting", () => {
       keyFingerprint: SAMPLE_FINGERPRINT,
       encryptedProfile: SAMPLE_ENVELOPE,
       timezone: "America/Los_Angeles",
+      pausedAt: null,
       version: 1,
       updatedAt: 1_700_000_000_000,
     });
+  });
+
+  it("allows only the Assigner to toggle Pause Mode idempotently while preserving original pausedAt", () => {
+    const household = Household.initialize({
+      assignerSlot: "member_a",
+      keyFingerprint: SAMPLE_FINGERPRINT,
+      encryptedProfile: SAMPLE_ENVELOPE,
+      timezone: "UTC",
+      nowMs: 1000,
+    });
+
+    expect(() => {
+      household.setPaused("member_b", true, 2000);
+    }).toThrow(DomainError);
+
+    household.setPaused("member_a", false, 2000);
+    expect(household.toSnapshot().pausedAt).toBeNull();
+    expect(household.toSnapshot().version).toBe(1);
+
+    household.setPaused("member_a", true, 3000);
+    expect(household.toSnapshot().pausedAt).toBe(3000);
+    expect(household.toSnapshot().version).toBe(2);
+    expect(household.toSnapshot().updatedAt).toBe(3000);
+
+    household.setPaused("member_a", true, 4000);
+    expect(household.toSnapshot().pausedAt).toBe(3000);
+    expect(household.toSnapshot().version).toBe(2);
+
+    household.setPaused("member_a", false, 5000);
+    expect(household.toSnapshot().pausedAt).toBeNull();
+    expect(household.toSnapshot().version).toBe(3);
+    expect(household.toSnapshot().updatedAt).toBe(5000);
   });
 
   it("allows only the Assigner to update encrypted profile metadata", () => {

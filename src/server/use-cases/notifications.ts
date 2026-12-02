@@ -1,6 +1,7 @@
 import type { MemberSlot } from "../../shared/domain/household/member-slot";
 import {
   shouldDeliverPush,
+  validateQuietHours,
   type NotificationEventType,
   type PushSubscriptionRecord,
 } from "../../shared/domain/notifications/notification-event";
@@ -25,6 +26,9 @@ export interface RegisterPushSubscriptionCommand {
   readonly p256dh: string;
   readonly auth: string;
   readonly enabledEvents: readonly NotificationEventType[];
+  readonly quietStartMinutes?: number | null;
+  readonly quietEndMinutes?: number | null;
+  readonly timezone?: string | null;
 }
 
 export interface DispatchEncryptedPushCommand {
@@ -73,6 +77,11 @@ export function registerPushSubscription(
     throw new DomainError("INVALID_INPUT", "Push subscription encryption keys are required.");
   }
 
+  const quietHours = validateQuietHours({
+    quietStartMinutes: command.quietStartMinutes ?? null,
+    quietEndMinutes: command.quietEndMinutes ?? null,
+    timezone: command.timezone ?? null,
+  });
   const dedupedEvents = Array.from(new Set(command.enabledEvents));
   const record: PushSubscriptionRecord = {
     id: command.id.trim() || endpoint,
@@ -81,6 +90,9 @@ export function registerPushSubscription(
     p256dh,
     auth,
     enabledEvents: dedupedEvents,
+    quietStartMinutes: quietHours.quietStartMinutes,
+    quietEndMinutes: quietHours.quietEndMinutes,
+    timezone: quietHours.timezone,
     createdAt: nowMs,
     lastSeenAt: nowMs,
   };
@@ -107,6 +119,7 @@ export async function dispatchEncryptedPush(
   uow: HouseholdUnitOfWork,
   delivery: PushDeliveryPort,
   command: DispatchEncryptedPushCommand,
+  nowMs: number,
 ): Promise<PushDispatchResult> {
   const subscriptions = uow.run((repo) => repo.listPushSubscriptions(command.targetSlot));
 
@@ -116,7 +129,7 @@ export async function dispatchEncryptedPush(
   const expiredEndpoints: string[] = [];
 
   for (const sub of subscriptions) {
-    if (!shouldDeliverPush(sub, command.eventType)) {
+    if (!shouldDeliverPush(sub, command.eventType, nowMs)) {
       skipped += 1;
       continue;
     }

@@ -135,6 +135,7 @@ export interface HouseholdSnapshot {
   readonly keyFingerprint: string;
   readonly encryptedProfile: CipherEnvelope;
   readonly timezone: string;
+  readonly pausedAt: number | null;
   readonly version: number;
   readonly updatedAt: number;
 }
@@ -263,6 +264,7 @@ export class Household {
   readonly #keyFingerprint: string;
   #encryptedProfile: CipherEnvelope;
   #timezone: string;
+  #pausedAt: number | null;
   #version: number;
   #updatedAt: number;
 
@@ -272,6 +274,7 @@ export class Household {
     this.#keyFingerprint = snapshot.keyFingerprint;
     this.#encryptedProfile = snapshot.encryptedProfile;
     this.#timezone = snapshot.timezone;
+    this.#pausedAt = snapshot.pausedAt;
     this.#version = snapshot.version;
     this.#updatedAt = snapshot.updatedAt;
   }
@@ -285,6 +288,7 @@ export class Household {
       keyFingerprint,
       encryptedProfile: input.encryptedProfile,
       timezone,
+      pausedAt: null,
       version: 1,
       updatedAt: input.nowMs,
     });
@@ -318,6 +322,16 @@ export class Household {
     if (timezone !== undefined) {
       this.#timezone = validateTimezone(timezone);
     }
+    this.#version += 1;
+    this.#updatedAt = nowMs;
+  }
+
+  public setPaused(actor: MemberSlot, paused: boolean, nowMs: number): void {
+    this.assertAssigner(actor);
+    if ((paused && this.#pausedAt !== null) || (!paused && this.#pausedAt === null)) {
+      return;
+    }
+    this.#pausedAt = paused ? nowMs : null;
     this.#version += 1;
     this.#updatedAt = nowMs;
   }
@@ -524,6 +538,7 @@ export class Household {
       keyFingerprint: this.#keyFingerprint,
       encryptedProfile: this.#encryptedProfile,
       timezone: this.#timezone,
+      pausedAt: this.#pausedAt,
       version: this.#version,
       updatedAt: this.#updatedAt,
     };

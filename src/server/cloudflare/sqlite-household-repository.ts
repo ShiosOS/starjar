@@ -36,6 +36,7 @@ interface HouseholdStateRow extends Record<string, SqlStorageValue> {
   key_fingerprint: string;
   encrypted_profile: string;
   timezone: string;
+  paused_at: number | null;
   version: number;
   updated_at: number;
 }
@@ -135,6 +136,9 @@ interface PushSubscriptionRow extends Record<string, SqlStorageValue> {
   p256dh: string;
   auth: string;
   enabled_events: string;
+  quiet_start_minutes: number | null;
+  quiet_end_minutes: number | null;
+  timezone: string | null;
   created_at: number;
   last_seen_at: number;
 }
@@ -300,6 +304,9 @@ function mapPushSubscriptionRow(row: PushSubscriptionRow): PushSubscriptionRecor
     p256dh: row.p256dh,
     auth: row.auth,
     enabledEvents,
+    quietStartMinutes: row.quiet_start_minutes,
+    quietEndMinutes: row.quiet_end_minutes,
+    timezone: row.timezone,
     createdAt: row.created_at,
     lastSeenAt: row.last_seen_at,
   };
@@ -448,6 +455,38 @@ const MIGRATIONS: readonly SqliteMigration[] = [
       `);
     },
   },
+  {
+    version: 3,
+    up(sql: SqlStorage): void {
+      const householdTable = sql
+        .exec<TableSqlRow>(
+          "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'household_state'",
+        )
+        .toArray()[0];
+      const householdSql = householdTable?.sql ?? "";
+      if (householdSql.length > 0 && !householdSql.includes("paused_at")) {
+        sql.exec("ALTER TABLE household_state ADD COLUMN paused_at INTEGER");
+      }
+
+      const pushTable = sql
+        .exec<TableSqlRow>(
+          "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'push_subscriptions'",
+        )
+        .toArray()[0];
+      const pushSql = pushTable?.sql ?? "";
+      if (pushSql.length > 0) {
+        if (!pushSql.includes("quiet_start_minutes")) {
+          sql.exec("ALTER TABLE push_subscriptions ADD COLUMN quiet_start_minutes INTEGER");
+        }
+        if (!pushSql.includes("quiet_end_minutes")) {
+          sql.exec("ALTER TABLE push_subscriptions ADD COLUMN quiet_end_minutes INTEGER");
+        }
+        if (!pushSql.includes("timezone")) {
+          sql.exec("ALTER TABLE push_subscriptions ADD COLUMN timezone TEXT");
+        }
+      }
+    },
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;
@@ -500,7 +539,7 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
       get(): Household | null {
         const rows = sql
           .exec<HouseholdStateRow>(
-            `SELECT assigner_slot, balance, key_fingerprint, encrypted_profile, timezone, version, updated_at
+            `SELECT assigner_slot, balance, key_fingerprint, encrypted_profile, timezone, paused_at, version, updated_at
              FROM household_state
              WHERE id = 1`,
           )
@@ -520,6 +559,7 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
           keyFingerprint: row.key_fingerprint,
           encryptedProfile,
           timezone: row.timezone,
+          pausedAt: row.paused_at,
           version: row.version,
           updatedAt: row.updated_at,
         });
@@ -529,14 +569,15 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
         const snapshot = household.toSnapshot();
         sql.exec(
           `INSERT INTO household_state (
-             id, assigner_slot, balance, key_fingerprint, encrypted_profile, timezone, version, updated_at
-           ) VALUES (1, ?, ?, ?, ?, ?, ?, ?)
+             id, assigner_slot, balance, key_fingerprint, encrypted_profile, timezone, paused_at, version, updated_at
+           ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(id) DO UPDATE SET
              assigner_slot = excluded.assigner_slot,
              balance = excluded.balance,
              key_fingerprint = excluded.key_fingerprint,
              encrypted_profile = excluded.encrypted_profile,
              timezone = excluded.timezone,
+             paused_at = excluded.paused_at,
              version = excluded.version,
              updated_at = excluded.updated_at`,
           snapshot.assignerSlot,
@@ -544,6 +585,7 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
           snapshot.keyFingerprint,
           JSON.stringify(snapshot.encryptedProfile),
           snapshot.timezone,
+          snapshot.pausedAt,
           snapshot.version,
           snapshot.updatedAt,
         );
@@ -943,7 +985,8 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
           memberSlot !== undefined
             ? sql
                 .exec<PushSubscriptionRow>(
-                  `SELECT id, member_slot, endpoint, p256dh, auth, enabled_events, created_at, last_seen_at
+                  `SELECT id, member_slot, endpoint, p256dh, auth, enabled_events,
+                          quiet_start_minutes, quiet_end_minutes, timezone, created_at, last_seen_at
                    FROM push_subscriptions
                    WHERE member_slot = ?
                    ORDER BY created_at ASC`,
@@ -952,7 +995,8 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
                 .toArray()
             : sql
                 .exec<PushSubscriptionRow>(
-                  `SELECT id, member_slot, endpoint, p256dh, auth, enabled_events, created_at, last_seen_at
+                  `SELECT id, member_slot, endpoint, p256dh, auth, enabled_events,
+                          quiet_start_minutes, quiet_end_minutes, timezone, created_at, last_seen_at
                    FROM push_subscriptions
                    ORDER BY created_at ASC`,
                 )
@@ -963,13 +1007,17 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
       upsertPushSubscription(subscription: PushSubscriptionRecord): void {
         sql.exec(
           `INSERT INTO push_subscriptions (
-             id, member_slot, endpoint, p256dh, auth, enabled_events, created_at, last_seen_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+             id, member_slot, endpoint, p256dh, auth, enabled_events,
+             quiet_start_minutes, quiet_end_minutes, timezone, created_at, last_seen_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(endpoint) DO UPDATE SET
              member_slot = excluded.member_slot,
              p256dh = excluded.p256dh,
              auth = excluded.auth,
              enabled_events = excluded.enabled_events,
+             quiet_start_minutes = excluded.quiet_start_minutes,
+             quiet_end_minutes = excluded.quiet_end_minutes,
+             timezone = excluded.timezone,
              last_seen_at = excluded.last_seen_at`,
           subscription.id,
           subscription.memberSlot,
@@ -977,6 +1025,9 @@ export class SqliteHouseholdUnitOfWork implements HouseholdUnitOfWork {
           subscription.p256dh,
           subscription.auth,
           JSON.stringify(subscription.enabledEvents),
+          subscription.quietStartMinutes,
+          subscription.quietEndMinutes,
+          subscription.timezone,
           subscription.createdAt,
           subscription.lastSeenAt,
         );

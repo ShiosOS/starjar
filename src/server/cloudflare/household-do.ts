@@ -10,11 +10,13 @@ import {
   getHouseholdState,
   getSyncState,
   initializeHousehold,
+  setPauseMode,
   swapRoles,
   updateHouseholdProfile,
   type GetSyncStateOptions,
   type HouseholdStateDto,
   type InitializeHouseholdCommand,
+  type SetPauseModeCommand,
   type SwapRolesCommand,
   type SwapRolesResult,
   type UpdateHouseholdProfileCommand,
@@ -168,6 +170,13 @@ export class HouseholdDurableObject extends DurableObject<Env> {
   ): DoResult<HouseholdStateDto> {
     return this.#runMutation(
       (nowMs) => updateHouseholdProfile(this.#uow, command, nowMs),
+      (data) => (data.initialized ? data.household.version : null),
+    );
+  }
+
+  public setPauseMode(command: SetPauseModeCommand): DoResult<HouseholdStateDto> {
+    return this.#runMutation(
+      (nowMs) => setPauseMode(this.#uow, command, nowMs),
       (data) => (data.initialized ? data.household.version : null),
     );
   }
@@ -358,7 +367,7 @@ export class HouseholdDurableObject extends DurableObject<Env> {
   ): Promise<DoResult<PushDispatchResult>> {
     try {
       const delivery = createVapidPushDelivery(vapid);
-      const result = await dispatchEncryptedPush(this.#uow, delivery, command);
+      const result = await dispatchEncryptedPush(this.#uow, delivery, command, Date.now());
       return { ok: true, data: result };
     } catch (error) {
       if (error instanceof DomainError) {

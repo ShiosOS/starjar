@@ -72,7 +72,7 @@ describe("Durable Object SQLite schema_migrations", () => {
     expect(result.beforeTableCount).toBe(0);
     expect(result.afterFirst).toBe(LATEST_SCHEMA_VERSION);
     expect(result.afterSecond).toBe(LATEST_SCHEMA_VERSION);
-    expect(result.appliedCount).toEqual([1, 2]);
+    expect(result.appliedCount).toEqual([1, 2, 3]);
     expect(result.tables).toEqual(
       expect.arrayContaining([
         "activity_entries",
@@ -169,5 +169,78 @@ describe("Durable Object SQLite schema_migrations", () => {
     expect(result.preservedIds).toEqual(["legacy-q1"]);
     expect(result.hasRules).toBe(true);
     expect(result.hasMakeups).toBe(true);
+  });
+
+  it("migrates a v2 database to v3 adding paused_at and push quiet hours columns without losing existing rows", async () => {
+    const stub = env.HOUSEHOLD_DO.get(env.HOUSEHOLD_DO.idFromName("migrations-v2-upgrade"));
+    const result = await runInDurableObject(stub, (_instance, state) => {
+      state.storage.sql.exec(`
+        CREATE TABLE schema_migrations (
+          version INTEGER PRIMARY KEY,
+          applied_at INTEGER NOT NULL
+        );
+        INSERT INTO schema_migrations (version, applied_at) VALUES (1, 1000), (2, 1500);
+        CREATE TABLE household_state (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          assigner_slot TEXT NOT NULL,
+          balance INTEGER NOT NULL,
+          key_fingerprint TEXT NOT NULL,
+          encrypted_profile TEXT NOT NULL,
+          timezone TEXT NOT NULL,
+          version INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+        INSERT INTO household_state (
+          id, assigner_slot, balance, key_fingerprint, encrypted_profile, timezone, version, updated_at
+        ) VALUES (
+          1, 'member_a', 42, '0123456789abcdef0123456789abcdef',
+          '{"v":1,"iv":"aXY","ct":"Y3Q"}', 'America/Los_Angeles', 3, 2000
+        );
+        CREATE TABLE push_subscriptions (
+          id TEXT PRIMARY KEY,
+          member_slot TEXT NOT NULL,
+          endpoint TEXT NOT NULL UNIQUE,
+          p256dh TEXT NOT NULL,
+          auth TEXT NOT NULL,
+          enabled_events TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          last_seen_at INTEGER NOT NULL
+        );
+        INSERT INTO push_subscriptions (
+          id, member_slot, endpoint, p256dh, auth, enabled_events, created_at, last_seen_at
+        ) VALUES (
+          'sub-v2', 'member_b', 'https://push.example.com/v2', 'key-p256dh', 'key-auth',
+          '["quest_approved"]', 1500, 1500
+        );
+      `);
+
+      const uow = new SqliteHouseholdUnitOfWork(state.storage);
+      return uow.run((repo) => {
+        const version = state.storage.sql
+          .exec<SchemaVersionRow>(
+            "SELECT COALESCE(MAX(version), 0) AS version FROM schema_migrations",
+          )
+          .one();
+        const household = repo.get()?.toSnapshot() ?? null;
+        const subscriptions = repo.listPushSubscriptions();
+        return {
+          version: version.version,
+          household,
+          subscriptions,
+        };
+      });
+    });
+
+    expect(result.version).toBe(LATEST_SCHEMA_VERSION);
+    expect(result.household?.balance).toBe(42);
+    expect(result.household?.pausedAt).toBeNull();
+    expect(result.subscriptions).toHaveLength(1);
+    expect(result.subscriptions[0]).toMatchObject({
+      id: "sub-v2",
+      endpoint: "https://push.example.com/v2",
+      quietStartMinutes: null,
+      quietEndMinutes: null,
+      timezone: null,
+    });
   });
 });

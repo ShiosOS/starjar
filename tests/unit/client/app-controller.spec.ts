@@ -197,6 +197,7 @@ function createTestHarness() {
         keyFingerprint: req.keyFingerprint,
         encryptedProfile: req.encryptedProfile,
         timezone: req.timezone,
+        pausedAt: null,
         version: 1,
         updatedAt: nowMs,
       };
@@ -207,6 +208,32 @@ function createTestHarness() {
         encryptedProfile: req.encryptedProfile,
         timezone: req.timezone ?? current.timezone,
       }));
+      return Promise.resolve({ initialized: true, household: next });
+    },
+    setPauseMode(paused): Promise<HouseholdStateDto> {
+      if (backend.household === null) {
+        throw new Error("Household not initialized");
+      }
+      if (backend.member.slot !== backend.household.assignerSlot) {
+        return Promise.reject(
+          new ApiHttpError(
+            "Only the current Assigner can perform this action.",
+            403,
+            "UNAUTHORIZED_ROLE",
+          ),
+        );
+      }
+      const wasPaused = backend.household.pausedAt !== null;
+      const next = bumpHousehold(() => ({
+        pausedAt: paused ? nowMs + 1000 : null,
+      }));
+      if (wasPaused && !paused) {
+        backend.quests = backend.quests.map((quest) =>
+          quest.status === "completed" && quest.recurrence.type !== "none"
+            ? { ...quest, status: "open", currentCycleKey: "2026-01-10", updatedAt: nowMs }
+            : quest,
+        );
+      }
       return Promise.resolve({ initialized: true, household: next });
     },
     swapRoles(req) {
@@ -750,9 +777,15 @@ function createTestHarness() {
         p256dh: req.p256dh,
         auth: req.auth,
         enabledEvents: [...req.enabledEvents],
+        quietStartMinutes: req.quietStartMinutes,
+        quietEndMinutes: req.quietEndMinutes,
+        timezone: req.timezone,
         createdAt: nowMs,
         lastSeenAt: nowMs,
       };
+      backend.pushSubscriptions = backend.pushSubscriptions.filter(
+        (existing) => existing.endpoint !== req.endpoint,
+      );
       backend.pushSubscriptions.push(record);
       return Promise.resolve(record);
     },
@@ -1246,8 +1279,13 @@ describe("AppController headless client workflows", () => {
       auth: "auth-placeholder",
       enabledEvents: ["points_adjusted", "quest_approved"],
     });
-    const events = await h.controller.getActivePushEvents("https://push.example.test/sub-1");
-    expect(events).toEqual(["points_adjusted", "quest_approved"]);
+    const prefs = await h.controller.getActivePushPreferences("https://push.example.test/sub-1");
+    expect(prefs.enabledEvents).toEqual(["points_adjusted", "quest_approved"]);
+    expect(prefs.quietHours).toEqual({
+      quietStartMinutes: null,
+      quietEndMinutes: null,
+      timezone: null,
+    });
     const testResult = await h.controller.sendTestPush();
     expect(testResult.sent).toBe(1);
     await h.controller.removePushSubscription("https://push.example.test/sub-1");
@@ -1946,6 +1984,130 @@ describe("AppController headless client workflows", () => {
     expect(h.offlineSnapshots.has("dev:member_a")).toBe(false);
     expect(h.keys.has("dev:member_a")).toBe(true);
     expect(h.queuedMutations.get("dev:member_a")).toHaveLength(1);
+
+    h.controller.dispose();
+  });
+
+  it("toggles Pause Mode, updates offline cache and export metadata, refreshes quests on resume, and rejects non-assigner", async () => {
+    const h = createTestHarness();
+    await h.controller.start();
+    await h.controller.initializeHousehold("member_a");
+    const recoveryKey = h.controller.getRecoveryKey() ?? "";
+
+    expect(
+      await h.controller.saveQuest(null, {
+        title: "Daily Reading",
+        description: "20 minutes",
+        points: 10,
+        requiresApproval: false,
+        recurrence: { type: "daily" },
+      }),
+    ).toBe(true);
+
+    await h.controller.switchDevMember("member_b");
+    expect(await h.controller.pairWithKeyInput(recoveryKey)).toBe(true);
+    const dailyQuest = h.controller.getState().questItems[0];
+    expect(dailyQuest).toBeDefined();
+    if (dailyQuest !== undefined) {
+      expect(await h.controller.completeQuest(dailyQuest, "")).toBe(true);
+    }
+    expect(h.controller.getState().questItems[0]?.quest.status).toBe("completed");
+
+    expect(await h.controller.setPauseMode(true)).toBe(false);
+    expect(h.controller.getState().errorMessage).toContain("Assigner");
+
+    await h.controller.switchDevMember("member_a");
+    const listQuestsBeforePause = h.backend.listQuestsCalls;
+    expect(await h.controller.setPauseMode(true)).toBe(true);
+
+    const pausedState = h.controller.getState();
+    expect(pausedState.savedNotice).toBe("Pause Mode enabled — streaks are protected.");
+    expect(pausedState.session?.kind).toBe("ready");
+    if (pausedState.session?.kind === "ready") {
+      expect(pausedState.session.household.pausedAt).not.toBeNull();
+    }
+    expect(h.backend.listQuestsCalls).toBe(listQuestsBeforePause);
+    expect(h.offlineSnapshots.get("dev:member_a")?.household.pausedAt).not.toBeNull();
+    expect(h.controller.exportHouseholdJson() ?? "").toContain('"pausedAt":');
+
+    expect(await h.controller.setPauseMode(false)).toBe(true);
+
+    const resumedState = h.controller.getState();
+    expect(resumedState.savedNotice).toBe("Pause Mode turned off.");
+    if (resumedState.session?.kind === "ready") {
+      expect(resumedState.session.household.pausedAt).toBeNull();
+    }
+    expect(h.backend.listQuestsCalls).toBe(listQuestsBeforePause + 1);
+    expect(resumedState.questItems[0]?.quest.status).toBe("open");
+    expect(h.offlineSnapshots.get("dev:member_a")?.household.pausedAt).toBeNull();
+
+    h.controller.dispose();
+  });
+
+  it("saves and reads per-device push quiet hours and exposes detected timezone", async () => {
+    const h = createTestHarness();
+    await h.controller.start();
+    await h.controller.initializeHousehold("member_a");
+
+    expect(h.controller.detectTimezone()).toBe("America/Los_Angeles");
+
+    const defaultPrefs = await h.controller.getActivePushPreferences(null);
+    expect(defaultPrefs.quietHours).toEqual({
+      quietStartMinutes: null,
+      quietEndMinutes: null,
+      timezone: null,
+    });
+
+    await h.controller.savePushSubscription({
+      endpoint: "https://push.example.test/device-quiet",
+      p256dh: "p256dh-val",
+      auth: "auth-val",
+      enabledEvents: ["quest_submitted", "reward_redeemed"],
+      quietHours: {
+        quietStartMinutes: 22 * 60,
+        quietEndMinutes: 7 * 60,
+        timezone: "America/Los_Angeles",
+      },
+    });
+
+    const loaded = await h.controller.getActivePushPreferences(
+      "https://push.example.test/device-quiet",
+    );
+    expect(loaded.enabledEvents).toEqual(["quest_submitted", "reward_redeemed"]);
+    expect(loaded.quietHours).toEqual({
+      quietStartMinutes: 1320,
+      quietEndMinutes: 420,
+      timezone: "America/Los_Angeles",
+    });
+
+    await h.controller.savePushSubscription({
+      endpoint: "https://push.example.test/device-quiet",
+      p256dh: "p256dh-val",
+      auth: "auth-val",
+      enabledEvents: ["quest_submitted"],
+      quietHours: {
+        quietStartMinutes: null,
+        quietEndMinutes: null,
+        timezone: null,
+      },
+    });
+
+    const cleared = await h.controller.getActivePushPreferences(
+      "https://push.example.test/device-quiet",
+    );
+    expect(cleared.enabledEvents).toEqual(["quest_submitted"]);
+    expect(cleared.quietHours).toEqual({
+      quietStartMinutes: null,
+      quietEndMinutes: null,
+      timezone: null,
+    });
+
+    const unknown = await h.controller.getActivePushPreferences("https://push.example.test/other");
+    expect(unknown.quietHours).toEqual({
+      quietStartMinutes: null,
+      quietEndMinutes: null,
+      timezone: null,
+    });
 
     h.controller.dispose();
   });

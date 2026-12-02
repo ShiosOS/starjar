@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Minus, Plus, WifiOff } from "@lucide/vue";
+import { Minus, Pause, Plus, WifiOff } from "@lucide/vue";
 import { computed } from "vue";
 import type { PointAdjustmentKind } from "../../../shared/domain/activity/activity-entry";
 import {
@@ -27,6 +27,7 @@ const emit = defineEmits<{
 
 const isAssigner = computed(() => props.currentSlot === props.household.assignerSlot);
 const inDebt = computed(() => props.household.balance < 0);
+const isPaused = computed(() => props.household.pausedAt !== null);
 
 const activeMemberName = computed(() => memberDisplayName(props.profile, props.currentSlot));
 const activeRoleLabel = computed(() =>
@@ -71,16 +72,29 @@ const showConnectionPill = computed(() => props.offline || !props.liveConnected)
         </p>
       </div>
 
-      <span
-        v-if="showConnectionPill"
-        :class="[
-          'inline-flex items-center gap-1 rounded-full bg-surface px-2.5 py-1 text-xs font-medium',
-          offline ? 'text-warning' : 'text-ink-subtle',
-        ]"
+      <div
+        v-if="isPaused || showConnectionPill"
+        class="flex flex-wrap items-center justify-end gap-1.5"
       >
-        <WifiOff class="h-3 w-3" />
-        {{ offline ? "Offline" : "Reconnecting" }}
-      </span>
+        <span
+          v-if="isPaused"
+          data-testid="paused-badge"
+          class="inline-flex items-center gap-1 rounded-full bg-warning-soft px-2.5 py-1 text-xs font-medium text-warning"
+        >
+          <Pause class="h-3 w-3" />
+          Paused
+        </span>
+        <span
+          v-if="showConnectionPill"
+          :class="[
+            'inline-flex items-center gap-1 rounded-full bg-surface px-2.5 py-1 text-xs font-medium',
+            offline ? 'text-warning' : 'text-ink-subtle',
+          ]"
+        >
+          <WifiOff class="h-3 w-3" />
+          {{ offline ? "Offline" : "Reconnecting" }}
+        </span>
+      </div>
     </div>
 
     <div v-if="isAssigner" class="grid grid-cols-2 gap-2.5">

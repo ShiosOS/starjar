@@ -161,8 +161,8 @@ export class Quest {
     return new Quest(snapshot);
   }
 
-  public syncCycle(nowMs: number, timezone: string): boolean {
-    if (this.#status === "archived" || this.#recurrence.type === "none") {
+  public syncCycle(nowMs: number, timezone: string, paused = false): boolean {
+    if (paused || this.#status === "archived" || this.#recurrence.type === "none") {
       return false;
     }
     const nextCycleKey = computeActiveCycleKey(this.#recurrence, nowMs, timezone);
@@ -173,6 +173,36 @@ export class Quest {
     if (this.#lastCompletedCycle !== prevCycleKey) {
       this.#streakCount = 0;
     }
+    this.#advanceCycle(nextCycleKey, nowMs);
+    return true;
+  }
+
+  public resumeFromPause(pausedAtMs: number, nowMs: number, timezone: string): boolean {
+    if (this.#status === "archived" || this.#recurrence.type === "none") {
+      return false;
+    }
+    const nextCycleKey = computeActiveCycleKey(this.#recurrence, nowMs, timezone);
+    if (nextCycleKey === this.#currentCycleKey) {
+      return false;
+    }
+    const cycleAtPause = computeActiveCycleKey(this.#recurrence, pausedAtMs, timezone);
+    const prevAtPause = computePreviousCycleKey(this.#recurrence, cycleAtPause);
+    const streakAliveAtPause =
+      this.#streakCount > 0 &&
+      (this.#lastCompletedCycle === cycleAtPause ||
+        (prevAtPause !== null && this.#lastCompletedCycle === prevAtPause));
+
+    const prevCycleKey = computePreviousCycleKey(this.#recurrence, nextCycleKey);
+    if (streakAliveAtPause) {
+      this.#lastCompletedCycle = prevCycleKey;
+    } else if (this.#lastCompletedCycle !== prevCycleKey) {
+      this.#streakCount = 0;
+    }
+    this.#advanceCycle(nextCycleKey, nowMs);
+    return true;
+  }
+
+  #advanceCycle(nextCycleKey: string, nowMs: number): void {
     this.#currentCycleKey = nextCycleKey;
     if (this.#status !== "pending_approval") {
       this.#status = "open";
@@ -182,7 +212,6 @@ export class Quest {
       this.#lastApprovalNoteEnc = null;
     }
     this.#updatedAt = nowMs;
-    return true;
   }
 
   public update(input: UpdateQuestInput): void {

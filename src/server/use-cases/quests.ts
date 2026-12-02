@@ -80,10 +80,12 @@ export function listQuests(
 ): QuestListDto {
   return uow.run((repo) => {
     const household = repo.get();
-    const timezone = household?.toSnapshot().timezone ?? "UTC";
+    const snapshot = household?.toSnapshot() ?? null;
+    const timezone = snapshot?.timezone ?? "UTC";
+    const paused = snapshot !== null && snapshot.pausedAt !== null;
     const quests = repo.listQuests(includeArchived);
     for (const quest of quests) {
-      if (quest.syncCycle(nowMs, timezone)) {
+      if (quest.syncCycle(nowMs, timezone, paused)) {
         repo.saveQuest(quest);
       }
     }
@@ -202,7 +204,8 @@ export function completeQuest(
         throw new DomainError("INVALID_STATE_TRANSITION", "Quest not found.");
       }
 
-      quest.syncCycle(nowMs, household.toSnapshot().timezone);
+      const householdSnapshot = household.toSnapshot();
+      quest.syncCycle(nowMs, householdSnapshot.timezone, householdSnapshot.pausedAt !== null);
       const snapshotBefore = quest.toSnapshot();
       let savedEntry: ActivityEntry | null = null;
 

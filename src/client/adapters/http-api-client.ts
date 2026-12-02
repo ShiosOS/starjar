@@ -50,6 +50,7 @@ import {
   type QuestMutationDto,
   type RedemptionActionResponseDto,
   type RewardMutationDto,
+  type SavePushSubscriptionRequest,
   type ShopDto,
   type SwapRolesResponseDto,
   type SyncStateDto,
@@ -246,6 +247,16 @@ export function createHttpApiClient(options: HttpApiClientOptions = {}): ClientA
         schema: householdStateDtoSchema,
         fallbackError: "Failed to update household profile.",
         body: request,
+      });
+    },
+
+    setPauseMode(paused): Promise<HouseholdStateDto> {
+      return requestJson({
+        method: "PATCH",
+        path: "/api/household/pause",
+        schema: householdStateDtoSchema,
+        fallbackError: "Failed to update pause mode.",
+        body: { paused },
       });
     },
 
@@ -565,7 +576,7 @@ export function createHttpApiClient(options: HttpApiClientOptions = {}): ClientA
       return data.subscriptions;
     },
 
-    savePushSubscription(request): Promise<PushSubscriptionRecord> {
+    savePushSubscription(request: SavePushSubscriptionRequest): Promise<PushSubscriptionRecord> {
       return requestJson({
         method: "POST",
         path: "/api/push/subscriptions",
@@ -576,6 +587,9 @@ export function createHttpApiClient(options: HttpApiClientOptions = {}): ClientA
           p256dh: request.p256dh,
           auth: request.auth,
           enabledEvents: [...request.enabledEvents],
+          quietStartMinutes: request.quietStartMinutes,
+          quietEndMinutes: request.quietEndMinutes,
+          timezone: request.timezone,
         },
       });
     },

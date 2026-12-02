@@ -42,6 +42,7 @@ describe("Unified HttpApiClient", () => {
                 keyFingerprint: "11223344556677889900aabbccddeeff",
                 encryptedProfile: { v: 1, iv: "aXY", ct: "Y3Q" },
                 timezone: "UTC",
+                pausedAt: null,
                 version: 2,
                 updatedAt: 2000,
               },
@@ -177,6 +178,7 @@ describe("Unified HttpApiClient", () => {
                 keyFingerprint: "11223344556677889900aabbccddeeff",
                 encryptedProfile: { v: 1, iv: "aXY", ct: "Y3Q" },
                 timezone: "UTC",
+                pausedAt: null,
                 version: 3,
                 updatedAt: 3000,
               },
@@ -211,6 +213,113 @@ describe("Unified HttpApiClient", () => {
     expect(requestedUrls).toEqual([
       "/api/sync",
       "/api/sync?includeArchived=true&includeCleared=true&includeInactive=true&activityLimit=30",
+    ]);
+  });
+
+  it("calls PATCH /api/household/pause and sends quiet hours in POST /api/push/subscriptions", async () => {
+    const captured: { url: string; method: string; body: string | null }[] = [];
+    const client = createHttpApiClient({
+      storage: null,
+      fetchFn(input, init) {
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        const method = init?.method ?? "GET";
+        const body = typeof init?.body === "string" ? init.body : null;
+        captured.push({ url, method, body });
+
+        if (url === "/api/household/pause") {
+          const isPause = body === JSON.stringify({ paused: true });
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                initialized: true,
+                household: {
+                  assignerSlot: "member_a",
+                  balance: 15,
+                  keyFingerprint: "11223344556677889900aabbccddeeff",
+                  encryptedProfile: { v: 1, iv: "aXY", ct: "Y3Q" },
+                  timezone: "America/Los_Angeles",
+                  pausedAt: isPause ? 5000 : null,
+                  version: isPause ? 4 : 5,
+                  updatedAt: isPause ? 5000 : 6000,
+                },
+              }),
+              { status: 200 },
+            ),
+          );
+        }
+
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              id: "sub-1",
+              memberSlot: "member_a",
+              endpoint: "https://push.example.test/quiet",
+              p256dh: "p256dh-val",
+              auth: "auth-val",
+              enabledEvents: ["quest_submitted", "points_adjusted"],
+              quietStartMinutes: 1320,
+              quietEndMinutes: 420,
+              timezone: "America/Los_Angeles",
+              createdAt: 5000,
+              lastSeenAt: 5000,
+            }),
+            { status: 201 },
+          ),
+        );
+      },
+    });
+
+    const pausedDto = await client.setPauseMode(true);
+    expect(pausedDto.initialized).toBe(true);
+    if (pausedDto.initialized) {
+      expect(pausedDto.household.pausedAt).toBe(5000);
+    }
+
+    const resumedDto = await client.setPauseMode(false);
+    expect(resumedDto.initialized).toBe(true);
+    if (resumedDto.initialized) {
+      expect(resumedDto.household.pausedAt).toBeNull();
+    }
+
+    const savedSub = await client.savePushSubscription({
+      endpoint: "https://push.example.test/quiet",
+      p256dh: "p256dh-val",
+      auth: "auth-val",
+      enabledEvents: ["quest_submitted", "points_adjusted"],
+      quietStartMinutes: 1320,
+      quietEndMinutes: 420,
+      timezone: "America/Los_Angeles",
+    });
+
+    expect(savedSub.quietStartMinutes).toBe(1320);
+    expect(savedSub.quietEndMinutes).toBe(420);
+    expect(savedSub.timezone).toBe("America/Los_Angeles");
+
+    expect(captured).toEqual([
+      {
+        url: "/api/household/pause",
+        method: "PATCH",
+        body: JSON.stringify({ paused: true }),
+      },
+      {
+        url: "/api/household/pause",
+        method: "PATCH",
+        body: JSON.stringify({ paused: false }),
+      },
+      {
+        url: "/api/push/subscriptions",
+        method: "POST",
+        body: JSON.stringify({
+          endpoint: "https://push.example.test/quiet",
+          p256dh: "p256dh-val",
+          auth: "auth-val",
+          enabledEvents: ["quest_submitted", "points_adjusted"],
+          quietStartMinutes: 1320,
+          quietEndMinutes: 420,
+          timezone: "America/Los_Angeles",
+        }),
+      },
     ]);
   });
 });
