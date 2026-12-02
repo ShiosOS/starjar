@@ -27,7 +27,7 @@ const cardClasses = computed(() => [
 </script>
 
 <template>
-  <section :class="cardClasses">
+  <section data-starjar-card :class="cardClasses">
     <slot />
   </section>
 </template>

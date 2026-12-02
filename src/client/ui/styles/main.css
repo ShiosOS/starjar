@@ -85,6 +85,56 @@
   --warning-border: #f59e0b;
 }
 
+:root[data-theme-preset="lottie"][data-theme-mode="light"] {
+  color-scheme: light;
+  --surface: #f6efe6;
+  --surface-card: #fffcf7;
+  --surface-muted: #ece2d4;
+  --ink: #2f241f;
+  --ink-muted: #5c4a40;
+  --ink-subtle: #766256;
+  --border: #dfd1bf;
+  --accent: #9c5a3c;
+  --accent-ink: #fffcf7;
+  --accent-soft: #f1dfd2;
+  --positive: #3f6a4f;
+  --positive-soft: #dfece2;
+  --danger: #a33b4a;
+  --danger-soft: #f7dfe3;
+  --warning: #9a6318;
+  --warning-soft: #faebd1;
+  --warning-border: #d39d45;
+}
+
+:root[data-theme-preset="lottie"][data-theme-mode="dark"] {
+  color-scheme: dark;
+  --surface: #1b1619;
+  --surface-card: #261f23;
+  --surface-muted: #332a2f;
+  --ink: #f5ede4;
+  --ink-muted: #d8c8ba;
+  --ink-subtle: #b4a193;
+  --border: #46393f;
+  --accent: #d9a06c;
+  --accent-ink: #1b1619;
+  --accent-soft: #453023;
+  --positive: #7eb78f;
+  --positive-soft: #1f3528;
+  --danger: #e07a8a;
+  --danger-soft: #422129;
+  --warning: #e4b25c;
+  --warning-soft: #3d2e17;
+  --warning-border: #8e682b;
+}
+
+:root[data-theme-mode="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme-mode="dark"] {
+  color-scheme: dark;
+}
+
 @theme inline {
   --color-surface: var(--surface);
   --color-surface-card: var(--surface-card);
@@ -121,6 +171,117 @@
     transition:
       background-color 150ms ease,
       color 150ms ease;
+  }
+
+  :root[data-font-style="serif"] h1,
+  :root[data-font-style="serif"] h2,
+  :root[data-font-style="serif"] h3 {
+    font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    letter-spacing: -0.01em;
+  }
+
+  :root[data-font-style="rounded"] h1,
+  :root[data-font-style="rounded"] h2,
+  :root[data-font-style="rounded"] h3 {
+    font-family:
+      ui-rounded, "Hiragino Maru Gothic ProN", Quicksand, "SF Pro Rounded", system-ui, sans-serif;
+  }
+
+  :root[data-backdrop-pattern="fawn_spots"] body {
+    background-image:
+      radial-gradient(
+        ellipse 6px 4.5px at 24px 20px,
+        color-mix(in srgb, var(--accent) 6%, transparent) 98%,
+        transparent 100%
+      ),
+      radial-gradient(
+        ellipse 4px 3px at 36px 28px,
+        color-mix(in srgb, var(--ink) 4.5%, transparent) 98%,
+        transparent 100%
+      ),
+      radial-gradient(
+        ellipse 5.5px 4px at 78px 62px,
+        color-mix(in srgb, var(--accent) 5%, transparent) 98%,
+        transparent 100%
+      ),
+      radial-gradient(
+        ellipse 3.5px 2.5px at 90px 54px,
+        color-mix(in srgb, var(--ink) 4%, transparent) 98%,
+        transparent 100%
+      );
+    background-size: 112px 96px;
+    background-position:
+      0 0,
+      0 0,
+      14px 10px,
+      14px 10px;
+  }
+
+  :root[data-backdrop-pattern="starlight"] body {
+    background-image:
+      radial-gradient(
+        circle 1.5px at 18px 22px,
+        color-mix(in srgb, var(--accent) 6%, transparent) 98%,
+        transparent 100%
+      ),
+      radial-gradient(
+        circle 1px at 66px 46px,
+        color-mix(in srgb, var(--ink) 5%, transparent) 98%,
+        transparent 100%
+      ),
+      radial-gradient(
+        circle 1.25px at 94px 16px,
+        color-mix(in srgb, var(--accent) 4.5%, transparent) 98%,
+        transparent 100%
+      ),
+      radial-gradient(
+        circle 1px at 38px 76px,
+        color-mix(in srgb, var(--ink) 4%, transparent) 98%,
+        transparent 100%
+      );
+    background-size: 120px 104px;
+  }
+
+  :root[data-card-style="porcelain"] [data-starjar-card] {
+    position: relative;
+    box-shadow:
+      inset 0 0 0 1px var(--accent-soft),
+      inset 0 0 0 4px var(--surface-card),
+      inset 0 0 0 5px color-mix(in srgb, var(--border) 72%, transparent),
+      0 10px 24px -12px color-mix(in srgb, var(--ink) 18%, transparent);
+  }
+
+  :root[data-card-style="porcelain"] [data-starjar-card]::before,
+  :root[data-card-style="porcelain"] [data-starjar-card]::after {
+    content: "";
+    position: absolute;
+    inset: 8px;
+    pointer-events: none;
+    border-radius: calc(1.5rem - 8px);
+    background-repeat: no-repeat;
+    opacity: 0.45;
+  }
+
+  :root[data-card-style="porcelain"] [data-starjar-card]::before {
+    background-image:
+      radial-gradient(circle 1.75px at 5px 5px, var(--accent) 99%, transparent 100%),
+      radial-gradient(circle 1.75px at calc(100% - 5px) 5px, var(--accent) 99%, transparent 100%);
+  }
+
+  :root[data-card-style="porcelain"] [data-starjar-card]::after {
+    background-image:
+      radial-gradient(circle 1.75px at 5px calc(100% - 5px), var(--accent) 99%, transparent 100%),
+      radial-gradient(
+        circle 1.75px at calc(100% - 5px) calc(100% - 5px),
+        var(--accent) 99%,
+        transparent 100%
+      );
+  }
+
+  :root[data-card-style="soft"] [data-starjar-card] {
+    border-radius: 1.75rem;
+    border-color: color-mix(in srgb, var(--border) 60%, transparent);
+    box-shadow: 0 14px 30px -14px color-mix(in srgb, var(--ink) 16%, transparent);
   }
 
   input,
