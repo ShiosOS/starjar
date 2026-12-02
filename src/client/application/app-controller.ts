@@ -180,6 +180,8 @@ export interface AppStateSnapshot {
   readonly weeklyRecap: WeeklyRecapSummary;
   readonly justInitialized: boolean;
   readonly showIosInstallGuide: boolean;
+  readonly previewAsEarner: boolean;
+  readonly previewNotice: string | null;
 }
 
 export interface AppController {
@@ -188,6 +190,8 @@ export interface AppController {
   start(initialJarId?: string): Promise<void>;
   dispose(): void;
   clearError(): void;
+  setPreviewAsEarner(enabled: boolean): boolean;
+  dismissPreviewNotice(): void;
   retrySyncConflict(id: string): Promise<void>;
   dismissSyncConflict(id: string): Promise<void>;
   clearCacheAndReload(): Promise<void>;
@@ -483,7 +487,21 @@ export function createAppController(deps: AppControllerDeps): AppController {
     weeklyRecap: EMPTY_WEEKLY_RECAP,
     justInitialized: false,
     showIosInstallGuide: deps.platform.isIosNonStandalone(),
+    previewAsEarner: false,
+    previewNotice: null,
   };
+
+  function canPreviewAsEarnerFor(snapshot: AppStateSnapshot): boolean {
+    if (snapshot.session?.kind !== "ready") {
+      return false;
+    }
+    if (snapshot.activeJarSummary !== null) {
+      return isJarOrganizerRole(snapshot.activeJarSummary.role);
+    }
+    return (
+      snapshot.member !== null && snapshot.member.slot === snapshot.session.household.assignerSlot
+    );
+  }
 
   function setState(patch: Partial<AppStateSnapshot>): void {
     let next: AppStateSnapshot = { ...state, ...patch };
@@ -527,6 +545,17 @@ export function createAppController(deps: AppControllerDeps): AppController {
       };
     }
 
+    if (
+      next.previewAsEarner &&
+      (next.activeJarId !== state.activeJarId || !canPreviewAsEarnerFor(next))
+    ) {
+      next = {
+        ...next,
+        previewAsEarner: false,
+        previewNotice: null,
+      };
+    }
+
     state = next;
     for (const listener of listeners) {
       listener(state);
@@ -554,11 +583,24 @@ export function createAppController(deps: AppControllerDeps): AppController {
     }
   }
 
+  const PREVIEW_ONLY_NOTICE = "Preview only — exit to make changes.";
+
+  function guardNotPreviewing(): boolean {
+    if (state.previewAsEarner) {
+      setState({ previewNotice: PREVIEW_ONLY_NOTICE });
+      return false;
+    }
+    return true;
+  }
+
   function isActiveJarArchived(): boolean {
     return state.activeJarSummary?.jar.status === "archived";
   }
 
   function guardNotArchived(): boolean {
+    if (!guardNotPreviewing()) {
+      return false;
+    }
     if (isActiveJarArchived()) {
       setState({ errorMessage: "This Jar is archived and read-only." });
       return false;
@@ -1882,7 +1924,32 @@ export function createAppController(deps: AppControllerDeps): AppController {
     },
 
     clearError(): void {
-      setState({ errorMessage: null });
+      setState({ errorMessage: null, previewNotice: null });
+    },
+
+    setPreviewAsEarner(enabled: boolean): boolean {
+      if (!enabled) {
+        if (state.previewAsEarner || state.previewNotice !== null) {
+          setState({ previewAsEarner: false, previewNotice: null });
+        }
+        return true;
+      }
+      if (!canPreviewAsEarnerFor(state)) {
+        return false;
+      }
+      setState({
+        previewAsEarner: true,
+        previewNotice: null,
+        errorMessage: null,
+        savedNotice: null,
+      });
+      return true;
+    },
+
+    dismissPreviewNotice(): void {
+      if (state.previewNotice !== null) {
+        setState({ previewNotice: null });
+      }
     },
 
     async retrySyncConflict(id: string): Promise<void> {
@@ -2058,7 +2125,12 @@ export function createAppController(deps: AppControllerDeps): AppController {
     },
 
     async switchDevMember(slot: MemberSlot): Promise<void> {
-      setState({ justInitialized: false, undoableAdjustment: null });
+      setState({
+        justInitialized: false,
+        undoableAdjustment: null,
+        previewAsEarner: false,
+        previewNotice: null,
+      });
       deps.api.setDevMemberOverride(slot);
       await loadAll();
     },
@@ -2074,6 +2146,8 @@ export function createAppController(deps: AppControllerDeps): AppController {
         savedNotice: null,
         justInitialized: false,
         undoableAdjustment: null,
+        previewAsEarner: false,
+        previewNotice: null,
       });
 
       if (state.isOffline || !deps.onlineStatus.isOnline()) {
@@ -2116,6 +2190,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
       input: CreateNewJarInput,
     ): Promise<{ readonly jarId: string; readonly backupCode: string } | null> {
       if (state.member === null) {
+        return null;
+      }
+      if (!guardNotPreviewing()) {
         return null;
       }
       if (state.isOffline || !deps.onlineStatus.isOnline()) {
@@ -2278,6 +2355,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
       if (state.member === null) {
         return false;
       }
+      if (!guardNotPreviewing()) {
+        return false;
+      }
       if (state.isOffline || !deps.onlineStatus.isOnline()) {
         setState({ errorMessage: "Updating Jar status requires an internet connection." });
         return false;
@@ -2317,6 +2397,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
 
     async deleteJar(jarId: string): Promise<boolean> {
       if (state.member === null) {
+        return false;
+      }
+      if (!guardNotPreviewing()) {
         return false;
       }
       if (state.isOffline || !deps.onlineStatus.isOnline()) {
@@ -2365,6 +2448,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
       if (state.member === null) {
         return false;
       }
+      if (!guardNotPreviewing()) {
+        return false;
+      }
       if (state.isOffline || !deps.onlineStatus.isOnline()) {
         setState({ errorMessage: "Adding a Co-Organizer requires an internet connection." });
         return false;
@@ -2394,6 +2480,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
 
     async removeCoOrganizer(jarId: string, memberId: string): Promise<boolean> {
       if (state.member === null) {
+        return false;
+      }
+      if (!guardNotPreviewing()) {
         return false;
       }
       if (state.isOffline || !deps.onlineStatus.isOnline()) {
@@ -2448,6 +2537,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
       if (state.member === null) {
         return false;
       }
+      if (!guardNotPreviewing()) {
+        return false;
+      }
       if (state.isOffline || !deps.onlineStatus.isOnline()) {
         setState({ errorMessage: "Inviting a member requires an internet connection." });
         return false;
@@ -2471,6 +2563,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
 
     async setMemberCanCreateJars(memberId: string, canCreateJars: boolean): Promise<boolean> {
       if (state.member === null) {
+        return false;
+      }
+      if (!guardNotPreviewing()) {
         return false;
       }
       if (state.isOffline || !deps.onlineStatus.isOnline()) {
@@ -2497,6 +2592,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
 
     async revokeInstanceMember(memberId: string): Promise<boolean> {
       if (state.member === null) {
+        return false;
+      }
+      if (!guardNotPreviewing()) {
         return false;
       }
       if (state.isOffline || !deps.onlineStatus.isOnline()) {
@@ -4281,6 +4379,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
     },
 
     async saveCustomTheme(input: SaveCustomThemeInput): Promise<boolean> {
+      if (!guardNotPreviewing()) {
+        return false;
+      }
       setState({ errorMessage: null, savedNotice: null });
       let validated;
       try {
@@ -4484,6 +4585,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
     },
 
     async deleteCustomTheme(scope: CustomThemeScope, themeId: string): Promise<boolean> {
+      if (!guardNotPreviewing()) {
+        return false;
+      }
       setState({ errorMessage: null, savedNotice: null });
 
       if (scope === "local") {

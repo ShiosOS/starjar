@@ -4418,4 +4418,142 @@ describe("Per-Jar live sync, push scoping, deep-links, and per-Jar mute (#66)", 
 
     h.controller.dispose();
   });
+
+  it("lets an Organizer preview as Earner in read-only mode, blocks all mutations online and offline, and denies Earners", async () => {
+    const h = createTestHarness();
+    await h.controller.start();
+    expect(h.controller.setPreviewAsEarner(true)).toBe(false);
+
+    expect(await h.controller.initializeHousehold("member_a")).toBe(true);
+    const recoveryKey = h.controller.getRecoveryKey() ?? "";
+
+    expect(
+      await h.controller.saveQuest(null, {
+        title: "Make bed",
+        description: "",
+        points: 10,
+        requiresApproval: true,
+        recurrence: { type: "daily" },
+      }),
+    ).toBe(true);
+    expect(
+      await h.controller.saveReward(null, {
+        title: "Pick Movie Night",
+        description: "",
+        cost: 20,
+        stockRemaining: null,
+        cooldownHours: null,
+        active: true,
+      }),
+    ).toBe(true);
+    expect(await h.controller.adjustPoints({ kind: "bonus", amount: 30, note: "Starter" })).toBe(
+      true,
+    );
+
+    const quest = h.controller.getState().questItems[0];
+    const reward = h.controller.getState().rewardItems[0];
+    const activityEntry = h.controller.getState().activityItems[0];
+    expect(quest).toBeDefined();
+    expect(reward).toBeDefined();
+    expect(activityEntry).toBeDefined();
+    if (quest === undefined || reward === undefined || activityEntry === undefined) {
+      return;
+    }
+
+    expect(h.controller.setPreviewAsEarner(true)).toBe(true);
+    expect(h.controller.getState().previewAsEarner).toBe(true);
+    expect(h.controller.getState().previewNotice).toBeNull();
+
+    const sessionBefore = h.controller.getState().session;
+    const versionBefore = sessionBefore?.kind === "ready" ? sessionBefore.household.version : -1;
+    const balanceBefore = sessionBefore?.kind === "ready" ? sessionBefore.household.balance : -1;
+    const activityCountBefore = h.backend.activity.length;
+
+    expect(await h.controller.completeQuest(quest, "Done!")).toBe(false);
+    expect(h.controller.getState().previewNotice).toBe("Preview only — exit to make changes.");
+
+    h.controller.dismissPreviewNotice();
+    expect(h.controller.getState().previewNotice).toBeNull();
+    expect(h.controller.getState().previewAsEarner).toBe(true);
+
+    expect(await h.controller.redeemReward(reward)).toBe(false);
+    expect(h.controller.getState().previewNotice).toBe("Preview only — exit to make changes.");
+    expect(await h.controller.pinGoalReward(reward.reward.id)).toBe(false);
+    expect(await h.controller.reactToActivity(activityEntry.entry.id, "❤️")).toBe(false);
+    expect(await h.controller.adjustPoints({ kind: "bonus", amount: 5, note: "Nope" })).toBe(false);
+    expect(await h.controller.setPauseMode(true)).toBe(false);
+    expect(await h.controller.swapRoles("keep")).toBe(false);
+    expect(
+      await h.controller.saveCustomTheme({
+        id: null,
+        scope: "local",
+        payload: {
+          name: "Blocked Preview Theme",
+          definition: resolveBuiltInThemeDefinition({ preset: "warm", mode: "light" }),
+        },
+      }),
+    ).toBe(false);
+
+    h.setOnline(false);
+    expect(await h.controller.completeQuest(quest, "Offline done")).toBe(false);
+    expect(h.controller.getState().pendingQueueCount).toBe(0);
+    h.setOnline(true);
+
+    expect(h.backend.activity.length).toBe(activityCountBefore);
+    const sessionAfter = h.controller.getState().session;
+    if (sessionAfter?.kind === "ready") {
+      expect(sessionAfter.household.version).toBe(versionBefore);
+      expect(sessionAfter.household.balance).toBe(balanceBefore);
+    }
+
+    expect(h.controller.setPreviewAsEarner(false)).toBe(true);
+    expect(h.controller.getState().previewAsEarner).toBe(false);
+    expect(h.controller.getState().previewNotice).toBeNull();
+
+    expect(h.controller.setPreviewAsEarner(true)).toBe(true);
+    await h.controller.switchDevMember("member_b");
+    expect(h.controller.getState().previewAsEarner).toBe(false);
+    expect(await h.controller.pairWithKeyInput(recoveryKey)).toBe(true);
+    expect(h.controller.setPreviewAsEarner(true)).toBe(false);
+    expect(h.controller.getState().previewAsEarner).toBe(false);
+
+    h.controller.dispose();
+  });
+
+  it("blocks Jar governance writes during Multi-Jar preview and auto-exits preview when switching Jars", async () => {
+    const h = createMultiJarHarness();
+    await h.controller.start();
+    await h.controller.initializeHousehold("member_a");
+
+    const created = await h.controller.createNewJar({
+      earnerMemberId: "member_charlie",
+      profile: { ...DEFAULT_HOUSEHOLD_PROFILE, memberBName: "Charlie" },
+    });
+    const charlieJarId = created?.jarId ?? "";
+    expect(charlieJarId.length).toBeGreaterThan(0);
+
+    expect(h.controller.setPreviewAsEarner(true)).toBe(true);
+    expect(h.controller.getState().previewAsEarner).toBe(true);
+
+    expect(
+      await h.controller.createNewJar({
+        earnerMemberId: "member_b",
+        profile: DEFAULT_HOUSEHOLD_PROFILE,
+      }),
+    ).toBeNull();
+    expect(await h.controller.setJarArchived(charlieJarId, true)).toBe(false);
+    expect(await h.controller.deleteJar(charlieJarId)).toBe(false);
+    expect(await h.controller.addCoOrganizer(charlieJarId, { memberId: "member_partner" })).toBe(
+      false,
+    );
+    expect(await h.controller.inviteInstanceMember({ email: "guest@home.test" })).toBe(false);
+    expect(h.controller.getState().previewNotice).toBe("Preview only — exit to make changes.");
+
+    await h.controller.selectJar(PRIMARY_JAR_ID);
+    expect(h.controller.getState().activeJarId).toBe(PRIMARY_JAR_ID);
+    expect(h.controller.getState().previewAsEarner).toBe(false);
+    expect(h.controller.getState().previewNotice).toBeNull();
+
+    h.controller.dispose();
+  });
 });

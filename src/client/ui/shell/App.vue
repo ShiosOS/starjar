@@ -1,16 +1,26 @@
 <script setup lang="ts">
-import { AlertTriangle, Archive, ChevronDown, Plus, RotateCcw, Settings, X } from "@lucide/vue";
+import {
+  AlertTriangle,
+  Archive,
+  ChevronDown,
+  Eye,
+  Plus,
+  RotateCcw,
+  Settings,
+  X,
+} from "@lucide/vue";
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import type { PointAdjustmentKind } from "../../../shared/domain/activity/activity-entry";
 import type {
   CustomThemeScope,
   SavedCustomTheme,
 } from "../../../shared/domain/device/device-preferences";
-import type {
-  HouseholdProfile,
-  RoleSwapBalanceMode,
+import {
+  earnerDisplayName,
+  type HouseholdProfile,
+  type RoleSwapBalanceMode,
 } from "../../../shared/domain/household/household";
-import type { MemberSlot } from "../../../shared/domain/household/member-slot";
+import { otherMemberSlot, type MemberSlot } from "../../../shared/domain/household/member-slot";
 import { actorSlotForJarRole, isJarOrganizerRole } from "../../../shared/domain/jars/jar";
 import type { AppController } from "../../application/app-controller";
 import type {
@@ -82,6 +92,26 @@ const effectiveSlot = computed<MemberSlot>(() => {
   }
   return state.value.member?.slot ?? "member_a";
 });
+
+const displaySlot = computed<MemberSlot>(() => {
+  if (state.value.previewAsEarner && state.value.session?.kind === "ready") {
+    return otherMemberSlot(state.value.session.household.assignerSlot);
+  }
+  return effectiveSlot.value;
+});
+
+const previewEarnerName = computed<string>(() => {
+  if (state.value.session?.kind !== "ready") {
+    return "";
+  }
+  return earnerDisplayName(state.value.session.profile, state.value.session.household.assignerSlot);
+});
+
+const displayedRewards = computed<readonly DecryptedRewardItem[]>(() =>
+  state.value.previewAsEarner
+    ? state.value.rewardItems.filter((item) => item.reward.active)
+    : state.value.rewardItems,
+);
 
 const canCreateJars = computed(
   () => state.value.member?.canCreateJars === true || state.value.member?.isAdmin === true,
@@ -226,6 +256,23 @@ function openAdminMembersSheet(): void {
   openSheet({ kind: "admin_members" });
 }
 
+function selectTab(tab: AppTab): void {
+  controller.dismissPreviewNotice();
+  activeTab.value = tab;
+}
+
+function handleEnterPreview(): void {
+  if (controller.setPreviewAsEarner(true)) {
+    closeActiveSheet();
+    activeTab.value = "tasks";
+  }
+}
+
+function handleExitPreview(): void {
+  closeActiveSheet();
+  controller.setPreviewAsEarner(false);
+}
+
 async function handleSelectJar(jarId: string): Promise<void> {
   closeActiveSheet();
   await controller.selectJar(jarId);
@@ -321,7 +368,7 @@ async function handleQuestActionConfirm(payload: {
       : payload.mode === "approve"
         ? await controller.approveQuest(payload.item, payload.note)
         : await controller.rejectQuest(payload.item, payload.note);
-  if (ok) {
+  if (ok || state.value.previewAsEarner) {
     closeActiveSheet();
   }
 }
@@ -369,7 +416,7 @@ async function handleMakeupActionConfirm(payload: {
     payload.mode === "done"
       ? await controller.submitMakeupDone(payload.item, payload.note)
       : await controller.sendBackMakeup(payload.item, payload.note);
-  if (ok) {
+  if (ok || state.value.previewAsEarner) {
     closeActiveSheet();
   }
 }
@@ -477,6 +524,49 @@ onUnmounted(() => {
     ]"
   >
     <div class="space-y-4">
+      <div
+        v-if="state.session?.kind === 'ready' && state.previewAsEarner"
+        data-testid="earner-preview-banner"
+        role="status"
+        class="sticky top-2 z-30 space-y-2"
+      >
+        <div
+          class="flex items-center justify-between gap-2 rounded-2xl border border-accent/40 bg-accent-soft/95 px-3.5 py-2.5 text-xs text-ink shadow-sm backdrop-blur-md"
+        >
+          <span class="flex min-w-0 items-center gap-2 font-semibold text-accent">
+            <Eye class="h-4 w-4 shrink-0" />
+            <span class="truncate">Viewing as {{ previewEarnerName }}</span>
+          </span>
+          <AppButton
+            variant="secondary"
+            size="sm"
+            data-testid="exit-preview-button"
+            @click="handleExitPreview"
+          >
+            Exit
+          </AppButton>
+        </div>
+
+        <div
+          v-if="state.previewNotice !== null"
+          data-testid="preview-only-notice"
+          role="status"
+          aria-live="polite"
+          class="flex items-center justify-between gap-2 rounded-2xl border border-border bg-surface-card/95 px-3.5 py-2 text-xs text-ink shadow-sm backdrop-blur-md"
+        >
+          <span class="font-medium text-ink-muted">{{ state.previewNotice }}</span>
+          <button
+            type="button"
+            aria-label="Dismiss preview notice"
+            data-testid="dismiss-preview-notice-button"
+            class="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl text-ink-subtle transition hover:bg-surface-muted hover:text-ink"
+            @click="controller.dismissPreviewNotice()"
+          >
+            <X class="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+
       <header class="space-y-3 py-4">
         <div class="flex items-center justify-between gap-2">
           <div class="flex min-w-0 items-center gap-3">
@@ -518,7 +608,7 @@ onUnmounted(() => {
                   ? 'border-accent bg-accent-soft text-accent'
                   : 'border-border bg-surface-card text-ink-subtle hover:text-ink',
               ]"
-              @click="activeTab = activeTab === 'settings' ? 'tasks' : 'settings'"
+              @click="selectTab(activeTab === 'settings' ? 'tasks' : 'settings')"
             >
               <Settings class="h-5 w-5" />
             </button>
@@ -543,7 +633,7 @@ onUnmounted(() => {
             <span>This Jar is archived &middot; Read-only</span>
           </span>
           <AppButton
-            v-if="state.activeJarSummary?.role === 'owner'"
+            v-if="state.activeJarSummary?.role === 'owner' && !state.previewAsEarner"
             variant="ghost"
             size="sm"
             :disabled="state.busy || state.isOffline"
@@ -682,7 +772,7 @@ onUnmounted(() => {
 
       <template v-else>
         <BalanceHeader
-          :current-slot="effectiveSlot"
+          :current-slot="displaySlot"
           :household="state.session.household"
           :profile="state.session.profile"
           :live-connected="state.liveConnected"
@@ -696,7 +786,7 @@ onUnmounted(() => {
 
         <QuestsPage
           v-if="activeTab === 'tasks'"
-          :current-slot="effectiveSlot"
+          :current-slot="displaySlot"
           :household="state.session.household"
           :profile="state.session.profile"
           :items="state.questItems"
@@ -724,7 +814,7 @@ onUnmounted(() => {
 
         <RulesPage
           v-else-if="activeTab === 'rules'"
-          :current-slot="effectiveSlot"
+          :current-slot="displaySlot"
           :household="state.session.household"
           :profile="state.session.profile"
           :items="state.ruleItems"
@@ -740,10 +830,10 @@ onUnmounted(() => {
 
         <ShopPage
           v-else-if="activeTab === 'rewards'"
-          :current-slot="effectiveSlot"
+          :current-slot="displaySlot"
           :household="state.session.household"
           :profile="state.session.profile"
-          :rewards="state.rewardItems"
+          :rewards="displayedRewards"
           :redemptions="state.redemptionItems"
           :loading="state.loadingShop"
           :busy="state.busy || isArchivedJar"
@@ -759,7 +849,7 @@ onUnmounted(() => {
 
         <ActivityPage
           v-else-if="activeTab === 'history'"
-          :current-slot="effectiveSlot"
+          :current-slot="displaySlot"
           :household="state.session.household"
           :items="state.activityItems"
           :has-more="state.activityHasMore && !state.isOffline"
@@ -781,13 +871,13 @@ onUnmounted(() => {
 
         <ProfileSettingsPage
           v-else
-          :key="`${state.member.memberId ?? state.member.slot}:${state.activeJarId}`"
-          :current-slot="effectiveSlot"
+          :key="`${state.member.memberId ?? state.member.slot}:${state.activeJarId}:${state.previewAsEarner ? 'preview' : 'live'}`"
+          :current-slot="displaySlot"
           :household="state.session.household"
           :profile="state.session.profile"
-          :jar-summary="state.activeJarSummary"
+          :jar-summary="state.previewAsEarner ? null : state.activeJarSummary"
           :jars="state.jars"
-          :is-admin="state.member.isAdmin === true"
+          :is-admin="state.member.isAdmin === true && !state.previewAsEarner"
           :active-members-count="activeInstanceMembersCount"
           :read-only="isArchivedJar"
           :theme="state.theme"
@@ -796,13 +886,14 @@ onUnmounted(() => {
           :shared-custom-themes="state.sharedCustomThemes"
           :privacy-lock-config="state.privacyLockConfig"
           :privacy-lock-busy="state.privacyLockBusy"
-          :initially-show-pairing="state.justInitialized"
+          :initially-show-pairing="state.justInitialized && !state.previewAsEarner"
           :busy="state.busy"
           :offline="state.isOffline"
           :error-message="state.errorMessage"
           :saved-notice="state.savedNotice"
           @save-profile="controller.updateProfile($event)"
           @toggle-pause="controller.setPauseMode($event)"
+          @enter-preview="handleEnterPreview"
           @open-role-swap="openSheet({ kind: 'role_swap' })"
           @open-jar-members="openJarMembersSheet"
           @open-admin-members="openAdminMembersSheet"
@@ -987,7 +1078,7 @@ onUnmounted(() => {
         :open="true"
         :jars="state.jars"
         :active-jar-id="state.activeJarId"
-        :can-create-jars="canCreateJars"
+        :can-create-jars="canCreateJars && !state.previewAsEarner"
         :busy="state.busy"
         :offline="state.isOffline"
         @update:open="handleSheetOpenChange('jar_switcher', $event)"
@@ -1047,7 +1138,11 @@ onUnmounted(() => {
     </div>
 
     <div
-      v-if="state.session?.kind === 'ready' && state.undoableAdjustment !== null"
+      v-if="
+        state.session?.kind === 'ready' &&
+        !state.previewAsEarner &&
+        state.undoableAdjustment !== null
+      "
       :key="state.undoableAdjustment.entryId"
       data-testid="undo-adjustment-toast"
       role="status"
@@ -1095,7 +1190,7 @@ onUnmounted(() => {
     <BottomTabBar
       v-if="state.session?.kind === 'ready'"
       :active-tab="activeTab"
-      @select="activeTab = $event"
+      @select="selectTab($event)"
     />
 
     <footer v-else class="py-4 text-center text-xs text-ink-subtle">
