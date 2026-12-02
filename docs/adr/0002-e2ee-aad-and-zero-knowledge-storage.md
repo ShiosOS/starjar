@@ -1,6 +1,6 @@
 # ADR-0002: Client-Side Encryption, Field Tagging, and Unencrypted Point Math
 
-- **Status**: Accepted
+- **Status**: Accepted (extended by [ADR-0004](0004-multi-jar-and-in-app-member-invites.md) for per-Jar keys and `starjar:v1:jar:<jarId>:...` AAD)
 - **Date**: 2026-11-30
 
 ## Context

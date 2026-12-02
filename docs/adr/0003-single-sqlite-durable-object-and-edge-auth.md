@@ -1,6 +1,6 @@
 # ADR-0003: Single SQLite Durable Object and Edge Auth Instead of Postgres + Auth Server
 
-- **Status**: Accepted
+- **Status**: Accepted (extended by [ADR-0004](0004-multi-jar-and-in-app-member-invites.md) for Multi-Jar scoping and in-app member allowlists)
 - **Date**: 2026-11-30
 
 ## Context

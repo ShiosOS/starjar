@@ -22,5 +22,13 @@ export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(readPackageVersion()),
   },
+  build: {
+    assetsInlineLimit(filePath: string): boolean | undefined {
+      if (filePath.endsWith(".woff2") || filePath.endsWith(".woff")) {
+        return false;
+      }
+      return undefined;
+    },
+  },
   plugins: [vue(), tailwindcss(), cloudflare()],
 });

@@ -78,4 +78,4 @@ If you prefer configuring secrets by hand:
 
 1. **Admin**: Open `https://starjar.yourdomain.com`, sign in via Cloudflare Access email OTP, add Starjar to your Home Screen (required on iOS for Web Push and persistent IndexedDB), create your first Jar, and save your **Backup Code** in a password manager.
 2. **Invited Members**: Invite family members or partners in-app (no Cloudflare Access edits required). They open `https://starjar.yourdomain.com`, sign in with their email OTP, and scan your **Pairing QR** (or paste the Jar's Backup Code).
-3. **Optional per-device settings**: Enable **Notifications** (with optional **Discreet Mode**), pick **Appearance** (Minimal or Warm, Light or Dark), or enable an **On-Device PIN / Background Blur** lock.
+3. **Optional per-device settings**: Enable **Notifications** (with optional **Discreet Mode**, **Quiet Hours**, and per-Jar mute), pick **Appearance** (Minimal, Warm, Lottie, or a custom theme in Light or Dark), or enable an **On-Device PIN / Background Blur** lock.
