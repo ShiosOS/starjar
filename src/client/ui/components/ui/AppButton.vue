@@ -34,7 +34,7 @@ const SIZE_CLASSES: Record<ButtonSize, string> = {
 };
 
 const buttonClasses = computed(() => [
-  "inline-flex items-center justify-center font-semibold transition active:scale-98 disabled:opacity-60",
+  "inline-flex items-center justify-center whitespace-nowrap font-semibold transition active:scale-98 disabled:opacity-60",
   VARIANT_CLASSES[props.variant],
   SIZE_CLASSES[props.size],
   props.block ? "w-full" : "",
@@ -42,7 +42,7 @@ const buttonClasses = computed(() => [
 </script>
 
 <template>
-  <button :type="type" :disabled="disabled" :class="buttonClasses">
+  <button :type="type" :disabled="disabled" :data-starjar-btn="variant" :class="buttonClasses">
     <slot />
   </button>
 </template>

@@ -155,18 +155,19 @@ describe("Local theme store and runtime theme applier", () => {
     expect(fake.doc.documentElement.dataset["fontStyle"]).toBe("serif");
     expect(fake.doc.documentElement.dataset["cardStyle"]).toBe("porcelain");
     expect(fake.doc.documentElement.dataset["backdropPattern"]).toBe("fawn_spots");
+    expect(fake.doc.documentElement.dataset["headerEmblem"]).toBe("antler_star");
     expect(fake.cssVars.get("--surface")).toBe(lottieLight.tokens.surface);
     expect(fake.cssVars.get("--surface-card")).toBe(lottieLight.tokens.surfaceCard);
     expect(fake.cssVars.get("--accent")).toBe(lottieLight.tokens.accent);
     expect(fake.cssVars.get("--warning-border")).toBe(lottieLight.tokens.warningBorder);
     expect(fake.cssVars.size).toBe(17);
-    expect(fake.getThemeColorMeta()).toBe("#f6efe6");
+    expect(fake.getThemeColorMeta()).toBe("#f5eee6");
     expect(fake.getAppendedCount()).toBe(1);
 
     store.apply({ preset: "lottie", mode: "dark" });
     expect(fake.doc.documentElement.dataset["themeMode"]).toBe("dark");
-    expect(fake.cssVars.get("--surface")).toBe("#1b1619");
-    expect(fake.getThemeColorMeta()).toBe("#1b1619");
+    expect(fake.cssVars.get("--surface")).toBe("#18111c");
+    expect(fake.getThemeColorMeta()).toBe("#18111c");
     expect(fake.getAppendedCount()).toBe(1);
   });
 

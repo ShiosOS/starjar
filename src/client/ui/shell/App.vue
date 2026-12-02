@@ -468,10 +468,11 @@ onUnmounted(() => {
 </script>
 
 <template>
+  <div class="sj-app-backdrop" aria-hidden="true" />
   <main
     :class="[
-      'mx-auto flex min-h-dvh max-w-md flex-col justify-between px-5 safe-top',
-      state.session?.kind === 'ready' ? 'pb-24' : 'safe-bottom',
+      'relative z-10 mx-auto flex min-h-dvh max-w-md flex-col justify-between px-5 safe-top',
+      state.session?.kind === 'ready' ? 'pb-28' : 'safe-bottom',
       state.isLocked ? 'pointer-events-none blur-md select-none' : '',
     ]"
   >
@@ -480,11 +481,11 @@ onUnmounted(() => {
         <div class="flex items-center justify-between gap-2">
           <div class="flex min-w-0 items-center gap-3">
             <div
-              class="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-accent-soft text-warning shadow-md"
+              class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-border bg-accent-soft text-accent shadow-sm"
             >
-              <HeaderEmblem :emblem="state.resolvedTheme.headerEmblem" class="h-5 w-5" />
+              <HeaderEmblem :emblem="state.resolvedTheme.headerEmblem" class="h-7 w-7" />
             </div>
-            <h1 class="text-lg font-semibold tracking-tight text-ink">Starjar</h1>
+            <h1 class="text-xl font-bold tracking-tight text-ink">Starjar</h1>
           </div>
 
           <div class="flex shrink-0 items-center gap-2">
@@ -688,6 +689,8 @@ onUnmounted(() => {
           :offline="state.isOffline"
           :read-only="isArchivedJar"
           :pinned-goal="pinnedGoal"
+          :emblem="state.resolvedTheme.headerEmblem"
+          :mode="state.resolvedTheme.mode"
           @open-adjust="openSheet({ kind: 'adjust', initialKind: $event })"
         />
 
@@ -1049,7 +1052,7 @@ onUnmounted(() => {
       data-testid="undo-adjustment-toast"
       role="status"
       aria-live="polite"
-      class="pointer-events-none fixed inset-x-0 bottom-20 z-30 mx-auto max-w-md px-5"
+      class="pointer-events-none fixed inset-x-0 bottom-24 z-30 mx-auto max-w-md px-5"
     >
       <div
         class="pointer-events-auto overflow-hidden rounded-2xl border border-border bg-surface-card shadow-lg"

@@ -3,136 +3,395 @@
 :root,
 :root[data-theme-preset="minimal"][data-theme-mode="dark"] {
   color-scheme: dark;
-  --surface: #141413;
-  --surface-card: #1c1b1a;
-  --surface-muted: #262523;
-  --ink: #f5f5f4;
-  --ink-muted: #d6d3d1;
-  --ink-subtle: #a8a29e;
-  --border: #2e2d2a;
-  --accent: #2dd4bf;
-  --accent-ink: #0c1a18;
-  --accent-soft: #133834;
-  --positive: #4ade80;
-  --positive-soft: #11301e;
-  --danger: #fb7185;
-  --danger-soft: #3b1822;
-  --warning: #fbbf24;
-  --warning-soft: #3a2912;
-  --warning-border: #78551f;
+  --surface: #0c1322;
+  --surface-card: #1b2842;
+  --surface-muted: #293b5e;
+  --ink: #f3f7ff;
+  --ink-muted: #d1ddf5;
+  --ink-subtle: #b4c6eb;
+  --border: #687fb3;
+  --accent: #88bdff;
+  --accent-ink: #0a1b36;
+  --accent-soft: #1d3359;
+  --positive: #74e0c0;
+  --positive-soft: #1b4349;
+  --danger: #ffa3a3;
+  --danger-soft: #4c2229;
+  --warning: #ffe48a;
+  --warning-soft: #3d3320;
+  --warning-border: #d9b65c;
 }
 
 :root[data-theme-preset="minimal"][data-theme-mode="light"] {
   color-scheme: light;
-  --surface: #faf9f7;
+  --surface: #f7f8fc;
   --surface-card: #ffffff;
-  --surface-muted: #f2f0ec;
-  --ink: #1c1917;
-  --ink-muted: #57534e;
-  --ink-subtle: #78716c;
-  --border: #e7e5e0;
-  --accent: #0f766e;
+  --surface-muted: #ebf0fa;
+  --ink: #1e283c;
+  --ink-muted: #3c4b66;
+  --ink-subtle: #4f607d;
+  --border: #788cb2;
+  --accent: #4b65cc;
   --accent-ink: #ffffff;
-  --accent-soft: #ccfbf1;
-  --positive: #15803d;
-  --positive-soft: #dcfce7;
-  --danger: #be123c;
-  --danger-soft: #ffe4e6;
-  --warning: #b45309;
-  --warning-soft: #fef3c7;
-  --warning-border: #f59e0b;
+  --accent-soft: #e6ebff;
+  --positive: #146958;
+  --positive-soft: #ddf4ee;
+  --danger: #b5262e;
+  --danger-soft: #fde9e8;
+  --warning: #6e4100;
+  --warning-soft: #fff2cc;
+  --warning-border: #9f6700;
 }
 
 :root[data-theme-preset="warm"][data-theme-mode="dark"] {
   color-scheme: dark;
-  --surface: #17121b;
-  --surface-card: #221a28;
-  --surface-muted: #2e2336;
-  --ink: #fef7f2;
-  --ink-muted: #e5d5cf;
-  --ink-subtle: #b69ea8;
-  --border: #3d2e45;
-  --accent: #f472b6;
-  --accent-ink: #17121b;
-  --accent-soft: #50203c;
-  --positive: #34d399;
-  --positive-soft: #12382c;
-  --danger: #fb7185;
-  --danger-soft: #431826;
-  --warning: #fbbf24;
-  --warning-soft: #3f2b14;
-  --warning-border: #8a5a24;
+  --surface: #1c1110;
+  --surface-card: #332220;
+  --surface-muted: #48302d;
+  --ink: #fff4ee;
+  --ink-muted: #f0d8cf;
+  --ink-subtle: #e5cbc3;
+  --border: #99746f;
+  --accent: #f09d6e;
+  --accent-ink: #2b1207;
+  --accent-soft: #633624;
+  --positive: #b8e692;
+  --positive-soft: #263b22;
+  --danger: #ffa1a8;
+  --danger-soft: #52232b;
+  --warning: #ffd873;
+  --warning-soft: #4a3319;
+  --warning-border: #dfa43a;
 }
 
 :root[data-theme-preset="warm"][data-theme-mode="light"] {
   color-scheme: light;
-  --surface: #fdf8f4;
-  --surface-card: #ffffff;
-  --surface-muted: #f7ede7;
-  --ink: #2a1822;
-  --ink-muted: #5c3d4c;
-  --ink-subtle: #8c6978;
-  --border: #ebd7ce;
-  --accent: #e11d74;
+  --surface: #fff5ea;
+  --surface-card: #fffdfa;
+  --surface-muted: #fdece1;
+  --ink: #38201d;
+  --ink-muted: #63403c;
+  --ink-subtle: #784f4a;
+  --border: #b37f6f;
+  --accent: #bf4714;
   --accent-ink: #ffffff;
-  --accent-soft: #fce7f3;
-  --positive: #059669;
-  --positive-soft: #d1fae5;
-  --danger: #e11d48;
-  --danger-soft: #ffe4e6;
-  --warning: #d97706;
-  --warning-soft: #fef3c7;
-  --warning-border: #f59e0b;
+  --accent-soft: #ffe6d6;
+  --positive: #3a661e;
+  --positive-soft: #eaf1dc;
+  --danger: #a12346;
+  --danger-soft: #fde8ee;
+  --warning: #733c00;
+  --warning-soft: #fff0c4;
+  --warning-border: #ab6200;
 }
 
 :root[data-theme-preset="lottie"][data-theme-mode="light"] {
   color-scheme: light;
-  --surface: #f6efe6;
-  --surface-card: #fffcf7;
-  --surface-muted: #ece2d4;
-  --ink: #2f241f;
-  --ink-muted: #5c4a40;
-  --ink-subtle: #766256;
-  --border: #dfd1bf;
-  --accent: #9c5a3c;
-  --accent-ink: #fffcf7;
-  --accent-soft: #f1dfd2;
-  --positive: #3f6a4f;
-  --positive-soft: #dfece2;
-  --danger: #a33b4a;
-  --danger-soft: #f7dfe3;
-  --warning: #9a6318;
-  --warning-soft: #faebd1;
-  --warning-border: #d39d45;
+  --surface: #f5eee6;
+  --surface-card: #fffdf9;
+  --surface-muted: #eee3d8;
+  --ink: #2c2023;
+  --ink-muted: #594449;
+  --ink-subtle: #6e555b;
+  --border: #967773;
+  --accent: #7a3856;
+  --accent-ink: #fffbf8;
+  --accent-soft: #f4e3eb;
+  --positive: #425f3c;
+  --positive-soft: #edf1e5;
+  --danger: #9e283b;
+  --danger-soft: #fbe6ea;
+  --warning: #6e4106;
+  --warning-soft: #fbf0d2;
+  --warning-border: #9a6412;
 }
 
 :root[data-theme-preset="lottie"][data-theme-mode="dark"] {
   color-scheme: dark;
-  --surface: #1b1619;
-  --surface-card: #261f23;
-  --surface-muted: #332a2f;
-  --ink: #f5ede4;
-  --ink-muted: #d8c8ba;
-  --ink-subtle: #b4a193;
-  --border: #46393f;
-  --accent: #d9a06c;
-  --accent-ink: #1b1619;
-  --accent-soft: #453023;
-  --positive: #7eb78f;
-  --positive-soft: #1f3528;
-  --danger: #e07a8a;
-  --danger-soft: #422129;
-  --warning: #e4b25c;
-  --warning-soft: #3d2e17;
-  --warning-border: #8e682b;
+  --surface: #18111c;
+  --surface-card: #2c2034;
+  --surface-muted: #42304c;
+  --ink: #fbf2eb;
+  --ink-muted: #e8d5e0;
+  --ink-subtle: #d4bcd0;
+  --border: #91789d;
+  --accent: #e5a3c2;
+  --accent-ink: #240c18;
+  --accent-soft: #442b3f;
+  --positive: #b5dab3;
+  --positive-soft: #28352a;
+  --danger: #ffa8b3;
+  --danger-soft: #5f2738;
+  --warning: #ffe6a8;
+  --warning-soft: #492a29;
+  --warning-border: #e6b25c;
+}
+
+/* =========================================================================
+   DERIVED ILLUSTRATION, JAR, EMBLEM & STATIONERY TOKENS
+   Works seamlessly across built-in presets AND custom remixed themes.
+   ========================================================================= */
+:root,
+:root[data-theme-mode="dark"] {
+  color-scheme: dark;
+  --card-shadow-tint: rgba(2, 5, 14, 0.72);
+  --accent-lip: color-mix(in srgb, var(--accent) 56%, #000000);
+  --btn-secondary-lip: color-mix(in srgb, var(--surface) 76%, #000000);
+  --btn-danger-lip: color-mix(in srgb, var(--danger) 48%, #000000);
+  --jar-glass: color-mix(in srgb, var(--surface-card) 86%, var(--surface));
+  --jar-cap: color-mix(in srgb, var(--accent) 52%, var(--surface-muted));
+  --jar-ribbon: var(--accent);
+  --jar-liquid-hi: color-mix(in srgb, var(--accent) 40%, var(--surface-card));
+  --jar-liquid-lo: color-mix(in srgb, var(--accent-soft) 72%, var(--surface));
+  --jar-star-a: #ffe07d;
+  --jar-star-b: #8fc4ff;
+  --jar-star-c: #7de8cc;
+  --jar-mascot: #fff4c7;
+  --jar-mascot-eye: #1b2740;
+  --jar-blush: #ff8fb2;
+  --jar-outline: color-mix(in srgb, var(--ink) 74%, var(--border));
+  --jar-rim-glow: rgba(164, 204, 255, 0.34);
+  --jar-halo: color-mix(in srgb, var(--accent) 32%, transparent);
+  --fawn-coat: #cd9368;
+  --fawn-coat-mid: #ba7f56;
+  --fawn-resin: #faefe2;
+  --fawn-spot: #fff5e0;
+  --fawn-line: #2c1523;
+  --fawn-seam: #572f44;
+  --fawn-seam-hi: #fae3c6;
+  --fawn-eye: #200f19;
+  --fawn-hoof: #3a1f2e;
+  --fawn-blush: #f29ab4;
+  --fawn-cushion: #7b3354;
+  --fawn-cushion-hi: #a14e74;
+  --fawn-antler: #f3d9a8;
+  --fawn-badge-bg: #5e3d56;
+  --fawn-collar: #b5547c;
+  --t-radius-card: 18px;
+  --t-radius-hero: 22px;
+  --t-radius-btn: 14px;
+  --t-btn-lip-size: 3px;
+  --t-card-shadow:
+    0 3.5px 0 color-mix(in srgb, var(--surface) 64%, #000000),
+    0 12px 24px -12px var(--card-shadow-tint),
+    inset 0 1.5px 0 color-mix(in srgb, var(--ink) 12%, transparent);
+  --t-hero-shadow:
+    0 4px 0 color-mix(in srgb, var(--surface) 64%, #000000),
+    0 14px 28px -10px var(--card-shadow-tint),
+    inset 0 1.5px 0 color-mix(in srgb, var(--ink) 15%, transparent);
+  --t-hero-bg:
+    radial-gradient(circle, color-mix(in srgb, var(--ink) 11%, transparent) 1px, transparent 1px) 0
+      0 / 14px 14px,
+    linear-gradient(
+      155deg,
+      color-mix(in srgb, var(--accent-soft) 48%, var(--surface-card)) 0%,
+      var(--surface-card) 72%
+    );
 }
 
 :root[data-theme-mode="light"] {
   color-scheme: light;
+  --card-shadow-tint: rgba(36, 56, 98, 0.13);
+  --accent-lip: color-mix(in srgb, var(--accent) 68%, #000000);
+  --btn-secondary-lip: color-mix(in srgb, var(--border) 62%, var(--surface));
+  --btn-danger-lip: color-mix(in srgb, var(--danger) 55%, #000000);
+  --jar-glass: color-mix(in srgb, var(--accent-soft) 36%, var(--surface-card));
+  --jar-cap: color-mix(in srgb, var(--accent-soft) 84%, var(--border));
+  --jar-ribbon: color-mix(in srgb, var(--accent) 88%, #ffffff);
+  --jar-liquid-hi: color-mix(in srgb, var(--accent-soft) 72%, #ffffff);
+  --jar-liquid-lo: color-mix(in srgb, var(--accent) 26%, var(--accent-soft));
+  --jar-star-a: #ffd257;
+  --jar-star-b: #749efc;
+  --jar-star-c: #7de0c8;
+  --jar-mascot: #fff3be;
+  --jar-mascot-eye: #1f2e47;
+  --jar-blush: #ff94b2;
+  --jar-outline: color-mix(in srgb, var(--ink) 86%, var(--border));
+  --jar-rim-glow: rgba(255, 255, 255, 0.92);
+  --jar-halo: color-mix(in srgb, var(--accent-soft) 82%, transparent);
+  --fawn-coat: #ca8f63;
+  --fawn-coat-mid: #b87d53;
+  --fawn-resin: #fff8f0;
+  --fawn-spot: #fff8ed;
+  --fawn-line: #43272e;
+  --fawn-seam: #6c4045;
+  --fawn-seam-hi: #fff6ea;
+  --fawn-eye: #200f19;
+  --fawn-hoof: #482b31;
+  --fawn-blush: #ea8ea8;
+  --fawn-cushion: #964066;
+  --fawn-cushion-hi: #b85c84;
+  --fawn-antler: #714a40;
+  --fawn-badge-bg: #f4e3eb;
+  --fawn-collar: #8f3f62;
+  --t-card-shadow: 0 6px 18px -12px var(--card-shadow-tint), 0 2px 5px -2px var(--card-shadow-tint);
+  --t-hero-shadow:
+    0 10px 24px -14px var(--card-shadow-tint), 0 2px 6px -2px var(--card-shadow-tint);
+  --t-hero-bg:
+    radial-gradient(circle, color-mix(in srgb, var(--accent) 18%, transparent) 1px, transparent 1px)
+      0 0 / 14px 14px,
+    linear-gradient(
+      155deg,
+      var(--surface-card) 0%,
+      color-mix(in srgb, var(--accent-soft) 40%, var(--surface-card)) 100%
+    );
 }
 
-:root[data-theme-mode="dark"] {
-  color-scheme: dark;
+/* Warm (Soft) stationery tokens */
+:root[data-card-style="soft"][data-theme-mode="light"] {
+  --card-shadow-tint: rgba(145, 72, 46, 0.14);
+  --jar-glass: #fff5ec;
+  --jar-cap: #fabdc4;
+  --jar-ribbon: #de4d33;
+  --jar-liquid-hi: #ffe9a8;
+  --jar-liquid-lo: #ffbc90;
+  --jar-star-a: #ffd24d;
+  --jar-star-b: #f56856;
+  --jar-star-c: #ffb166;
+  --jar-mascot: #fff4c4;
+  --jar-mascot-eye: #3b221e;
+  --jar-blush: #ff809c;
+  --jar-outline: #52302d;
+  --jar-halo: rgba(255, 224, 194, 0.85);
+  --t-radius-card: 22px;
+  --t-radius-hero: 26px;
+  --t-radius-btn: 16px;
+  --t-btn-lip-size: 4px;
+  --t-hero-bg:
+    repeating-linear-gradient(0deg, rgba(170, 96, 58, 0.035) 0 1px, transparent 1px 7px),
+    repeating-linear-gradient(90deg, rgba(170, 96, 58, 0.035) 0 1px, transparent 1px 7px),
+    linear-gradient(
+      150deg,
+      var(--surface-card) 0%,
+      color-mix(in srgb, var(--accent-soft) 44%, var(--surface-card)) 56%,
+      color-mix(in srgb, var(--warning-soft) 50%, var(--surface-card)) 100%
+    );
+}
+
+:root[data-card-style="soft"][data-theme-mode="dark"] {
+  --card-shadow-tint: rgba(10, 4, 4, 0.78);
+  --jar-glass: #2b1818;
+  --jar-cap: #bd6676;
+  --jar-ribbon: #f0986e;
+  --jar-liquid-hi: #70442f;
+  --jar-liquid-lo: #4a2826;
+  --jar-star-a: #ffdc73;
+  --jar-star-b: #ff9478;
+  --jar-star-c: #ffc080;
+  --jar-mascot: #fff3c7;
+  --jar-mascot-eye: #301b1d;
+  --jar-blush: #ff8aa8;
+  --jar-outline: #d6aba5;
+  --jar-halo: rgba(255, 168, 120, 0.36);
+  --t-radius-card: 22px;
+  --t-radius-hero: 26px;
+  --t-radius-btn: 16px;
+  --t-btn-lip-size: 4px;
+  --t-hero-bg:
+    radial-gradient(
+      circle at 80% 24%,
+      rgba(255, 198, 128, 0.15) 0%,
+      rgba(255, 168, 112, 0.05) 32%,
+      transparent 56%
+    ),
+    repeating-linear-gradient(0deg, rgba(255, 206, 178, 0.022) 0 1px, transparent 1px 7px),
+    repeating-linear-gradient(90deg, rgba(255, 206, 178, 0.022) 0 1px, transparent 1px 7px),
+    linear-gradient(
+      150deg,
+      color-mix(in srgb, var(--accent-soft) 42%, var(--surface-card)) 0%,
+      var(--surface-card) 60%,
+      color-mix(in srgb, var(--warning-soft) 34%, var(--surface-card)) 100%
+    );
+}
+
+/* Lottie BJD Seam tokens (wire key "porcelain" kept for backwards-compatible custom themes) */
+:root[data-card-style="porcelain"][data-theme-mode="light"] {
+  --card-shadow-tint: rgba(94, 56, 66, 0.14);
+  --jar-glass: #fcf7f0;
+  --jar-cap: #f4e6d8;
+  --jar-ribbon: #8f3f62;
+  --jar-liquid-hi: #f8e5d0;
+  --jar-liquid-lo: #e5c2a0;
+  --jar-star-a: #f7cf6a;
+  --jar-star-b: #e89cb8;
+  --jar-star-c: #d69f70;
+  --jar-mascot: #fff5e8;
+  --jar-mascot-eye: #332026;
+  --jar-blush: #ee9ab0;
+  --jar-outline: #472f34;
+  --jar-halo: rgba(238, 206, 178, 0.78);
+  --t-radius-card: 20px;
+  --t-radius-hero: 24px;
+  --t-radius-btn: 15px;
+  --t-btn-lip-size: 3.5px;
+  --t-card-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.88), inset 0 -2px 5px rgba(122, 74, 86, 0.08),
+    0 8px 20px -12px var(--card-shadow-tint), 0 2px 6px -2px var(--card-shadow-tint);
+  --t-hero-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.9), inset 0 -2px 6px rgba(122, 74, 86, 0.08),
+    0 12px 26px -14px var(--card-shadow-tint);
+  --t-hero-bg:
+    radial-gradient(ellipse 68% 52% at 86% 24%, rgba(236, 168, 190, 0.22) 0%, transparent 72%),
+    radial-gradient(ellipse 7.2px 4.6px at 88% 12%, rgba(188, 126, 84, 0.24) 84%, transparent 100%),
+    radial-gradient(ellipse 4.4px 2.9px at 93% 18%, rgba(188, 126, 84, 0.2) 84%, transparent 100%),
+    radial-gradient(ellipse 5.8px 3.7px at 72% 11%, rgba(188, 126, 84, 0.18) 84%, transparent 100%),
+    linear-gradient(
+      155deg,
+      var(--surface-card) 0%,
+      color-mix(in srgb, var(--accent-soft) 24%, var(--surface-card)) 56%,
+      color-mix(in srgb, var(--surface-muted) 42%, var(--surface-card)) 100%
+    );
+}
+
+:root[data-card-style="porcelain"][data-theme-mode="dark"] {
+  --card-shadow-tint: rgba(10, 4, 14, 0.78);
+  --jar-glass: #2c1e36;
+  --jar-cap: #e6d0be;
+  --jar-ribbon: #b5547c;
+  --jar-liquid-hi: #7c566e;
+  --jar-liquid-lo: #543750;
+  --jar-star-a: #ffe48a;
+  --jar-star-b: #f0a8c8;
+  --jar-star-c: #e0b07e;
+  --jar-mascot: #f6e7d8;
+  --jar-mascot-eye: #291722;
+  --jar-blush: #f59bb4;
+  --jar-outline: #e8cfa8;
+  --jar-rim-glow: rgba(250, 228, 188, 0.62);
+  --jar-halo: rgba(242, 206, 154, 0.44);
+  --t-radius-card: 20px;
+  --t-radius-hero: 24px;
+  --t-radius-btn: 15px;
+  --t-btn-lip-size: 3.5px;
+  --t-card-shadow:
+    0 4px 0 #0b050f, 0 12px 24px -10px var(--card-shadow-tint),
+    inset 0 1.5px 0 rgba(252, 224, 186, 0.22), inset 0 -2px 6px rgba(10, 4, 14, 0.42);
+  --t-hero-shadow:
+    0 4px 0 #0b050f, 0 14px 28px -8px var(--card-shadow-tint),
+    inset 0 1.5px 0 rgba(252, 224, 186, 0.24), inset 0 -2px 6px rgba(10, 4, 14, 0.42);
+  --t-hero-bg:
+    radial-gradient(ellipse 68% 52% at 86% 24%, rgba(214, 118, 160, 0.18) 0%, transparent 72%),
+    radial-gradient(
+      ellipse 7.2px 4.6px at 88% 12%,
+      rgba(242, 198, 138, 0.22) 84%,
+      transparent 100%
+    ),
+    radial-gradient(
+      ellipse 4.4px 2.9px at 93% 18%,
+      rgba(242, 198, 138, 0.18) 84%,
+      transparent 100%
+    ),
+    radial-gradient(
+      ellipse 5.8px 3.7px at 72% 11%,
+      rgba(242, 198, 138, 0.16) 84%,
+      transparent 100%
+    ),
+    linear-gradient(
+      155deg,
+      color-mix(in srgb, var(--surface-muted) 42%, var(--surface-card)) 0%,
+      var(--surface-card) 58%,
+      color-mix(in srgb, var(--accent-soft) 52%, var(--surface-card)) 100%
+    );
 }
 
 @theme inline {
@@ -166,6 +425,12 @@
     margin: 0;
     background-color: var(--surface);
     color: var(--ink);
+    font-family:
+      "Plus Jakarta Sans",
+      -apple-system,
+      BlinkMacSystemFont,
+      system-ui,
+      sans-serif;
     overscroll-behavior-y: none;
     -webkit-tap-highlight-color: transparent;
     transition:
@@ -173,115 +438,319 @@
       color 150ms ease;
   }
 
+  :root[data-font-style="rounded"] body,
+  :root[data-font-style="serif"] body {
+    font-family: "Quicksand", ui-rounded, "SF Pro Rounded", system-ui, sans-serif;
+  }
+
   :root[data-font-style="serif"] h1,
   :root[data-font-style="serif"] h2,
   :root[data-font-style="serif"] h3 {
-    font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    font-family: "Fraunces", "Iowan Old Style", Georgia, serif;
     letter-spacing: -0.01em;
   }
 
   :root[data-font-style="rounded"] h1,
   :root[data-font-style="rounded"] h2,
   :root[data-font-style="rounded"] h3 {
-    font-family:
-      ui-rounded, "Hiragino Maru Gothic ProN", Quicksand, "SF Pro Rounded", system-ui, sans-serif;
+    font-family: "Quicksand", ui-rounded, "SF Pro Rounded", system-ui, sans-serif;
+    letter-spacing: -0.01em;
   }
 
-  :root[data-backdrop-pattern="fawn_spots"] body {
+  /* Keep tabular balance numbers crisp rounded sans even in serif display mode */
+  .tabular-nums {
+    font-family: "Quicksand", "Plus Jakarta Sans", ui-rounded, system-ui, sans-serif;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* =========================================================================
+     BACKDROP PATTERNS (Scoped to fixed mobile-column backdrop + subtle body)
+     ========================================================================= */
+  .sj-app-backdrop {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: min(100vw, 28rem);
+    transform: translateX(-50%);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* Minimal: crisp milk-paper dot grid (Light) & starry indigo dust (Dark) */
+  :root[data-backdrop-pattern="none"][data-theme-mode="light"] .sj-app-backdrop {
     background-image:
       radial-gradient(
-        ellipse 6px 4.5px at 24px 20px,
-        color-mix(in srgb, var(--accent) 6%, transparent) 98%,
-        transparent 100%
+        circle at 14% 8%,
+        color-mix(in srgb, var(--accent) 11%, transparent),
+        transparent 44%
       ),
       radial-gradient(
-        ellipse 4px 3px at 36px 28px,
-        color-mix(in srgb, var(--ink) 4.5%, transparent) 98%,
-        transparent 100%
-      ),
-      radial-gradient(
-        ellipse 5.5px 4px at 78px 62px,
-        color-mix(in srgb, var(--accent) 5%, transparent) 98%,
-        transparent 100%
-      ),
-      radial-gradient(
-        ellipse 3.5px 2.5px at 90px 54px,
-        color-mix(in srgb, var(--ink) 4%, transparent) 98%,
-        transparent 100%
+        circle,
+        color-mix(in srgb, var(--border) 40%, transparent) 1.35px,
+        transparent 1.35px
       );
-    background-size: 112px 96px;
+    background-size:
+      100% 100%,
+      24px 24px;
+    background-position:
+      0 0,
+      10px 10px;
+  }
+
+  :root[data-backdrop-pattern="none"][data-theme-mode="dark"] .sj-app-backdrop {
+    background-image:
+      radial-gradient(
+        circle at 14% 8%,
+        color-mix(in srgb, var(--accent) 16%, transparent),
+        transparent 46%
+      ),
+      radial-gradient(
+        circle,
+        color-mix(in srgb, var(--accent) 26%, transparent) 1.2px,
+        transparent 1.2px
+      );
+    background-size:
+      100% 100%,
+      26px 26px;
+    background-position:
+      0 0,
+      10px 10px;
+  }
+
+  /* Warm (Starlight): cozy peach-jam / espresso-cocoa stationery polka dots */
+  :root[data-backdrop-pattern="starlight"] .sj-app-backdrop {
+    background-image:
+      radial-gradient(
+        circle at 18% 0%,
+        color-mix(in srgb, var(--accent) 12%, transparent),
+        transparent 44%
+      ),
+      radial-gradient(
+        circle at 86% 12%,
+        color-mix(in srgb, var(--warning) 12%, transparent),
+        transparent 42%
+      ),
+      radial-gradient(
+        circle,
+        color-mix(in srgb, var(--accent) 22%, transparent) 1.9px,
+        transparent 1.9px
+      ),
+      radial-gradient(
+        circle,
+        color-mix(in srgb, var(--warning) 20%, transparent) 1.4px,
+        transparent 1.4px
+      );
+    background-size:
+      100% 100%,
+      100% 100%,
+      30px 30px,
+      30px 30px;
     background-position:
       0 0,
       0 0,
-      14px 10px,
-      14px 10px;
+      8px 12px,
+      23px 27px;
   }
 
-  :root[data-backdrop-pattern="starlight"] body {
-    background-image:
-      radial-gradient(
-        circle 1.5px at 18px 22px,
-        color-mix(in srgb, var(--accent) 6%, transparent) 98%,
-        transparent 100%
-      ),
-      radial-gradient(
-        circle 1px at 66px 46px,
-        color-mix(in srgb, var(--ink) 5%, transparent) 98%,
-        transparent 100%
-      ),
-      radial-gradient(
-        circle 1.25px at 94px 16px,
-        color-mix(in srgb, var(--accent) 4.5%, transparent) 98%,
-        transparent 100%
-      ),
-      radial-gradient(
-        circle 1px at 38px 76px,
-        color-mix(in srgb, var(--ink) 4%, transparent) 98%,
-        transparent 100%
-      );
-    background-size: 120px 104px;
+  /* Lottie (Fawn Spots): Idea 3 Lush Spotted Fawn Coat + BJD Studio Joint-Cut Side Seams + Line-Art BJD Deer Head Crest */
+  :root[data-backdrop-pattern="fawn_spots"][data-theme-mode="light"] .sj-app-backdrop {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='390' height='844' viewBox='0 0 390 844' preserveAspectRatio='none'%3E%3Cpath d='M10 88 L10 752 M380 88 L380 752' stroke='%23a66f4d' stroke-opacity='0.24' stroke-width='1'/%3E%3Cpath d='M10 198 C16 202 16 212 10 216 M380 198 C374 202 374 212 380 216 M10 460 C16 464 16 474 10 478 M380 460 C374 464 374 474 380 478' fill='none' stroke='%23934d6a' stroke-opacity='0.44' stroke-width='1.3'/%3E%3Cellipse cx='196' cy='72' rx='10.5' ry='6.2' transform='rotate(-14 196 72)' fill='%23c18056' fill-opacity='0.30'/%3E%3Cellipse cx='218' cy='86' rx='6.2' ry='3.8' transform='rotate(8 218 86)' fill='%23c18056' fill-opacity='0.24'/%3E%3Cellipse cx='172' cy='86' rx='4.8' ry='3.0' fill='%239e4b6c' fill-opacity='0.20'/%3E%3Cellipse cx='242' cy='76' rx='4.4' ry='2.8' fill='%23c18056' fill-opacity='0.20'/%3E%3Cellipse cx='42' cy='404' rx='9.5' ry='5.8' transform='rotate(-12 42 404)' fill='%23c18056' fill-opacity='0.28'/%3E%3Cellipse cx='68' cy='414' rx='5.4' ry='3.4' fill='%23c18056' fill-opacity='0.23'/%3E%3Cellipse cx='336' cy='404' rx='9.2' ry='5.6' transform='rotate(14 336 404)' fill='%23c18056' fill-opacity='0.28'/%3E%3Cellipse cx='310' cy='414' rx='5.2' ry='3.3' fill='%239e4b6c' fill-opacity='0.20'/%3E%3Cg transform='translate(195 742) scale(0.76)' stroke='%239c6244' stroke-opacity='0.36' stroke-width='1.45' fill='none' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M-7 -12 C-12 -19 -19 -23 -25 -25 M-14 -18 L-12 -26 M-19 -21 L-26 -19'/%3E%3Cpath d='M7 -12 C12 -19 19 -23 25 -25 M14 -18 L12 -26 M19 -21 L26 -19'/%3E%3Cpath d='M-10 -8 C-18 -13 -24 -12 -24 -8 C-23 -4 -16 -2 -10 -4'/%3E%3Cpath d='M10 -8 C18 -13 24 -12 24 -8 C23 -4 16 -2 10 -4'/%3E%3Cpath d='M0 -13 C8 -13 12 -7 10 0 C8 6 4 11 0 11 C-4 11 -8 6 -10 0 C-12 -7 -8 -13 0 -13 Z'/%3E%3Cpath d='M-8 -7 Q0 -11 8 -7' stroke-opacity='0.26' stroke-dasharray='2 2'/%3E%3Cellipse cx='0' cy='5' rx='2.2' ry='1.4' fill='%239c6244' fill-opacity='0.36' stroke='none'/%3E%3C/g%3E%3Cellipse cx='52' cy='720' rx='11.0' ry='6.6' transform='rotate(-12 52 720)' fill='%23c18056' fill-opacity='0.34'/%3E%3Cellipse cx='86' cy='736' rx='6.8' ry='4.2' transform='rotate(10 86 736)' fill='%23c18056' fill-opacity='0.28'/%3E%3Cellipse cx='34' cy='744' rx='5.2' ry='3.3' fill='%239e4b6c' fill-opacity='0.22'/%3E%3Cellipse cx='126' cy='726' rx='5.8' ry='3.6' transform='rotate(-8 126 726)' fill='%23c18056' fill-opacity='0.24'/%3E%3Cellipse cx='264' cy='726' rx='5.8' ry='3.6' transform='rotate(8 264 726)' fill='%23c18056' fill-opacity='0.24'/%3E%3Cellipse cx='338' cy='720' rx='11.0' ry='6.6' transform='rotate(12 338 720)' fill='%23c18056' fill-opacity='0.34'/%3E%3Cellipse cx='304' cy='736' rx='6.8' ry='4.2' transform='rotate(-10 304 736)' fill='%23c18056' fill-opacity='0.28'/%3E%3Cellipse cx='356' cy='744' rx='5.2' ry='3.3' fill='%239e4b6c' fill-opacity='0.22'/%3E%3C/svg%3E");
+    background-size: 100% 100%;
+    background-repeat: no-repeat;
   }
 
-  :root[data-card-style="porcelain"] [data-starjar-card] {
+  :root[data-backdrop-pattern="fawn_spots"][data-theme-mode="dark"] .sj-app-backdrop {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='390' height='844' viewBox='0 0 390 844' preserveAspectRatio='none'%3E%3Cpath d='M10 88 L10 752 M380 88 L380 752' stroke='%23f0ca8a' stroke-opacity='0.26' stroke-width='1'/%3E%3Cpath d='M10 198 C16 202 16 212 10 216 M380 198 C374 202 374 212 380 216 M10 460 C16 464 16 474 10 478 M380 460 C374 464 374 474 380 478' fill='none' stroke='%23ea9ec0' stroke-opacity='0.52' stroke-width='1.3'/%3E%3Cellipse cx='196' cy='72' rx='10.5' ry='6.2' transform='rotate(-14 196 72)' fill='%23f4d08c' fill-opacity='0.28'/%3E%3Cellipse cx='218' cy='86' rx='6.2' ry='3.8' transform='rotate(8 218 86)' fill='%23f4d08c' fill-opacity='0.22'/%3E%3Cellipse cx='172' cy='86' rx='4.8' ry='3.0' fill='%23e89bbd' fill-opacity='0.22'/%3E%3Cellipse cx='242' cy='76' rx='4.4' ry='2.8' fill='%23f4d08c' fill-opacity='0.20'/%3E%3Cellipse cx='42' cy='404' rx='9.5' ry='5.8' transform='rotate(-12 42 404)' fill='%23f4d08c' fill-opacity='0.26'/%3E%3Cellipse cx='68' cy='414' rx='5.4' ry='3.4' fill='%23f4d08c' fill-opacity='0.21'/%3E%3Cellipse cx='336' cy='404' rx='9.2' ry='5.6' transform='rotate(14 336 404)' fill='%23f4d08c' fill-opacity='0.26'/%3E%3Cellipse cx='310' cy='414' rx='5.2' ry='3.3' fill='%23e89bbd' fill-opacity='0.22'/%3E%3Cg transform='translate(195 742) scale(0.76)' stroke='%23f2ce8d' stroke-opacity='0.42' stroke-width='1.45' fill='none' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M-7 -12 C-12 -19 -19 -23 -25 -25 M-14 -18 L-12 -26 M-19 -21 L-26 -19'/%3E%3Cpath d='M7 -12 C12 -19 19 -23 25 -25 M14 -18 L12 -26 M19 -21 L26 -19'/%3E%3Cpath d='M-10 -8 C-18 -13 -24 -12 -24 -8 C-23 -4 -16 -2 -10 -4'/%3E%3Cpath d='M10 -8 C18 -13 24 -12 24 -8 C23 -4 16 -2 10 -4'/%3E%3Cpath d='M0 -13 C8 -13 12 -7 10 0 C8 6 4 11 0 11 C-4 11 -8 6 -10 0 C-12 -7 -8 -13 0 -13 Z'/%3E%3Cpath d='M-8 -7 Q0 -11 8 -7' stroke-opacity='0.32' stroke-dasharray='2 2'/%3E%3Cellipse cx='0' cy='5' rx='2.2' ry='1.4' fill='%23f2ce8d' fill-opacity='0.42' stroke='none'/%3E%3C/g%3E%3Cellipse cx='52' cy='720' rx='11.0' ry='6.6' transform='rotate(-12 52 720)' fill='%23f4d08c' fill-opacity='0.32'/%3E%3Cellipse cx='86' cy='736' rx='6.8' ry='4.2' transform='rotate(10 86 736)' fill='%23f4d08c' fill-opacity='0.26'/%3E%3Cellipse cx='34' cy='744' rx='5.2' ry='3.3' fill='%23e89bbd' fill-opacity='0.24'/%3E%3Cellipse cx='126' cy='726' rx='5.8' ry='3.6' transform='rotate(-8 126 726)' fill='%23f4d08c' fill-opacity='0.22'/%3E%3Cellipse cx='264' cy='726' rx='5.8' ry='3.6' transform='rotate(8 264 726)' fill='%23f4d08c' fill-opacity='0.22'/%3E%3Cellipse cx='338' cy='720' rx='11.0' ry='6.6' transform='rotate(12 338 720)' fill='%23f4d08c' fill-opacity='0.32'/%3E%3Cellipse cx='304' cy='736' rx='6.8' ry='4.2' transform='rotate(-10 304 736)' fill='%23f4d08c' fill-opacity='0.26'/%3E%3Cellipse cx='356' cy='744' rx='5.2' ry='3.3' fill='%23e89bbd' fill-opacity='0.24'/%3E%3C/svg%3E");
+    background-size: 100% 100%;
+    background-repeat: no-repeat;
+  }
+
+  /* =========================================================================
+     CARD & HERO STATIONERY STYLES
+     ========================================================================= */
+  [data-starjar-card] {
     position: relative;
-    box-shadow:
-      inset 0 0 0 1px var(--accent-soft),
-      inset 0 0 0 4px var(--surface-card),
-      inset 0 0 0 5px color-mix(in srgb, var(--border) 72%, transparent),
-      0 10px 24px -12px color-mix(in srgb, var(--ink) 18%, transparent);
+    border-radius: var(--t-radius-card);
+    border-width: 1.5px;
+    box-shadow: var(--t-card-shadow);
   }
 
-  :root[data-card-style="porcelain"] [data-starjar-card]::before,
-  :root[data-card-style="porcelain"] [data-starjar-card]::after {
+  [data-starjar-card][data-starjar-hero] {
+    border-radius: var(--t-radius-hero);
+    background-image: var(--t-hero-bg);
+    box-shadow: var(--t-hero-shadow);
+  }
+
+  /* Warm stitched dashed inner stationery border on hero card */
+  :root[data-card-style="soft"] [data-starjar-card][data-starjar-hero]::after {
     content: "";
     position: absolute;
-    inset: 8px;
+    inset: 4px;
+    border-radius: calc(var(--t-radius-hero) - 4px);
+    border: 1.5px dashed color-mix(in srgb, var(--border) 50%, transparent);
     pointer-events: none;
-    border-radius: calc(1.5rem - 8px);
+  }
+
+  /* Lottie BJD curved socket-seam corner arcs on hero card */
+  :root[data-card-style="porcelain"] [data-starjar-card][data-starjar-hero]::before {
+    content: "";
+    position: absolute;
+    inset: 5px;
+    pointer-events: none;
+    background-image:
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 18 18'%3E%3Cpath d='M16 4 C10 4 4 10 4 16' fill='none' stroke='%239b6246' stroke-opacity='0.44' stroke-width='1.35' stroke-linecap='round'/%3E%3C/svg%3E"),
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 18 18'%3E%3Cpath d='M2 4 C8 4 14 10 14 16' fill='none' stroke='%239b6246' stroke-opacity='0.44' stroke-width='1.35' stroke-linecap='round'/%3E%3C/svg%3E"),
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 18 18'%3E%3Cpath d='M16 14 C10 14 4 8 4 2' fill='none' stroke='%239b6246' stroke-opacity='0.44' stroke-width='1.35' stroke-linecap='round'/%3E%3C/svg%3E"),
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 18 18'%3E%3Cpath d='M2 14 C8 14 14 8 14 2' fill='none' stroke='%239b6246' stroke-opacity='0.44' stroke-width='1.35' stroke-linecap='round'/%3E%3C/svg%3E");
+    background-size: 16px 16px;
+    background-position:
+      top left,
+      top right,
+      bottom left,
+      bottom right;
     background-repeat: no-repeat;
-    opacity: 0.45;
   }
 
-  :root[data-card-style="porcelain"] [data-starjar-card]::before {
+  :root[data-card-style="porcelain"][data-theme-mode="dark"]
+    [data-starjar-card][data-starjar-hero]::before {
     background-image:
-      radial-gradient(circle 1.75px at 5px 5px, var(--accent) 99%, transparent 100%),
-      radial-gradient(circle 1.75px at calc(100% - 5px) 5px, var(--accent) 99%, transparent 100%);
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 18 18'%3E%3Cpath d='M16 4 C10 4 4 10 4 16' fill='none' stroke='%23f0c888' stroke-opacity='0.48' stroke-width='1.35' stroke-linecap='round'/%3E%3C/svg%3E"),
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 18 18'%3E%3Cpath d='M2 4 C8 4 14 10 14 16' fill='none' stroke='%23f0c888' stroke-opacity='0.48' stroke-width='1.35' stroke-linecap='round'/%3E%3C/svg%3E"),
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 18 18'%3E%3Cpath d='M16 14 C10 14 4 8 4 2' fill='none' stroke='%23f0c888' stroke-opacity='0.48' stroke-width='1.35' stroke-linecap='round'/%3E%3C/svg%3E"),
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 18 18'%3E%3Cpath d='M2 14 C8 14 14 8 14 2' fill='none' stroke='%23f0c888' stroke-opacity='0.48' stroke-width='1.35' stroke-linecap='round'/%3E%3C/svg%3E");
   }
 
-  :root[data-card-style="porcelain"] [data-starjar-card]::after {
+  /* Approval ribbon / washi tab atop pending approval cards */
+  [data-starjar-approval] {
+    overflow: visible;
+  }
+
+  :root[data-card-style="porcelain"] [data-starjar-approval]::after {
+    content: "";
+    position: absolute;
+    top: -4.5px;
+    left: 50%;
+    width: 48px;
+    height: 8px;
+    border-radius: 4px;
+    transform: translateX(-50%);
+    background-color: #c88d64;
     background-image:
-      radial-gradient(circle 1.75px at 5px calc(100% - 5px), var(--accent) 99%, transparent 100%),
-      radial-gradient(
-        circle 1.75px at calc(100% - 5px) calc(100% - 5px),
-        var(--accent) 99%,
-        transparent 100%
-      );
+      radial-gradient(ellipse 3.2px 1.9px at 14px 4px, #fff8ed 86%, transparent 100%),
+      radial-gradient(ellipse 2.3px 1.4px at 24px 3px, #fff8ed 86%, transparent 100%),
+      radial-gradient(ellipse 2.6px 1.6px at 34px 4.5px, #fff8ed 86%, transparent 100%);
+    border: 1.15px solid var(--border);
+    box-shadow: 0 1px 2px rgba(58, 30, 42, 0.16);
+    pointer-events: none;
   }
 
-  :root[data-card-style="soft"] [data-starjar-card] {
-    border-radius: 1.75rem;
-    border-color: color-mix(in srgb, var(--border) 60%, transparent);
-    box-shadow: 0 14px 30px -14px color-mix(in srgb, var(--ink) 16%, transparent);
+  :root[data-card-style="porcelain"][data-theme-mode="dark"] [data-starjar-approval]::after {
+    background-color: #9e6548;
+  }
+
+  :root[data-card-style="soft"] [data-starjar-approval]::after {
+    content: "";
+    position: absolute;
+    top: -5px;
+    left: 50%;
+    width: 54px;
+    height: 10px;
+    border-radius: 2px;
+    transform: translateX(-50%) rotate(-1.6deg);
+    background-color: color-mix(in srgb, var(--accent) 44%, var(--warning-soft));
+    border: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+    pointer-events: none;
+  }
+
+  /* =========================================================================
+     TACTILE 3D BUTTONS & LOTTIE DARK VELVET-ROSE PRIMARY CTA
+     ========================================================================= */
+  [data-starjar-btn] {
+    border-radius: var(--t-radius-btn);
+  }
+
+  [data-starjar-btn="primary"] {
+    box-shadow: 0 var(--t-btn-lip-size) 0 var(--accent-lip);
+  }
+
+  [data-starjar-btn="primary"]:active:not(:disabled) {
+    transform: translateY(1.5px);
+    box-shadow: 0 1px 0 var(--accent-lip);
+  }
+
+  [data-starjar-btn="secondary"] {
+    border: 1.5px solid color-mix(in srgb, var(--border) 78%, transparent);
+    box-shadow: 0 2.5px 0 var(--btn-secondary-lip);
+  }
+
+  [data-starjar-btn="secondary"]:active:not(:disabled) {
+    transform: translateY(1px);
+    box-shadow: 0 1px 0 var(--btn-secondary-lip);
+  }
+
+  [data-starjar-btn="danger"] {
+    box-shadow: 0 var(--t-btn-lip-size) 0 var(--btn-danger-lip);
+  }
+
+  /* Jewel-toned velvet-rose primary CTA on Lottie Dark with ivory ink (7.0:1 AA) */
+  :root[data-card-style="porcelain"][data-theme-mode="dark"] [data-starjar-btn="primary"] {
+    background: linear-gradient(180deg, #984369 0%, #803255 100%);
+    color: #fff7f3;
+    border: 1.5px solid #cf7fa4;
+    box-shadow:
+      0 var(--t-btn-lip-size) 0 #3f1428,
+      inset 0 1.5px 0 rgba(255, 232, 240, 0.28);
+  }
+
+  /* Semantic Hero Bonus & Deduct styling across all themes */
+  [data-starjar-hero-bonus] {
+    background-color: var(--positive-soft);
+    color: var(--positive);
+    border-color: color-mix(in srgb, var(--positive) 62%, transparent);
+    box-shadow: 0 2.5px 0 color-mix(in srgb, var(--positive) 38%, var(--surface));
+  }
+
+  [data-starjar-hero-deduct] {
+    background-color: var(--danger-soft);
+    color: var(--danger);
+    border-color: color-mix(in srgb, var(--danger) 62%, transparent);
+    box-shadow: 0 2.5px 0 color-mix(in srgb, var(--danger) 38%, var(--surface));
+  }
+
+  /* Lottie Dark Hero Bonus & Deduct semantic polish */
+  :root[data-card-style="porcelain"][data-theme-mode="dark"] [data-starjar-hero-bonus] {
+    background: linear-gradient(180deg, #324435 0%, #243327 100%);
+    color: var(--positive);
+    border-color: color-mix(in srgb, var(--positive) 65%, transparent);
+  }
+
+  :root[data-card-style="porcelain"][data-theme-mode="dark"] [data-starjar-hero-deduct] {
+    background: rgba(74, 30, 48, 0.44);
+    color: var(--danger);
+    border-color: color-mix(in srgb, var(--danger) 68%, transparent);
+  }
+
+  /* Perforated Reward Ticket cards */
+  .sj-reward-ticket {
+    position: relative;
+    border-radius: calc(var(--t-radius-card) - 2px);
+    border: 1.5px solid var(--border);
+    background-color: var(--surface);
+    transition:
+      border-color 150ms ease,
+      background-color 150ms ease;
+  }
+
+  .sj-reward-ticket[data-pinned="true"] {
+    border-color: var(--accent);
+    background-color: color-mix(in srgb, var(--accent-soft) 40%, var(--surface-card));
+  }
+
+  /* Accessible focus ring */
+  :is(button, a, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2.5px solid var(--ink);
+    outline-offset: 2px;
   }
 
   input,
