@@ -153,7 +153,12 @@ function resolveOrInviteMember(
     const existing = repo.getMemberByEmail(normalizedEmail);
     if (existing !== null) {
       if (existing.revokedAt !== null) {
-        throw new DomainError("INVALID_STATE_TRANSITION", "Cannot add a revoked member to a Jar.");
+        throw new DomainError(
+          "INVALID_STATE_TRANSITION",
+          actor.isAdmin
+            ? "This member's access is revoked. Restore them in Household People before adding them to a Jar."
+            : "Cannot add a revoked member to a Jar.",
+        );
       }
       return existing;
     }

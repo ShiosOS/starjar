@@ -1398,6 +1398,17 @@ export function createAppController(deps: AppControllerDeps): AppController {
       return;
     }
 
+    const isLegacySlotMember =
+      member.memberId === undefined ||
+      member.memberId === "member_a" ||
+      member.memberId === "member_b";
+    const hasActiveLegacyPair =
+      membersDirectory.length === 0
+        ? isLegacySlotMember
+        : isLegacySlotMember &&
+          membersDirectory.some((item) => item.id === "member_a" && item.revokedAt === null) &&
+          membersDirectory.some((item) => item.id === "member_b" && item.revokedAt === null);
+
     if (!syncDto.initialized) {
       currentRawKey = null;
       setQueueState([]);
@@ -1410,7 +1421,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         activeJarSummary: null,
         jars: [],
         instanceMembers: membersDirectory,
-        session: { kind: "uninitialized" },
+        session: { kind: hasActiveLegacyPair ? "uninitialized" : "no_jars" },
         isOffline: false,
         undoableAdjustment: null,
         ...(options.clearCollectionsWhenNotReady ? EMPTY_COLLECTIONS : {}),
@@ -1419,10 +1430,6 @@ export function createAppController(deps: AppControllerDeps): AppController {
       return;
     }
 
-    const isLegacySlotMember =
-      member.memberId === undefined ||
-      member.memberId === "member_a" ||
-      member.memberId === "member_b";
     if (!isLegacySlotMember) {
       currentRawKey = null;
       setQueueState([]);
@@ -2180,9 +2187,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
           }
         }
       } finally {
-        if (epoch === requestEpoch) {
-          setState({ busy: false });
-        }
+        setState({ busy: false });
       }
     },
 
@@ -2345,9 +2350,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         setState({ errorMessage: errorText(error, "Failed to create Jar.") });
         return null;
       } finally {
-        if (epoch === requestEpoch) {
-          setState({ busy: false });
-        }
+        setState({ busy: false });
       }
     },
 
@@ -2389,9 +2392,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         });
         return false;
       } finally {
-        if (epoch === requestEpoch) {
-          setState({ busy: false });
-        }
+        setState({ busy: false });
       }
     },
 
@@ -2435,9 +2436,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         setState({ errorMessage: errorText(error, "Failed to delete Jar.") });
         return false;
       } finally {
-        if (epoch === requestEpoch) {
-          setState({ busy: false });
-        }
+        setState({ busy: false });
       }
     },
 
@@ -2472,9 +2471,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         setState({ errorMessage: errorText(error, "Failed to add Co-Organizer.") });
         return false;
       } finally {
-        if (epoch === requestEpoch) {
-          setState({ busy: false });
-        }
+        setState({ busy: false });
       }
     },
 
@@ -2506,9 +2503,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         setState({ errorMessage: errorText(error, "Failed to remove Co-Organizer.") });
         return false;
       } finally {
-        if (epoch === requestEpoch) {
-          setState({ busy: false });
-        }
+        setState({ busy: false });
       }
     },
 

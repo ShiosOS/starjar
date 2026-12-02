@@ -65,6 +65,13 @@ function confirmRevoke(memberId: string): void {
   pendingRevokeId.value = null;
   emit("revoke", memberId);
 }
+
+async function handleRestore(email: string): Promise<void> {
+  await props.inviteMember({
+    email,
+    canCreateJars: false,
+  });
+}
 </script>
 
 <template>
@@ -237,14 +244,18 @@ function confirmRevoke(memberId: string): void {
           <li
             v-for="member in revokedMembers"
             :key="member.id"
-            class="flex items-center justify-between gap-2 rounded-xl border border-border bg-surface px-3 py-2 text-xs opacity-65"
+            class="flex items-center justify-between gap-2 rounded-xl border border-border bg-surface px-3 py-2 text-xs"
           >
             <span class="truncate text-ink-muted">{{ member.email }}</span>
-            <span
-              class="shrink-0 rounded-full bg-danger-soft px-2 py-0.5 text-[10px] font-semibold text-danger"
+            <AppButton
+              variant="secondary"
+              size="sm"
+              :data-testid="`restore-member-${member.id}`"
+              :disabled="busy || offline"
+              @click="handleRestore(member.email)"
             >
-              Revoked
-            </span>
+              Restore
+            </AppButton>
           </li>
         </ul>
       </section>

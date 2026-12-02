@@ -150,6 +150,33 @@ def main() -> None:
             ctx_b.set_offline(True)
             page_b.get_by_text("Offline", exact=False).first.wait_for(timeout=10_000)
 
+            # Journey 3: Revoke the only earner, delete the only Jar, then create a new Jar by email
+            page_a.get_by_test_id("settings-gear-button").click()
+            page_a.get_by_test_id("manage-members-button").wait_for(timeout=10_000)
+            page_a.get_by_test_id("manage-members-button").click()
+            page_a.get_by_test_id("revoke-member-member_b").wait_for(timeout=10_000)
+            page_a.get_by_test_id("revoke-member-member_b").click()
+            page_a.get_by_role("button", name="Confirm", exact=True).click()
+            page_a.get_by_test_id("restore-member-member_b").wait_for(timeout=10_000)
+            page_a.keyboard.press("Escape")
+
+            page_a.get_by_test_id("manage-jar-button").wait_for(timeout=10_000)
+            page_a.get_by_test_id("manage-jar-button").click()
+            page_a.get_by_test_id("delete-jar-button").wait_for(timeout=10_000)
+            page_a.get_by_test_id("delete-jar-button").click()
+            page_a.get_by_test_id("confirm-delete-jar-button").wait_for(timeout=10_000)
+            page_a.get_by_test_id("confirm-delete-jar-button").click()
+
+            page_a.get_by_test_id("no-jars-new-jar-button").wait_for(timeout=10_000)
+            page_a.get_by_test_id("no-jars-manage-members-button").wait_for(timeout=10_000)
+            page_a.get_by_test_id("no-jars-new-jar-button").click()
+            page_a.get_by_test_id("create-jar-earner-email").wait_for(timeout=10_000)
+            page_a.get_by_test_id("create-jar-earner-email").fill("new-earner@example.com")
+            page_a.get_by_test_id("create-jar-submit").click()
+            page_a.get_by_test_id("create-jar-done-button").wait_for(timeout=10_000)
+            page_a.get_by_test_id("create-jar-done-button").click()
+            page_a.get_by_test_id("balance-value").wait_for(timeout=10_000)
+
             assert not errors, f"Browser runtime errors detected: {errors}"
             browser.close()
             print("Playwright E2E smoke test passed (WebCrypto + IndexedDB + WebSocket + Vue)!")

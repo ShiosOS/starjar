@@ -49,6 +49,10 @@ const copyTasks = ref(true);
 const copyRules = ref(true);
 const copyRewards = ref(true);
 
+const effectiveEarnerMode = computed<"existing" | "email">(() =>
+  eligibleMembers.value.length > 0 ? earnerMode.value : "email",
+);
+
 const effectiveEarnerId = computed<string>(() => {
   if (
     selectedEarnerId.value.length > 0 &&
@@ -61,7 +65,7 @@ const effectiveEarnerId = computed<string>(() => {
 
 const coOrganizerCandidates = computed(() =>
   eligibleMembers.value.filter(
-    (member) => earnerMode.value !== "existing" || member.id !== effectiveEarnerId.value,
+    (member) => effectiveEarnerMode.value !== "existing" || member.id !== effectiveEarnerId.value,
   ),
 );
 
@@ -69,7 +73,7 @@ const canSubmit = computed(() => {
   if (props.busy) {
     return false;
   }
-  if (earnerMode.value === "existing") {
+  if (effectiveEarnerMode.value === "existing") {
     return effectiveEarnerId.value.trim().length > 0;
   }
   return parseMemberEmail(earnerEmail.value) !== null;
@@ -93,16 +97,17 @@ function handleEarnerSelectionChange(event: Event): void {
 }
 
 function handleSubmit(): void {
+  const mode = effectiveEarnerMode.value;
   const earnerId = effectiveEarnerId.value;
   const parsedEmail = parseMemberEmail(earnerEmail.value);
-  if (earnerMode.value === "existing" && earnerId.trim().length === 0) {
+  if (mode === "existing" && earnerId.trim().length === 0) {
     return;
   }
-  if (earnerMode.value === "email" && parsedEmail === null) {
+  if (mode === "email" && parsedEmail === null) {
     return;
   }
   const coOrganizerIds = selectedCoOrganizerIds.value.filter(
-    (id) => earnerMode.value !== "existing" || id !== earnerId,
+    (id) => mode !== "existing" || id !== earnerId,
   );
   const copyFrom =
     sourceJarId.value.trim().length > 0
@@ -115,7 +120,7 @@ function handleSubmit(): void {
       : null;
 
   emit("submit", {
-    ...(earnerMode.value === "existing"
+    ...(mode === "existing"
       ? { earnerMemberId: earnerId }
       : { earnerEmail: parsedEmail ?? earnerEmail.value.trim() }),
     ...(coOrganizerIds.length > 0 ? { coOrganizerIds } : {}),
@@ -160,7 +165,7 @@ function handleSubmit(): void {
             type="button"
             :class="[
               'rounded-xl border px-3 py-2 text-xs font-semibold transition',
-              earnerMode === 'existing'
+              effectiveEarnerMode === 'existing'
                 ? 'border-accent bg-accent-soft text-ink'
                 : 'border-border bg-surface text-ink-muted',
             ]"
@@ -172,7 +177,7 @@ function handleSubmit(): void {
             type="button"
             :class="[
               'rounded-xl border px-3 py-2 text-xs font-semibold transition',
-              earnerMode === 'email'
+              effectiveEarnerMode === 'email'
                 ? 'border-accent bg-accent-soft text-ink'
                 : 'border-border bg-surface text-ink-muted',
             ]"
@@ -182,7 +187,10 @@ function handleSubmit(): void {
           </button>
         </div>
 
-        <div v-if="earnerMode === 'existing' && eligibleMembers.length > 0" class="space-y-1.5">
+        <div
+          v-if="effectiveEarnerMode === 'existing' && eligibleMembers.length > 0"
+          class="space-y-1.5"
+        >
           <select
             id="create-jar-earner-select"
             data-testid="create-jar-earner-select"

@@ -746,15 +746,28 @@ onUnmounted(() => {
             </template>
           </p>
         </div>
-        <AppButton
-          v-if="canCreateJars"
-          block
-          :disabled="state.busy || state.isOffline"
-          @click="openCreateJarSheet"
-        >
-          <Plus class="mr-1.5 h-4 w-4" />
-          New Jar
-        </AppButton>
+        <div v-if="canCreateJars || state.member.isAdmin === true" class="space-y-2">
+          <AppButton
+            v-if="canCreateJars"
+            block
+            data-testid="no-jars-new-jar-button"
+            :disabled="state.busy || state.isOffline"
+            @click="openCreateJarSheet"
+          >
+            <Plus class="mr-1.5 h-4 w-4" />
+            New Jar
+          </AppButton>
+          <AppButton
+            v-if="state.member.isAdmin === true"
+            variant="secondary"
+            block
+            data-testid="no-jars-manage-members-button"
+            :disabled="state.busy || state.isOffline"
+            @click="openAdminMembersSheet"
+          >
+            Manage People
+          </AppButton>
+        </div>
       </AppCard>
 
       <OnboardingPage

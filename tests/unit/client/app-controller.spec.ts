@@ -3942,6 +3942,39 @@ describe("Multi-Jar keystore, per-Jar AAD, Copy-from-Jar, and governance (#65)",
     h.controller.dispose();
   });
 
+  it("enters no_jars and allows creating a new Jar after revoking the only earner and deleting the only Jar", async () => {
+    const h = createMultiJarHarness({ devMode: false });
+    await h.controller.start();
+    expect(await h.controller.initializeHousehold("member_a")).toBe(true);
+    expect(h.controller.getState().session?.kind).toBe("ready");
+
+    // Revoke every non-admin member (including member_b)
+    expect(await h.controller.revokeInstanceMember("member_b")).toBe(true);
+    expect(await h.controller.revokeInstanceMember("member_charlie")).toBe(true);
+    expect(await h.controller.revokeInstanceMember("member_partner")).toBe(true);
+
+    // Delete the sole Jar
+    expect(await h.controller.deleteJar(PRIMARY_JAR_ID)).toBe(true);
+    expect(h.controller.getState().jars).toHaveLength(0);
+    expect(h.controller.getState().session?.kind).toBe("no_jars");
+
+    // Create a brand-new Jar by inviting a new earner email
+    const created = await h.controller.createNewJar({
+      earnerEmail: "fresh-earner@home.test",
+      profile: {
+        ...DEFAULT_HOUSEHOLD_PROFILE,
+        memberAName: "Alex",
+        memberBName: "Taylor",
+      },
+    });
+    expect(created).not.toBeNull();
+    expect(h.controller.getState().session?.kind).toBe("ready");
+    expect(h.controller.getState().jars).toHaveLength(1);
+    expect(h.controller.getState().activeJarId).toBe(created?.jarId);
+
+    h.controller.dispose();
+  });
+
   it("discovers a newly assigned Jar on silent refresh from no_jars without falling into jar-primary needs_pairing", async () => {
     const h = createMultiJarHarness({
       devMode: false,
