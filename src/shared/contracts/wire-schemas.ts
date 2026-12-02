@@ -19,9 +19,19 @@ import type { RecurrenceSchedule, WeekdayNumber } from "../domain/quests/recurre
 import { REDEMPTION_STATUSES, type RedemptionSnapshot } from "../domain/rewards/redemption";
 import type { RewardSnapshot } from "../domain/rewards/reward";
 import type { HouseRuleSnapshot } from "../domain/rules/house-rule";
+import {
+  JAR_ROLES,
+  JAR_STATUSES,
+  type InstanceMember,
+  type JarMember,
+  type JarSnapshot,
+  type JarSummary,
+} from "../domain/jars/jar";
 import type { CustomThemeSnapshot } from "../domain/themes/custom-theme";
 
 const memberSlotSchema = v.picklist(MEMBER_SLOTS);
+const jarRoleSchema = v.picklist(JAR_ROLES);
+const jarStatusSchema = v.picklist(JAR_STATUSES);
 const activityTypeSchema = v.picklist(ACTIVITY_TYPES);
 export const activityReactionSchema = v.picklist(ACTIVITY_REACTIONS);
 const questStatusSchema = v.picklist(QUEST_STATUSES);
@@ -55,6 +65,10 @@ export const recurrenceScheduleSchema: v.GenericSchema<RecurrenceSchedule> = v.v
 export const authenticatedMemberSchema: v.GenericSchema<AuthenticatedMember> = v.object({
   slot: memberSlotSchema,
   devMode: v.boolean(),
+  memberId: v.exactOptional(v.string()),
+  email: v.exactOptional(v.string()),
+  isAdmin: v.exactOptional(v.boolean()),
+  canCreateJars: v.exactOptional(v.boolean()),
 });
 
 const householdSnapshotSchema: v.GenericSchema<HouseholdSnapshot> = v.object({
@@ -76,6 +90,7 @@ export const householdStateDtoSchema = v.variant("initialized", [
 
 export const activityReactionRecordSchema: v.GenericSchema<ActivityReactionRecord> = v.object({
   memberSlot: memberSlotSchema,
+  memberId: v.exactOptional(v.string()),
   reaction: activityReactionSchema,
   updatedAt: v.number(),
 });
@@ -87,6 +102,7 @@ export const activityEntrySchema: v.GenericSchema<ActivityEntry> = v.object({
   delta: v.number(),
   balanceAfter: v.number(),
   actorSlot: memberSlotSchema,
+  actorMemberId: v.exactOptional(v.string()),
   refId: v.nullable(v.string()),
   encryptedMeta: v.nullable(cipherEnvelopeSchema),
   createdAt: v.number(),
@@ -167,6 +183,7 @@ const redemptionSnapshotSchema: v.GenericSchema<RedemptionSnapshot> = v.object({
   cost: v.number(),
   status: redemptionStatusSchema,
   redeemedBy: memberSlotSchema,
+  redeemedByMemberId: v.exactOptional(v.string()),
   resolvedNoteEnc: v.nullable(cipherEnvelopeSchema),
   createdAt: v.number(),
   resolvedAt: v.nullable(v.number()),
@@ -222,8 +239,6 @@ export const apiErrorBodySchema = v.object({
   error: v.string(),
   message: v.string(),
 });
-
-/* --- HTTP Request Body Schemas --- */
 
 export const initializeHouseholdBodySchema = v.object({
   assignerSlot: memberSlotSchema,
@@ -452,6 +467,7 @@ const customThemeSnapshotSchema: v.GenericSchema<CustomThemeSnapshot> = v.object
   id: v.string(),
   encryptedPayload: cipherEnvelopeSchema,
   createdBy: memberSlotSchema,
+  createdByMemberId: v.exactOptional(v.string()),
   createdAt: v.number(),
   updatedAt: v.number(),
 });
@@ -495,3 +511,90 @@ export const syncStateDtoSchema = v.variant("initialized", [
 ]);
 
 export type SyncStateDto = v.InferOutput<typeof syncStateDtoSchema>;
+
+export const instanceMemberSchema: v.GenericSchema<InstanceMember> = v.object({
+  id: v.string(),
+  email: v.string(),
+  isAdmin: v.boolean(),
+  canCreateJars: v.boolean(),
+  invitedBy: v.nullable(v.string()),
+  createdAt: v.number(),
+  revokedAt: v.nullable(v.number()),
+});
+
+export const jarMemberSchema: v.GenericSchema<JarMember> = v.object({
+  jarId: v.string(),
+  memberId: v.string(),
+  role: jarRoleSchema,
+  createdAt: v.number(),
+});
+
+export const jarSnapshotSchema: v.GenericSchema<JarSnapshot> = v.object({
+  id: v.string(),
+  ownerMemberId: v.string(),
+  earnerMemberId: v.string(),
+  balance: v.number(),
+  keyFingerprint: v.string(),
+  encryptedProfile: cipherEnvelopeSchema,
+  timezone: v.string(),
+  status: jarStatusSchema,
+  pausedAt: v.nullable(v.number()),
+  pinnedRewardId: v.nullable(v.string()),
+  version: v.number(),
+  createdAt: v.number(),
+  updatedAt: v.number(),
+});
+
+export const jarSummarySchema: v.GenericSchema<JarSummary> = v.object({
+  jar: jarSnapshotSchema,
+  role: jarRoleSchema,
+  members: v.array(jarMemberSchema),
+  pendingApprovalsCount: v.number(),
+});
+
+export const jarSyncStateDtoSchema = v.object({
+  initialized: v.literal(true),
+  jar: jarSnapshotSchema,
+  role: jarRoleSchema,
+  members: v.array(jarMemberSchema),
+  household: householdSnapshotSchema,
+  quests: v.array(questSnapshotSchema),
+  rules: v.array(houseRuleSnapshotSchema),
+  makeups: v.array(makeupSnapshotSchema),
+  rewards: v.array(rewardSnapshotSchema),
+  redemptions: v.array(redemptionSnapshotSchema),
+  themes: v.array(customThemeSnapshotSchema),
+  activity: activityPageDtoSchema,
+});
+
+export type JarSyncStateDto = v.InferOutput<typeof jarSyncStateDtoSchema>;
+
+export const inviteMemberBodySchema = v.object({
+  email: v.pipe(v.string(), v.minLength(3), v.maxLength(254)),
+  canCreateJars: v.exactOptional(v.boolean()),
+});
+
+export const updateMemberBodySchema = v.object({
+  canCreateJars: v.boolean(),
+});
+
+export const createJarBodySchema = v.object({
+  id: v.exactOptional(v.pipe(v.string(), v.minLength(1), v.maxLength(64))),
+  earnerMemberId: v.exactOptional(v.pipe(v.string(), v.minLength(1), v.maxLength(64))),
+  earnerEmail: v.exactOptional(v.pipe(v.string(), v.minLength(3), v.maxLength(254))),
+  coOrganizerIds: v.exactOptional(
+    v.pipe(v.array(v.pipe(v.string(), v.minLength(1), v.maxLength(64))), v.maxLength(20)),
+  ),
+  keyFingerprint: v.pipe(v.string(), v.regex(/^[0-9a-f]{32}$/)),
+  encryptedProfile: cipherEnvelopeSchema,
+  timezone: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+});
+
+export const archiveJarBodySchema = v.object({
+  archived: v.boolean(),
+});
+
+export const addJarMemberBodySchema = v.object({
+  memberId: v.exactOptional(v.pipe(v.string(), v.minLength(1), v.maxLength(64))),
+  email: v.exactOptional(v.pipe(v.string(), v.minLength(3), v.maxLength(254))),
+});

@@ -22,6 +22,7 @@ export type ActivityReaction = (typeof ACTIVITY_REACTIONS)[number];
 
 export interface ActivityReactionRecord {
   readonly memberSlot: MemberSlot;
+  readonly memberId?: string;
   readonly reaction: ActivityReaction;
   readonly updatedAt: number;
 }
@@ -34,6 +35,7 @@ export interface NewActivityEntry {
   readonly delta: number;
   readonly balanceAfter: number;
   readonly actorSlot: MemberSlot;
+  readonly actorMemberId?: string;
   readonly refId: string | null;
   readonly encryptedMeta: CipherEnvelope | null;
   readonly createdAt: number;

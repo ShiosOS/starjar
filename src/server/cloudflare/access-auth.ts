@@ -6,12 +6,14 @@ import {
   type JWTVerifyGetKey,
 } from "jose";
 import {
-  MemberEmailDirectory,
   parseMemberSlot,
   type AuthenticatedMember,
 } from "../../shared/domain/household/member-slot";
+import { parseMemberEmail } from "../../shared/domain/jars/jar";
+import type { AuthIdentity } from "../use-cases/members";
 
 export interface AuthEnvConfig {
+  readonly ADMIN_EMAIL?: string;
   readonly MEMBER_A_EMAIL?: string;
   readonly MEMBER_B_EMAIL?: string;
   readonly CF_ACCESS_TEAM_DOMAIN?: string;
@@ -87,18 +89,30 @@ export class AccessJwtAuthenticator {
     this.#nowSeconds = options.nowSeconds ?? (() => Math.floor(Date.now() / 1000));
   }
 
-  public async authenticate(
-    request: Request,
-    env: AuthEnvConfig,
-  ): Promise<AuthenticatedMember | null> {
+  public async resolveIdentity(request: Request, env: AuthEnvConfig): Promise<AuthIdentity | null> {
     if (env.DEV_AUTH_BYPASS === "true") {
-      const urlMember = new URL(request.url).searchParams.get("devMember");
-      const rawValue = request.headers.get("X-Dev-Member") ?? urlMember;
-      if (rawValue === null || rawValue.trim() === "") {
-        return { slot: "member_a", devMode: true };
+      const url = new URL(request.url);
+      const rawEmail =
+        request.headers.get("X-Dev-Member-Email") ?? url.searchParams.get("devMemberEmail");
+      if (rawEmail !== null && rawEmail.trim() !== "") {
+        const parsed = parseMemberEmail(rawEmail);
+        return parsed !== null ? { kind: "email", email: parsed, devMode: true } : null;
       }
-      const parsedSlot = parseMemberSlot(rawValue.trim());
-      return parsedSlot === null ? null : { slot: parsedSlot, devMode: true };
+
+      const rawMemberId =
+        request.headers.get("X-Dev-Member-Id") ?? url.searchParams.get("devMemberId");
+      if (rawMemberId !== null && rawMemberId.trim() !== "") {
+        return { kind: "member_id", memberId: rawMemberId.trim(), devMode: true };
+      }
+
+      const rawSlot = request.headers.get("X-Dev-Member") ?? url.searchParams.get("devMember");
+      if (rawSlot === null || rawSlot.trim() === "") {
+        return { kind: "member_id", memberId: "member_a", devMode: true };
+      }
+      const parsedSlot = parseMemberSlot(rawSlot.trim());
+      return parsedSlot === null
+        ? null
+        : { kind: "member_id", memberId: parsedSlot, devMode: true };
     }
 
     const token = request.headers.get("Cf-Access-Jwt-Assertion")?.trim();
@@ -106,25 +120,13 @@ export class AccessJwtAuthenticator {
       return null;
     }
 
-    const { MEMBER_A_EMAIL, MEMBER_B_EMAIL, CF_ACCESS_TEAM_DOMAIN, CF_ACCESS_AUD } = env;
-    if (
-      MEMBER_A_EMAIL === undefined ||
-      MEMBER_B_EMAIL === undefined ||
-      CF_ACCESS_TEAM_DOMAIN === undefined ||
-      CF_ACCESS_AUD === undefined
-    ) {
+    const { CF_ACCESS_TEAM_DOMAIN, CF_ACCESS_AUD } = env;
+    if (CF_ACCESS_TEAM_DOMAIN === undefined || CF_ACCESS_AUD === undefined) {
       return null;
     }
 
     const teamDomain = normalizeTeamDomain(CF_ACCESS_TEAM_DOMAIN);
     if (teamDomain.length === 0 || CF_ACCESS_AUD.trim().length === 0) {
-      return null;
-    }
-
-    let directory: MemberEmailDirectory;
-    try {
-      directory = MemberEmailDirectory.create(MEMBER_A_EMAIL, MEMBER_B_EMAIL);
-    } catch (_error) {
       return null;
     }
 
@@ -139,11 +141,102 @@ export class AccessJwtAuthenticator {
       if (typeof email !== "string") {
         return null;
       }
-      const slot = directory.resolveSlot(email);
-      return slot === null ? null : { slot, devMode: false };
+      const parsedEmail = parseMemberEmail(email);
+      if (parsedEmail === null) {
+        return null;
+      }
+      return {
+        kind: "email",
+        email: parsedEmail,
+        devMode: false,
+      };
     } catch (_error) {
       return null;
     }
+  }
+
+  public resolveEnvFallbackMember(
+    identity: AuthIdentity,
+    env: AuthEnvConfig,
+  ): AuthenticatedMember | null {
+    if (identity.devMode) {
+      if (identity.kind === "member_id") {
+        const slot = parseMemberSlot(identity.memberId);
+        if (slot === null) {
+          return null;
+        }
+        return {
+          slot,
+          devMode: true,
+          memberId: slot,
+          email: slot === "member_a" ? "member-a@dev.local" : "member-b@dev.local",
+          isAdmin: slot === "member_a",
+          canCreateJars: slot === "member_a",
+        };
+      }
+      if (identity.email === "member-a@dev.local") {
+        return {
+          slot: "member_a",
+          devMode: true,
+          memberId: "member_a",
+          email: "member-a@dev.local",
+          isAdmin: true,
+          canCreateJars: true,
+        };
+      }
+      if (identity.email === "member-b@dev.local") {
+        return {
+          slot: "member_b",
+          devMode: true,
+          memberId: "member_b",
+          email: "member-b@dev.local",
+          isAdmin: false,
+          canCreateJars: false,
+        };
+      }
+      return null;
+    }
+
+    if (identity.kind !== "email") {
+      return null;
+    }
+
+    const adminEmail = parseMemberEmail(env.ADMIN_EMAIL ?? "");
+    const memberAEmail = parseMemberEmail(env.MEMBER_A_EMAIL ?? "");
+    const memberBEmail = parseMemberEmail(env.MEMBER_B_EMAIL ?? "");
+
+    if (memberAEmail !== null && identity.email === memberAEmail) {
+      const hasDistinctAdmin = adminEmail !== null && adminEmail !== memberAEmail;
+      return {
+        slot: "member_a",
+        devMode: false,
+        memberId: "member_a",
+        email: identity.email,
+        isAdmin: !hasDistinctAdmin,
+        canCreateJars: true,
+      };
+    }
+    if (memberBEmail !== null && identity.email === memberBEmail) {
+      return {
+        slot: "member_b",
+        devMode: false,
+        memberId: "member_b",
+        email: identity.email,
+        isAdmin: false,
+        canCreateJars: false,
+      };
+    }
+    if (adminEmail !== null && identity.email === adminEmail) {
+      return {
+        slot: "member_a",
+        devMode: false,
+        memberId: memberAEmail !== null ? "member_admin" : "member_a",
+        email: identity.email,
+        isAdmin: true,
+        canCreateJars: true,
+      };
+    }
+    return null;
   }
 
   #getResolver(teamDomain: string): JWTVerifyGetKey {

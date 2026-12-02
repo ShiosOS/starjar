@@ -5,6 +5,13 @@ import type {
 } from "../../shared/domain/activity/activity-entry";
 import type { Household } from "../../shared/domain/household/household";
 import type { MemberSlot } from "../../shared/domain/household/member-slot";
+import type {
+  InstanceMember,
+  JarMember,
+  JarSnapshot,
+  JarSummary,
+  MemberId,
+} from "../../shared/domain/jars/jar";
 import type { Makeup } from "../../shared/domain/makeups/makeup";
 import type { PushSubscriptionRecord } from "../../shared/domain/notifications/notification-event";
 import type { Quest } from "../../shared/domain/quests/quest";
@@ -63,4 +70,26 @@ export interface HouseholdRepository {
 
 export interface HouseholdUnitOfWork {
   run<T>(work: (repository: HouseholdRepository) => T): T;
+}
+
+export interface MultiJarRepository {
+  listMembers(includeRevoked: boolean): readonly InstanceMember[];
+  getMemberById(id: MemberId): InstanceMember | null;
+  getMemberByEmail(email: string): InstanceMember | null;
+  saveMember(member: InstanceMember): void;
+  countActiveAdmins(): number;
+  listJarsForMember(memberId: MemberId): readonly JarSummary[];
+  getJar(jarId: string): JarSnapshot | null;
+  saveJar(jar: JarSnapshot): void;
+  deleteJar(jarId: string): boolean;
+  listJarMembers(jarId: string): readonly JarMember[];
+  getJarMember(jarId: string, memberId: MemberId): JarMember | null;
+  saveJarMember(member: JarMember): void;
+  deleteJarMember(jarId: string, memberId: MemberId): boolean;
+  swapJarOwnerAndEarner(jarId: string, nowMs: number): void;
+}
+
+export interface MultiJarUnitOfWork extends HouseholdUnitOfWork {
+  runMultiJar<T>(work: (repository: MultiJarRepository) => T): T;
+  forJar(jarId: string, actorMemberId?: MemberId): HouseholdUnitOfWork;
 }
