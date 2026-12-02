@@ -10,7 +10,16 @@ import {
 } from "../../shared/domain/activity/weekly-recap";
 import {
   DEFAULT_PRIVACY_LOCK_CONFIG,
+  MAX_LOCAL_CUSTOM_THEMES,
+  resolveActiveTheme,
+  resolveBuiltInThemeDefinition,
+  themePreferenceFromSelection,
+  validateCustomThemePayload,
+  type ActiveThemeSelection,
+  type CustomThemeScope,
   type PrivacyLockConfig,
+  type SavedCustomTheme,
+  type ThemeDefinition,
   type ThemePreference,
 } from "../../shared/domain/device/device-preferences";
 import {
@@ -71,6 +80,7 @@ import {
   type QueuedOfflineMutation,
   type RewardDraftInput,
   type RuleSlipInput,
+  type SaveCustomThemeInput,
   type SyncConflictItem,
   type SyncStateDto,
   type ThemePreferencesPort,
@@ -95,6 +105,7 @@ import {
   redemptionAad,
   rewardPayloadAad,
   rulePayloadAad,
+  themePayloadAad,
 } from "./workspace-codec";
 
 const DEFAULT_ACTIVITY_LIMIT = 30;
@@ -136,6 +147,10 @@ export interface AppStateSnapshot {
   readonly replayingQueue: boolean;
   readonly appVersion: string;
   readonly theme: ThemePreference;
+  readonly activeThemeSelection: ActiveThemeSelection;
+  readonly resolvedTheme: ThemeDefinition;
+  readonly localCustomThemes: readonly SavedCustomTheme[];
+  readonly sharedCustomThemes: readonly SavedCustomTheme[];
   readonly privacyLockConfig: PrivacyLockConfig;
   readonly privacyLockBusy: boolean;
   readonly isLocked: boolean;
@@ -216,7 +231,10 @@ export interface AppController {
   }): Promise<void>;
   removePushSubscription(endpoint: string): Promise<void>;
   sendTestPush(): Promise<PushDispatchResult>;
-  updateTheme(preference: ThemePreference): void;
+  selectBuiltInTheme(preference: ThemePreference): void;
+  selectCustomTheme(scope: CustomThemeScope, themeId: string): void;
+  saveCustomTheme(input: SaveCustomThemeInput): Promise<boolean>;
+  deleteCustomTheme(scope: CustomThemeScope, themeId: string): Promise<boolean>;
   enablePin(pin: string, blurOnBackground: boolean): Promise<void>;
   disablePin(): Promise<void>;
   setBlurOnBackground(enabled: boolean): Promise<void>;
@@ -253,6 +271,7 @@ const EMPTY_COLLECTIONS: Pick<
   | "makeupItems"
   | "rewardItems"
   | "redemptionItems"
+  | "sharedCustomThemes"
 > = {
   activityItems: [],
   activityHasMore: false,
@@ -261,6 +280,7 @@ const EMPTY_COLLECTIONS: Pick<
   makeupItems: [],
   rewardItems: [],
   redemptionItems: [],
+  sharedCustomThemes: [],
 };
 
 const EMPTY_WEEKLY_RECAP: WeeklyRecapSummary = {
@@ -299,6 +319,23 @@ export function createAppController(deps: AppControllerDeps): AppController {
   let isReplaying = false;
   let inFlightReversalTargetId: string | null = null;
 
+  const initialLocalThemes = deps.themeStore.loadLocalThemes();
+  const initialStoredSelection = deps.themeStore.loadSelection();
+  const initialFallbackPref = deps.themeStore.load();
+  const initialResolved =
+    initialStoredSelection.kind === "custom" && initialStoredSelection.scope === "household"
+      ? {
+          selection: initialStoredSelection,
+          definition: resolveBuiltInThemeDefinition(initialFallbackPref),
+          fellBack: false,
+        }
+      : resolveActiveTheme({
+          selection: initialStoredSelection,
+          localThemes: initialLocalThemes,
+          sharedThemes: [],
+          fallbackMode: initialFallbackPref.mode,
+        });
+
   let state: AppStateSnapshot = {
     member: null,
     session: null,
@@ -315,7 +352,10 @@ export function createAppController(deps: AppControllerDeps): AppController {
     syncConflicts: [],
     replayingQueue: false,
     appVersion: deps.platform.getAppVersion(),
-    theme: deps.themeStore.load(),
+    theme: themePreferenceFromSelection(initialResolved.selection, initialResolved.definition),
+    activeThemeSelection: initialResolved.selection,
+    resolvedTheme: initialResolved.definition,
+    localCustomThemes: initialLocalThemes,
     privacyLockConfig: DEFAULT_PRIVACY_LOCK_CONFIG,
     privacyLockBusy: false,
     isLocked: false,
@@ -348,6 +388,44 @@ export function createAppController(deps: AppControllerDeps): AppController {
     for (const listener of listeners) {
       listener(state);
     }
+  }
+
+  function applyReconciledTheme(
+    selection: ActiveThemeSelection,
+    localThemes: readonly SavedCustomTheme[],
+    sharedThemes: readonly SavedCustomTheme[],
+  ): Pick<AppStateSnapshot, "activeThemeSelection" | "resolvedTheme" | "theme"> {
+    const resolved = resolveActiveTheme({
+      selection,
+      localThemes,
+      sharedThemes,
+      fallbackMode: state.resolvedTheme.mode,
+    });
+    if (resolved.fellBack) {
+      deps.themeStore.saveSelection(resolved.selection);
+    }
+    deps.themeStore.applyDefinition(resolved.definition);
+    return {
+      activeThemeSelection: resolved.selection,
+      resolvedTheme: resolved.definition,
+      theme: themePreferenceFromSelection(resolved.selection, resolved.definition),
+    };
+  }
+
+  function applyBuiltInTheme(preference: ThemePreference): void {
+    const selection: ActiveThemeSelection = {
+      kind: "builtin",
+      preset: preference.preset,
+      mode: preference.mode,
+    };
+    const definition = resolveBuiltInThemeDefinition(preference);
+    deps.themeStore.saveSelection(selection);
+    deps.themeStore.applyDefinition(definition);
+    setState({
+      activeThemeSelection: selection,
+      resolvedTheme: definition,
+      theme: preference,
+    });
   }
 
   function setQueueState(items: readonly QueuedOfflineMutation[]): void {
@@ -599,6 +677,8 @@ export function createAppController(deps: AppControllerDeps): AppController {
         rewards: state.rewardItems,
         redemptions: state.redemptionItems,
         activity: state.activityItems,
+        localCustomThemes: state.localCustomThemes,
+        sharedCustomThemes: state.sharedCustomThemes,
         cachedAt: now,
       });
       setState({ cachedAt: now });
@@ -624,6 +704,12 @@ export function createAppController(deps: AppControllerDeps): AppController {
     const queued = await deps.offlineQueue.load(scope, rawKey);
     currentRawKey = rawKey;
     setQueueState(queued);
+    const localThemes =
+      state.localCustomThemes.length > 0
+        ? state.localCustomThemes
+        : (snapshot.localCustomThemes ?? []);
+    const sharedThemes = snapshot.sharedCustomThemes ?? [];
+    const themePatch = applyReconciledTheme(state.activeThemeSelection, localThemes, sharedThemes);
     setState({
       member: snapshot.member,
       session: {
@@ -638,6 +724,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
       redemptionItems: snapshot.redemptions,
       activityItems: snapshot.activity,
       activityHasMore: false,
+      localCustomThemes: localThemes,
+      sharedCustomThemes: sharedThemes,
+      ...themePatch,
       cachedAt: snapshot.cachedAt,
       isOffline: true,
       liveConnected: false,
@@ -656,20 +745,29 @@ export function createAppController(deps: AppControllerDeps): AppController {
     readonly rewardItems: readonly DecryptedRewardItem[];
     readonly redemptionItems: readonly DecryptedRedemptionItem[];
     readonly activityItems: readonly DecryptedActivityItem[];
+    readonly sharedCustomThemes: readonly SavedCustomTheme[];
     readonly activityHasMore: boolean;
   }> {
     const visibleRewards = includeInactiveRewards
       ? syncDto.rewards
       : syncDto.rewards.filter((reward) => reward.active);
-    const [questItems, ruleItems, makeupItems, rewardItems, redemptionItems, activityItems] =
-      await Promise.all([
-        codec.decryptQuests(rawKey, syncDto.quests),
-        codec.decryptHouseRules(rawKey, syncDto.rules),
-        codec.decryptMakeups(rawKey, syncDto.makeups),
-        codec.decryptRewards(rawKey, visibleRewards),
-        codec.decryptRedemptions(rawKey, syncDto.redemptions),
-        codec.decryptActivityEntries(rawKey, syncDto.activity.entries),
-      ]);
+    const [
+      questItems,
+      ruleItems,
+      makeupItems,
+      rewardItems,
+      redemptionItems,
+      activityItems,
+      sharedCustomThemes,
+    ] = await Promise.all([
+      codec.decryptQuests(rawKey, syncDto.quests),
+      codec.decryptHouseRules(rawKey, syncDto.rules),
+      codec.decryptMakeups(rawKey, syncDto.makeups),
+      codec.decryptRewards(rawKey, visibleRewards),
+      codec.decryptRedemptions(rawKey, syncDto.redemptions),
+      codec.decryptActivityEntries(rawKey, syncDto.activity.entries),
+      codec.decryptCustomThemes(rawKey, syncDto.themes),
+    ]);
     return {
       questItems,
       ruleItems,
@@ -677,6 +775,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       rewardItems,
       redemptionItems,
       activityItems,
+      sharedCustomThemes,
       activityHasMore: syncDto.activity.hasMore,
     };
   }
@@ -697,12 +796,16 @@ export function createAppController(deps: AppControllerDeps): AppController {
     if (!syncDto.initialized) {
       currentRawKey = null;
       setQueueState([]);
+      const themePatch = options.clearCollectionsWhenNotReady
+        ? applyReconciledTheme(state.activeThemeSelection, state.localCustomThemes, [])
+        : {};
       setState({
         member,
         session: { kind: "uninitialized" },
         isOffline: false,
         undoableAdjustment: null,
         ...(options.clearCollectionsWhenNotReady ? EMPTY_COLLECTIONS : {}),
+        ...themePatch,
       });
       return;
     }
@@ -808,6 +911,11 @@ export function createAppController(deps: AppControllerDeps): AppController {
           : baseWorkspace;
 
       currentRawKey = storedKey;
+      const themePatch = applyReconciledTheme(
+        state.activeThemeSelection,
+        state.localCustomThemes,
+        collections.sharedCustomThemes,
+      );
       setState({
         member,
         session: {
@@ -823,7 +931,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
         rewardItems: overlaid.rewardItems,
         redemptionItems: overlaid.redemptionItems,
         activityItems: overlaid.activityItems,
+        sharedCustomThemes: collections.sharedCustomThemes,
         activityHasMore: collections.activityHasMore,
+        ...themePatch,
       });
       await persistOfflineCache();
     } finally {
@@ -883,9 +993,15 @@ export function createAppController(deps: AppControllerDeps): AppController {
               profile: state.session.profile,
             }
           : state.session;
+      const themePatch = applyReconciledTheme(
+        state.activeThemeSelection,
+        state.localCustomThemes,
+        collections.sharedCustomThemes,
+      );
       setState({
         session: nextSession,
         ...collections,
+        ...themePatch,
       });
       await persistOfflineCache();
       return true;
@@ -1077,7 +1193,10 @@ export function createAppController(deps: AppControllerDeps): AppController {
     },
 
     async start(): Promise<void> {
-      deps.themeStore.apply(state.theme);
+      if (initialResolved.fellBack) {
+        deps.themeStore.saveSelection(state.activeThemeSelection);
+      }
+      deps.themeStore.applyDefinition(state.resolvedTheme);
       const lockCfg = await deps.privacyLockService.loadConfig();
       setState({
         privacyLockConfig: lockCfg,
@@ -1253,6 +1372,23 @@ export function createAppController(deps: AppControllerDeps): AppController {
           note: item.note,
           createdAt: item.entry.createdAt,
         })),
+        themes: {
+          local: state.localCustomThemes.map((item) => ({
+            id: item.id,
+            name: item.payload.name,
+            definition: item.payload.definition,
+            createdAt: item.createdAt,
+            updatedAt: item.updatedAt,
+          })),
+          household: state.sharedCustomThemes.map((item) => ({
+            id: item.id,
+            name: item.payload.name,
+            definition: item.payload.definition,
+            createdBy: item.createdBy,
+            createdAt: item.createdAt,
+            updatedAt: item.updatedAt,
+          })),
+        },
       };
       return JSON.stringify(exportPayload, null, 2);
     },
@@ -2698,10 +2834,277 @@ export function createAppController(deps: AppControllerDeps): AppController {
       return push.sendTestPush(currentRawKey, state.session.profile);
     },
 
-    updateTheme(preference: ThemePreference): void {
-      setState({ theme: preference });
-      deps.themeStore.save(preference);
-      deps.themeStore.apply(preference);
+    selectBuiltInTheme(preference: ThemePreference): void {
+      applyBuiltInTheme(preference);
+    },
+
+    selectCustomTheme(scope: CustomThemeScope, themeId: string): void {
+      const pool = scope === "local" ? state.localCustomThemes : state.sharedCustomThemes;
+      const match = pool.find((item) => item.id === themeId);
+      if (match === undefined) {
+        const themePatch = applyReconciledTheme(
+          state.activeThemeSelection,
+          state.localCustomThemes,
+          state.sharedCustomThemes,
+        );
+        setState(themePatch);
+        return;
+      }
+      const selection: ActiveThemeSelection = { kind: "custom", scope, themeId };
+      const definition = match.payload.definition;
+      deps.themeStore.saveSelection(selection);
+      deps.themeStore.applyDefinition(definition);
+      setState({
+        activeThemeSelection: selection,
+        resolvedTheme: definition,
+        theme: themePreferenceFromSelection(selection, definition),
+      });
+    },
+
+    async saveCustomTheme(input: SaveCustomThemeInput): Promise<boolean> {
+      setState({ errorMessage: null, savedNotice: null });
+      let validated;
+      try {
+        validated = validateCustomThemePayload(input.payload);
+      } catch (error) {
+        setState({ errorMessage: errorText(error, "Theme details are invalid.") });
+        return false;
+      }
+
+      const previousScope = input.previousScope ?? (input.id !== null ? input.scope : undefined);
+
+      if (input.scope === "local") {
+        const isMovingFromHousehold = input.id !== null && previousScope === "household";
+        if (isMovingFromHousehold) {
+          if (state.session?.kind !== "ready" || currentRawKey === null) {
+            return false;
+          }
+          if (state.isOffline || !deps.onlineStatus.isOnline()) {
+            setState({
+              errorMessage:
+                "Moving a household theme to this device requires an internet connection.",
+            });
+            return false;
+          }
+        }
+
+        const now = nowFn();
+        const targetId = input.id ?? deps.createId();
+        const existingLocal = state.localCustomThemes.find((item) => item.id === targetId);
+        if (
+          existingLocal === undefined &&
+          state.localCustomThemes.length >= MAX_LOCAL_CUSTOM_THEMES
+        ) {
+          setState({
+            errorMessage: `This device can store at most ${MAX_LOCAL_CUSTOM_THEMES} local themes.`,
+          });
+          return false;
+        }
+
+        let nextShared = state.sharedCustomThemes;
+        let nextSession = state.session;
+
+        if (isMovingFromHousehold && state.session?.kind === "ready") {
+          const movingId = input.id;
+          const household = state.session.household;
+          const profile = state.session.profile;
+          nextEpoch();
+          setState({ busy: true, errorMessage: null });
+          try {
+            const deleted = await deps.api.deleteCustomTheme(movingId, deps.createId());
+            nextShared = state.sharedCustomThemes.filter((item) => item.id !== movingId);
+            nextSession = {
+              kind: "ready",
+              household: { ...household, version: deleted.version },
+              profile,
+            };
+          } catch (error) {
+            setState({ errorMessage: errorText(error, "Failed to move theme to this device.") });
+            return false;
+          } finally {
+            setState({ busy: false });
+          }
+        }
+
+        const savedLocal: SavedCustomTheme = {
+          id: targetId,
+          scope: "local",
+          payload: validated,
+          createdBy: null,
+          createdAt: existingLocal?.createdAt ?? now,
+          updatedAt: now,
+        };
+        const nextLocal: readonly SavedCustomTheme[] =
+          existingLocal !== undefined
+            ? state.localCustomThemes.map((item) => (item.id === targetId ? savedLocal : item))
+            : [...state.localCustomThemes, savedLocal];
+
+        const selection: ActiveThemeSelection = {
+          kind: "custom",
+          scope: "local",
+          themeId: targetId,
+        };
+        deps.themeStore.saveLocalThemes(nextLocal);
+        deps.themeStore.saveSelection(selection);
+        deps.themeStore.applyDefinition(validated.definition);
+
+        setState({
+          session: nextSession,
+          localCustomThemes: nextLocal,
+          sharedCustomThemes: nextShared,
+          activeThemeSelection: selection,
+          resolvedTheme: validated.definition,
+          theme: themePreferenceFromSelection(selection, validated.definition),
+          savedNotice: "Theme saved.",
+        });
+        await persistOfflineCache();
+        return true;
+      }
+
+      if (state.session?.kind !== "ready" || currentRawKey === null) {
+        return false;
+      }
+      if (state.isOffline || !deps.onlineStatus.isOnline()) {
+        setState({ errorMessage: "Saving a household theme requires an internet connection." });
+        return false;
+      }
+
+      const rawKey = currentRawKey;
+      const household = state.session.household;
+      const profile = state.session.profile;
+      const isMovingFromLocal = input.id !== null && previousScope === "local";
+      const isUpdateOnServer = input.id !== null && !isMovingFromLocal;
+      const targetId = isUpdateOnServer ? input.id : deps.createId();
+
+      nextEpoch();
+      setState({ busy: true, errorMessage: null });
+      try {
+        const encryptedPayload = await deps.cipher.encryptJson(
+          rawKey,
+          themePayloadAad(targetId),
+          validated,
+        );
+        const result = isUpdateOnServer
+          ? await deps.api.updateCustomTheme(targetId, {
+              encryptedPayload,
+              idempotencyKey: deps.createId(),
+            })
+          : await deps.api.createCustomTheme({
+              id: targetId,
+              encryptedPayload,
+              idempotencyKey: deps.createId(),
+            });
+
+        const savedShared: SavedCustomTheme = {
+          id: result.theme.id,
+          scope: "household",
+          payload: validated,
+          createdBy: result.theme.createdBy,
+          createdAt: result.theme.createdAt,
+          updatedAt: result.theme.updatedAt,
+        };
+
+        const existsInShared = state.sharedCustomThemes.some((item) => item.id === savedShared.id);
+        const nextShared: readonly SavedCustomTheme[] = existsInShared
+          ? state.sharedCustomThemes.map((item) =>
+              item.id === savedShared.id ? savedShared : item,
+            )
+          : [...state.sharedCustomThemes, savedShared];
+
+        let nextLocal = state.localCustomThemes;
+        if (isMovingFromLocal) {
+          const movedLocalId = input.id;
+          nextLocal = state.localCustomThemes.filter((item) => item.id !== movedLocalId);
+          deps.themeStore.saveLocalThemes(nextLocal);
+        }
+
+        const selection: ActiveThemeSelection = {
+          kind: "custom",
+          scope: "household",
+          themeId: savedShared.id,
+        };
+        deps.themeStore.saveSelection(selection);
+        deps.themeStore.applyDefinition(validated.definition);
+
+        setState({
+          session: {
+            kind: "ready",
+            household: { ...household, version: result.version },
+            profile,
+          },
+          localCustomThemes: nextLocal,
+          sharedCustomThemes: nextShared,
+          activeThemeSelection: selection,
+          resolvedTheme: validated.definition,
+          theme: themePreferenceFromSelection(selection, validated.definition),
+          savedNotice: "Theme saved.",
+        });
+        await persistOfflineCache();
+        return true;
+      } catch (error) {
+        setState({ errorMessage: errorText(error, "Failed to save custom theme.") });
+        return false;
+      } finally {
+        setState({ busy: false });
+      }
+    },
+
+    async deleteCustomTheme(scope: CustomThemeScope, themeId: string): Promise<boolean> {
+      setState({ errorMessage: null, savedNotice: null });
+
+      if (scope === "local") {
+        const nextLocal = state.localCustomThemes.filter((item) => item.id !== themeId);
+        deps.themeStore.saveLocalThemes(nextLocal);
+        const themePatch = applyReconciledTheme(
+          state.activeThemeSelection,
+          nextLocal,
+          state.sharedCustomThemes,
+        );
+        setState({
+          localCustomThemes: nextLocal,
+          ...themePatch,
+        });
+        await persistOfflineCache();
+        return true;
+      }
+
+      if (state.session?.kind !== "ready" || currentRawKey === null) {
+        return false;
+      }
+      if (state.isOffline || !deps.onlineStatus.isOnline()) {
+        setState({ errorMessage: "Deleting a household theme requires an internet connection." });
+        return false;
+      }
+
+      const household = state.session.household;
+      const profile = state.session.profile;
+      nextEpoch();
+      setState({ busy: true, errorMessage: null });
+      try {
+        const result = await deps.api.deleteCustomTheme(themeId, deps.createId());
+        const nextShared = state.sharedCustomThemes.filter((item) => item.id !== themeId);
+        const themePatch = applyReconciledTheme(
+          state.activeThemeSelection,
+          state.localCustomThemes,
+          nextShared,
+        );
+        setState({
+          session: {
+            kind: "ready",
+            household: { ...household, version: result.version },
+            profile,
+          },
+          sharedCustomThemes: nextShared,
+          ...themePatch,
+        });
+        await persistOfflineCache();
+        return true;
+      } catch (error) {
+        setState({ errorMessage: errorText(error, "Failed to delete custom theme.") });
+        return false;
+      } finally {
+        setState({ busy: false });
+      }
     },
 
     async enablePin(pin: string, blurOnBackground: boolean): Promise<void> {

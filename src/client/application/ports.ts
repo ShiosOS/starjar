@@ -5,7 +5,12 @@ import type {
   PointAdjustmentKind,
 } from "../../shared/domain/activity/activity-entry";
 import type {
+  ActiveThemeSelection,
+  CustomThemePayload,
+  CustomThemeScope,
   PrivacyLockConfig,
+  SavedCustomTheme,
+  ThemeDefinition,
   ThemePreference,
 } from "../../shared/domain/device/device-preferences";
 import type {
@@ -27,6 +32,7 @@ import type { RecurrenceSchedule } from "../../shared/domain/quests/recurrence";
 import type { RedemptionSnapshot } from "../../shared/domain/rewards/redemption";
 import type { RewardPayload, RewardSnapshot } from "../../shared/domain/rewards/reward";
 import type { HouseRulePayload, HouseRuleSnapshot } from "../../shared/domain/rules/house-rule";
+import type { CustomThemeSnapshot } from "../../shared/domain/themes/custom-theme";
 
 export type { SyncStateDto };
 
@@ -105,6 +111,16 @@ export interface RedemptionActionResponseDto {
   readonly reward: RewardSnapshot | null;
   readonly redemption: RedemptionSnapshot;
   readonly entry: ActivityEntry | null;
+}
+
+export interface CustomThemeMutationDto {
+  readonly theme: CustomThemeSnapshot;
+  readonly version: number;
+}
+
+export interface DeleteCustomThemeDto {
+  readonly deleted: boolean;
+  readonly version: number;
 }
 
 export interface PushConfigDto {
@@ -317,6 +333,19 @@ export interface ClientApiPort {
       readonly idempotencyKey: string;
     },
   ): Promise<RedemptionActionResponseDto>;
+  createCustomTheme(request: {
+    readonly id: string;
+    readonly encryptedPayload: CipherEnvelope;
+    readonly idempotencyKey: string;
+  }): Promise<CustomThemeMutationDto>;
+  updateCustomTheme(
+    themeId: string,
+    request: {
+      readonly encryptedPayload: CipherEnvelope;
+      readonly idempotencyKey: string;
+    },
+  ): Promise<CustomThemeMutationDto>;
+  deleteCustomTheme(themeId: string, idempotencyKey: string): Promise<DeleteCustomThemeDto>;
   getPushConfig(): Promise<PushConfigDto>;
   listPushSubscriptions(): Promise<readonly PushSubscriptionRecord[]>;
   savePushSubscription(request: SavePushSubscriptionRequest): Promise<PushSubscriptionRecord>;
@@ -427,6 +456,13 @@ export interface RewardDraftInput {
   readonly active: boolean;
 }
 
+export interface SaveCustomThemeInput {
+  readonly id: string | null;
+  readonly scope: CustomThemeScope;
+  readonly previousScope?: CustomThemeScope;
+  readonly payload: CustomThemePayload;
+}
+
 export interface OfflineWorkspaceSnapshot {
   readonly member: AuthenticatedMember;
   readonly household: HouseholdSnapshot;
@@ -437,6 +473,8 @@ export interface OfflineWorkspaceSnapshot {
   readonly rewards: readonly DecryptedRewardItem[];
   readonly redemptions: readonly DecryptedRedemptionItem[];
   readonly activity: readonly DecryptedActivityItem[];
+  readonly localCustomThemes?: readonly SavedCustomTheme[];
+  readonly sharedCustomThemes?: readonly SavedCustomTheme[];
   readonly cachedAt: number;
 }
 
@@ -457,6 +495,11 @@ export interface ThemePreferencesPort {
   load(): ThemePreference;
   save(preference: ThemePreference): void;
   apply(preference: ThemePreference): void;
+  loadSelection(): ActiveThemeSelection;
+  saveSelection(selection: ActiveThemeSelection): void;
+  loadLocalThemes(): readonly SavedCustomTheme[];
+  saveLocalThemes(themes: readonly SavedCustomTheme[]): void;
+  applyDefinition(definition: ThemeDefinition): void;
 }
 
 export interface PrivacyLockPort {

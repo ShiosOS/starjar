@@ -2,7 +2,10 @@
 import { AlertTriangle, RotateCcw, Settings, X } from "@lucide/vue";
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import type { PointAdjustmentKind } from "../../../shared/domain/activity/activity-entry";
-import { resolveBuiltInThemeDefinition } from "../../../shared/domain/device/device-preferences";
+import type {
+  CustomThemeScope,
+  SavedCustomTheme,
+} from "../../../shared/domain/device/device-preferences";
 import type {
   HouseholdProfile,
   RoleSwapBalanceMode,
@@ -22,6 +25,7 @@ import type {
   QuestDraftInput,
   RewardDraftInput,
   RuleSlipInput,
+  SaveCustomThemeInput,
 } from "../../application/ports";
 import BalanceHeader from "../components/BalanceHeader.vue";
 import BottomTabBar from "../components/BottomTabBar.vue";
@@ -41,6 +45,7 @@ import RewardFormSheet from "../components/RewardFormSheet.vue";
 import RoleSwapSheet from "../components/RoleSwapSheet.vue";
 import RuleFormSheet from "../components/RuleFormSheet.vue";
 import RuleSlipSheet from "../components/RuleSlipSheet.vue";
+import ThemeEditorSheet from "../components/ThemeEditorSheet.vue";
 import AppButton from "../components/ui/AppButton.vue";
 import AppCard from "../components/ui/AppCard.vue";
 import ActivityPage from "../pages/ActivityPage.vue";
@@ -62,8 +67,6 @@ const { controller, state } = provideAppController({
   browserPush: props.browserPush,
   qrDecoder: props.qrDecoder,
 });
-
-const activeThemeDefinition = computed(() => resolveBuiltInThemeDefinition(state.value.theme));
 
 const pinnedGoal = computed<DecryptedRewardItem | null>(() => {
   if (state.value.session?.kind !== "ready") {
@@ -119,6 +122,11 @@ type ActiveSheetInput =
       readonly kind: "redemption_resolve";
       readonly mode: "fulfill" | "refund";
       readonly item: DecryptedRedemptionItem;
+    }
+  | {
+      readonly kind: "theme_editor";
+      readonly editing: SavedCustomTheme | null;
+      readonly remixing: SavedCustomTheme | null;
     };
 
 type ActiveSheet = ActiveSheetInput & { readonly key: number };
@@ -290,6 +298,23 @@ async function handleResolveRedemption(payload: {
   }
 }
 
+async function handleSaveCustomTheme(input: SaveCustomThemeInput): Promise<void> {
+  const ok = await controller.saveCustomTheme(input);
+  if (ok) {
+    closeActiveSheet();
+  }
+}
+
+async function handleDeleteCustomTheme(payload: {
+  scope: CustomThemeScope;
+  themeId: string;
+}): Promise<void> {
+  const ok = await controller.deleteCustomTheme(payload.scope, payload.themeId);
+  if (ok && activeSheet.value?.kind === "theme_editor") {
+    closeActiveSheet();
+  }
+}
+
 const updateAvailable = ref(false);
 let unsubscribeUpdates: (() => void) | null = null;
 
@@ -357,7 +382,7 @@ onUnmounted(() => {
             <div
               class="flex h-10 w-10 items-center justify-center rounded-2xl bg-accent-soft text-warning shadow-md"
             >
-              <HeaderEmblem :emblem="activeThemeDefinition.headerEmblem" class="h-5 w-5" />
+              <HeaderEmblem :emblem="state.resolvedTheme.headerEmblem" class="h-5 w-5" />
             </div>
             <h1 class="text-lg font-semibold tracking-tight text-ink">Starjar</h1>
           </div>
@@ -588,17 +613,26 @@ onUnmounted(() => {
           :household="state.session.household"
           :profile="state.session.profile"
           :theme="state.theme"
+          :active-theme-selection="state.activeThemeSelection"
+          :local-custom-themes="state.localCustomThemes"
+          :shared-custom-themes="state.sharedCustomThemes"
           :privacy-lock-config="state.privacyLockConfig"
           :privacy-lock-busy="state.privacyLockBusy"
           :initially-show-pairing="state.justInitialized"
-          :busy="state.busy || state.isOffline"
+          :busy="state.busy"
+          :offline="state.isOffline"
           :error-message="state.errorMessage"
           :saved-notice="state.savedNotice"
           @save-profile="controller.updateProfile($event)"
           @toggle-pause="controller.setPauseMode($event)"
           @open-role-swap="openSheet({ kind: 'role_swap' })"
           @export-data="handleExportData"
-          @update-theme="controller.updateTheme($event)"
+          @update-theme="controller.selectBuiltInTheme($event)"
+          @select-custom-theme="controller.selectCustomTheme($event.scope, $event.themeId)"
+          @open-new-theme="openSheet({ kind: 'theme_editor', editing: null, remixing: null })"
+          @open-edit-theme="openSheet({ kind: 'theme_editor', editing: $event, remixing: null })"
+          @open-remix-theme="openSheet({ kind: 'theme_editor', editing: null, remixing: $event })"
+          @delete-custom-theme="handleDeleteCustomTheme($event)"
           @enable-pin="controller.enablePin($event.pin, $event.blurOnBackground)"
           @disable-pin="controller.disablePin()"
           @toggle-blur="controller.setBlurOnBackground($event)"
@@ -748,6 +782,22 @@ onUnmounted(() => {
           :error-message="state.errorMessage"
           @update:open="handleSheetOpenChange('redemption_resolve', $event)"
           @confirm="handleResolveRedemption"
+        />
+
+        <ThemeEditorSheet
+          v-else-if="activeSheet?.kind === 'theme_editor'"
+          :key="activeSheet.key"
+          :open="true"
+          :editing-theme="activeSheet.editing"
+          :remixing-theme="activeSheet.remixing"
+          :initial-mode="state.resolvedTheme.mode"
+          :profile="state.session.profile"
+          :busy="state.busy"
+          :offline="state.isOffline"
+          :error-message="state.errorMessage"
+          @update:open="handleSheetOpenChange('theme_editor', $event)"
+          @save="handleSaveCustomTheme"
+          @delete="handleDeleteCustomTheme"
         />
       </template>
     </div>

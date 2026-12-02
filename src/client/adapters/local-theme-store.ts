@@ -1,10 +1,15 @@
 import * as v from "valibot";
 import {
+  defaultActiveThemeSelectionForSystem,
   defaultThemePreferenceForSystem,
+  parseCustomThemePayload,
+  parseCustomThemeScope,
   parseThemeMode,
   parseThemePreset,
   resolveBuiltInThemeDefinition,
   resolveThemeColorMetaFromDefinition,
+  type ActiveThemeSelection,
+  type SavedCustomTheme,
   type ThemeDefinition,
   type ThemePaletteTokens,
   type ThemePreference,
@@ -12,11 +17,25 @@ import {
 import type { ThemePreferencesPort } from "../application/ports";
 
 const THEME_STORAGE_KEY = "starjar:theme-pref";
+const LOCAL_THEMES_STORAGE_KEY = "starjar:local-themes";
 
-const storedThemeSchema = v.object({
+const legacyStoredThemeSchema = v.object({
   preset: v.string(),
   mode: v.string(),
 });
+
+const storedSelectionSchema = v.variant("kind", [
+  v.object({
+    kind: v.literal("builtin"),
+    preset: v.string(),
+    mode: v.string(),
+  }),
+  v.object({
+    kind: v.literal("custom"),
+    themeId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+    scope: v.string(),
+  }),
+]);
 
 interface ThemeStorageLike {
   getItem(key: string): string | null;
@@ -163,54 +182,172 @@ export function applyThemeDefinition(
   }
 }
 
+function parseStoredSelection(raw: unknown): ActiveThemeSelection | null {
+  const structured = v.safeParse(storedSelectionSchema, raw);
+  if (structured.success) {
+    if (structured.output.kind === "builtin") {
+      const preset = parseThemePreset(structured.output.preset);
+      const mode = parseThemeMode(structured.output.mode);
+      if (preset !== null && mode !== null) {
+        return { kind: "builtin", preset, mode };
+      }
+      return null;
+    }
+    const scope = parseCustomThemeScope(structured.output.scope);
+    if (scope !== null) {
+      return { kind: "custom", themeId: structured.output.themeId, scope };
+    }
+    return null;
+  }
+
+  const legacy = v.safeParse(legacyStoredThemeSchema, raw);
+  if (legacy.success) {
+    const preset = parseThemePreset(legacy.output.preset);
+    const mode = parseThemeMode(legacy.output.mode);
+    if (preset !== null && mode !== null) {
+      return { kind: "builtin", preset, mode };
+    }
+  }
+  return null;
+}
+
+function parseStoredLocalThemes(raw: unknown): readonly SavedCustomTheme[] | null {
+  if (!Array.isArray(raw)) {
+    return null;
+  }
+  const themes: SavedCustomTheme[] = [];
+  for (const entry of raw) {
+    if (!isObjectRecord(entry)) {
+      continue;
+    }
+    const id = entry["id"];
+    const createdAt = entry["createdAt"];
+    const updatedAt = entry["updatedAt"];
+    if (
+      typeof id !== "string" ||
+      id.trim().length === 0 ||
+      typeof createdAt !== "number" ||
+      typeof updatedAt !== "number"
+    ) {
+      continue;
+    }
+    const payload = parseCustomThemePayload(entry["payload"]);
+    if (payload === null) {
+      continue;
+    }
+    themes.push({
+      id: id.trim(),
+      scope: "local",
+      payload,
+      createdBy: null,
+      createdAt,
+      updatedAt,
+    });
+  }
+  return themes;
+}
+
 export function createLocalThemeStore(options: LocalThemeStoreOptions = {}): ThemePreferencesPort {
   const storage = options.storage !== undefined ? options.storage : defaultStorage();
   const prefersDark = options.prefersDark ?? defaultPrefersDark;
   const resolveDoc = (): ThemeDocumentLike | null =>
     options.document !== undefined ? options.document : defaultDocument();
 
-  let memoryFallback: ThemePreference = defaultThemePreferenceForSystem(prefersDark());
+  let memorySelection: ActiveThemeSelection = defaultActiveThemeSelectionForSystem(prefersDark());
+  let memoryLocalThemes: readonly SavedCustomTheme[] = [];
+
+  function loadSelection(): ActiveThemeSelection {
+    if (storage === null) {
+      return memorySelection;
+    }
+    try {
+      const raw = storage.getItem(THEME_STORAGE_KEY);
+      if (raw === null) {
+        memorySelection = defaultActiveThemeSelectionForSystem(prefersDark());
+        return memorySelection;
+      }
+      const parsed = parseStoredSelection(JSON.parse(raw));
+      if (parsed === null) {
+        memorySelection = defaultActiveThemeSelectionForSystem(prefersDark());
+        return memorySelection;
+      }
+      memorySelection = parsed;
+      return memorySelection;
+    } catch (_error) {
+      return memorySelection;
+    }
+  }
+
+  function saveSelection(selection: ActiveThemeSelection): void {
+    if (storage === null) {
+      memorySelection = selection;
+      return;
+    }
+    try {
+      storage.setItem(THEME_STORAGE_KEY, JSON.stringify(selection));
+      memorySelection = selection;
+    } catch (_error) {
+      memorySelection = selection;
+    }
+  }
+
+  function loadLocalThemes(): readonly SavedCustomTheme[] {
+    if (storage === null) {
+      return memoryLocalThemes;
+    }
+    try {
+      const raw = storage.getItem(LOCAL_THEMES_STORAGE_KEY);
+      if (raw === null) {
+        memoryLocalThemes = [];
+        return memoryLocalThemes;
+      }
+      const parsed = parseStoredLocalThemes(JSON.parse(raw));
+      if (parsed === null) {
+        memoryLocalThemes = [];
+        return memoryLocalThemes;
+      }
+      memoryLocalThemes = parsed;
+      return memoryLocalThemes;
+    } catch (_error) {
+      return memoryLocalThemes;
+    }
+  }
+
+  function saveLocalThemes(themes: readonly SavedCustomTheme[]): void {
+    const normalized: readonly SavedCustomTheme[] = themes.map((item) => ({
+      ...item,
+      scope: "local",
+      createdBy: null,
+    }));
+    if (storage === null) {
+      memoryLocalThemes = normalized;
+      return;
+    }
+    try {
+      storage.setItem(LOCAL_THEMES_STORAGE_KEY, JSON.stringify(normalized));
+      memoryLocalThemes = normalized;
+    } catch (_error) {
+      memoryLocalThemes = normalized;
+    }
+  }
 
   return {
     load(): ThemePreference {
-      if (storage === null) {
-        return memoryFallback;
+      const selection = loadSelection();
+      if (selection.kind === "builtin") {
+        return { preset: selection.preset, mode: selection.mode };
       }
-      try {
-        const raw = storage.getItem(THEME_STORAGE_KEY);
-        if (raw === null) {
-          memoryFallback = defaultThemePreferenceForSystem(prefersDark());
-          return memoryFallback;
+      if (selection.scope === "local") {
+        const localMatch = loadLocalThemes().find((item) => item.id === selection.themeId);
+        if (localMatch !== undefined) {
+          return { preset: "minimal", mode: localMatch.payload.definition.mode };
         }
-        const parsed = v.safeParse(storedThemeSchema, JSON.parse(raw));
-        if (!parsed.success) {
-          memoryFallback = defaultThemePreferenceForSystem(prefersDark());
-          return memoryFallback;
-        }
-        const preset = parseThemePreset(parsed.output.preset);
-        const mode = parseThemeMode(parsed.output.mode);
-        if (preset === null || mode === null) {
-          memoryFallback = defaultThemePreferenceForSystem(prefersDark());
-          return memoryFallback;
-        }
-        memoryFallback = { preset, mode };
-        return memoryFallback;
-      } catch (_error) {
-        return memoryFallback;
       }
+      return defaultThemePreferenceForSystem(prefersDark());
     },
 
     save(preference: ThemePreference): void {
-      if (storage === null) {
-        memoryFallback = preference;
-        return;
-      }
-      try {
-        storage.setItem(THEME_STORAGE_KEY, JSON.stringify(preference));
-        memoryFallback = preference;
-      } catch (_error) {
-        memoryFallback = preference;
-      }
+      saveSelection({ kind: "builtin", preset: preference.preset, mode: preference.mode });
     },
 
     apply(preference: ThemePreference): void {
@@ -220,6 +357,15 @@ export function createLocalThemeStore(options: LocalThemeStoreOptions = {}): The
       }
       doc.documentElement.dataset["themePreset"] = preference.preset;
       applyThemeDefinition(resolveBuiltInThemeDefinition(preference), doc);
+    },
+
+    loadSelection,
+    saveSelection,
+    loadLocalThemes,
+    saveLocalThemes,
+
+    applyDefinition(definition: ThemeDefinition): void {
+      applyThemeDefinition(definition, resolveDoc());
     },
   };
 }

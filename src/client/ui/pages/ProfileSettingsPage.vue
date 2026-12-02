@@ -2,7 +2,10 @@
 import { ArrowLeftRight, Download, KeyRound, Pause, SlidersHorizontal, Wrench } from "@lucide/vue";
 import { computed, ref } from "vue";
 import type {
+  ActiveThemeSelection,
+  CustomThemeScope,
   PrivacyLockConfig,
+  SavedCustomTheme,
   ThemePreference,
 } from "../../../shared/domain/device/device-preferences";
 import {
@@ -25,10 +28,14 @@ const props = defineProps<{
   household: HouseholdSnapshot;
   profile: HouseholdProfile;
   theme: ThemePreference;
+  activeThemeSelection: ActiveThemeSelection;
+  localCustomThemes: readonly SavedCustomTheme[];
+  sharedCustomThemes: readonly SavedCustomTheme[];
   privacyLockConfig: PrivacyLockConfig;
   privacyLockBusy: boolean;
   initiallyShowPairing: boolean;
   busy: boolean;
+  offline: boolean;
   errorMessage: string | null;
   savedNotice: string | null;
 }>();
@@ -39,6 +46,11 @@ const emit = defineEmits<{
   openRoleSwap: [];
   exportData: [];
   updateTheme: [preference: ThemePreference];
+  selectCustomTheme: [payload: { scope: CustomThemeScope; themeId: string }];
+  openNewTheme: [];
+  openEditTheme: [theme: SavedCustomTheme];
+  openRemixTheme: [theme: SavedCustomTheme];
+  deleteCustomTheme: [payload: { scope: CustomThemeScope; themeId: string }];
   enablePin: [payload: { pin: string; blurOnBackground: boolean }];
   disablePin: [];
   toggleBlur: [enabled: boolean];
@@ -51,6 +63,7 @@ const profileDraft = ref<HouseholdProfile>({ ...props.profile });
 
 const isAssigner = computed(() => props.currentSlot === props.household.assignerSlot);
 const isPaused = computed(() => props.household.pausedAt !== null);
+const networkDisabled = computed(() => props.busy || props.offline);
 const currentAssignerName = computed(() =>
   assignerDisplayName(props.profile, props.household.assignerSlot),
 );
@@ -84,7 +97,7 @@ function submitProfile(): void {
         v-if="isAssigner"
         variant="secondary"
         size="sm"
-        :disabled="busy"
+        :disabled="networkDisabled"
         @click="emit('openRoleSwap')"
       >
         <ArrowLeftRight class="mr-1.5 h-3.5 w-3.5" />
@@ -113,7 +126,7 @@ function submitProfile(): void {
           data-testid="pause-mode-toggle"
           aria-label="Toggle Pause Mode"
           :aria-checked="isPaused"
-          :disabled="busy"
+          :disabled="networkDisabled"
           :class="[
             'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-50',
             isPaused ? 'bg-accent' : 'bg-border',
@@ -164,7 +177,20 @@ function submitProfile(): void {
 
     <NotificationsCard :profile="profile" />
 
-    <AppearanceCard :theme="theme" @update-theme="emit('updateTheme', $event)" />
+    <AppearanceCard
+      :theme="theme"
+      :active-theme-selection="activeThemeSelection"
+      :local-custom-themes="localCustomThemes"
+      :shared-custom-themes="sharedCustomThemes"
+      :busy="busy"
+      :offline="offline"
+      @update-theme="emit('updateTheme', $event)"
+      @select-custom-theme="emit('selectCustomTheme', $event)"
+      @open-new-theme="emit('openNewTheme')"
+      @open-edit-theme="emit('openEditTheme', $event)"
+      @open-remix-theme="emit('openRemixTheme', $event)"
+      @delete-custom-theme="emit('deleteCustomTheme', $event)"
+    />
 
     <PrivacyLockCard
       :config="privacyLockConfig"
@@ -182,7 +208,11 @@ function submitProfile(): void {
       </div>
 
       <form class="space-y-3" @submit.prevent="submitProfile">
-        <HouseholdProfileFields v-model="profileDraft" id-prefix="profile" :disabled="busy" />
+        <HouseholdProfileFields
+          v-model="profileDraft"
+          id-prefix="profile"
+          :disabled="networkDisabled"
+        />
 
         <p v-if="errorMessage !== null" role="alert" class="text-xs text-danger">
           {{ errorMessage }}
@@ -192,7 +222,7 @@ function submitProfile(): void {
           {{ savedNotice }}
         </p>
 
-        <AppButton type="submit" block :disabled="busy">
+        <AppButton type="submit" block :disabled="networkDisabled">
           {{ busy ? "Saving..." : "Save Labels" }}
         </AppButton>
       </form>

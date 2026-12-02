@@ -197,4 +197,79 @@ describe("Local theme store and runtime theme applier", () => {
     expect(fake.getThemeColorMeta()).toBe(customDefinition.tokens.surface);
     expect(fake.getAppendedCount()).toBe(0);
   });
+
+  it("upgrades legacy theme prefs to ActiveThemeSelection, persists local themes, and applies via store.applyDefinition", () => {
+    const backing = new Map<string, string>();
+    const storage = {
+      getItem: (key: string): string | null => backing.get(key) ?? null,
+      setItem: (key: string, value: string): void => {
+        backing.set(key, value);
+      },
+    };
+    const fake = createFakeDocument();
+    const store = createLocalThemeStore({
+      storage,
+      document: fake.doc,
+      prefersDark: () => false,
+    });
+
+    backing.set("starjar:theme-pref", JSON.stringify({ preset: "warm", mode: "dark" }));
+    expect(store.loadSelection()).toEqual({ kind: "builtin", preset: "warm", mode: "dark" });
+
+    const customDef: ThemeDefinition = {
+      mode: "light",
+      fontStyle: "serif",
+      cardStyle: "porcelain",
+      backdropPattern: "fawn_spots",
+      headerEmblem: "antler_star",
+      tokens: deriveGuidedThemePalette({
+        mode: "light",
+        accentHex: "#9c5a3c",
+        surfaceMood: "parchment",
+      }),
+    };
+
+    store.saveLocalThemes([
+      {
+        id: "local-cabin",
+        scope: "local",
+        payload: { name: "Cozy Cabin", definition: customDef },
+        createdBy: null,
+        createdAt: 1000,
+        updatedAt: 1000,
+      },
+    ]);
+    expect(store.loadLocalThemes()).toHaveLength(1);
+    expect(store.loadLocalThemes()[0]?.payload.name).toBe("Cozy Cabin");
+
+    store.saveSelection({ kind: "custom", scope: "local", themeId: "local-cabin" });
+    expect(store.loadSelection()).toEqual({
+      kind: "custom",
+      scope: "local",
+      themeId: "local-cabin",
+    });
+    expect(store.load()).toEqual({ preset: "minimal", mode: "light" });
+
+    store.applyDefinition(customDef);
+    expect(fake.cssVars.get("--accent")).toBe("#9c5a3c");
+    expect(fake.doc.documentElement.dataset["fontStyle"]).toBe("serif");
+
+    backing.set(
+      "starjar:local-themes",
+      JSON.stringify([
+        { id: "bad-entry", payload: { name: "" }, createdAt: 1, updatedAt: 1 },
+        {
+          id: "valid-entry",
+          scope: "local",
+          payload: { name: "Valid Theme", definition: customDef },
+          createdBy: null,
+          createdAt: 2,
+          updatedAt: 2,
+        },
+      ]),
+    );
+    const reloaded = store.loadLocalThemes();
+    expect(reloaded).toHaveLength(1);
+    expect(reloaded[0]?.id).toBe("valid-entry");
+  });
 });

@@ -190,6 +190,7 @@ describe("Unified HttpApiClient", () => {
               makeups: [],
               rewards: [],
               redemptions: [],
+              themes: [],
               activity: { entries: [], hasMore: false },
             }),
             { status: 200 },
@@ -465,5 +466,96 @@ describe("Unified HttpApiClient", () => {
     expect(captured[3]?.method).toBe("PUT");
     expect(captured[3]?.url).toBe("/api/activity/entry-1/reaction");
     expect(captured[3]?.body).toBe(JSON.stringify({ reaction: "❤️" }));
+  });
+
+  it("calls POST/PUT/DELETE /api/themes with Idempotency-Key headers and validates responses", async () => {
+    const captured: { url: string; method: string; headers: Headers; body: string | null }[] = [];
+    const envelope: { readonly v: 1; readonly iv: string; readonly ct: string } = {
+      v: 1,
+      iv: "aXY",
+      ct: "Y3Q",
+    };
+
+    const client = createHttpApiClient({
+      storage: null,
+      fetchFn(input, init) {
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        const method = init?.method ?? "GET";
+        const headers = new Headers(init?.headers);
+        const body = typeof init?.body === "string" ? init.body : null;
+        captured.push({ url, method, headers, body });
+
+        if (method === "POST" && url === "/api/themes") {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                theme: {
+                  id: "theme-1",
+                  encryptedPayload: envelope,
+                  createdBy: "member_a",
+                  createdAt: 1000,
+                  updatedAt: 1000,
+                },
+                version: 2,
+              }),
+              { status: 201 },
+            ),
+          );
+        }
+
+        if (method === "PUT" && url === "/api/themes/theme-1") {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                theme: {
+                  id: "theme-1",
+                  encryptedPayload: envelope,
+                  createdBy: "member_a",
+                  createdAt: 1000,
+                  updatedAt: 2000,
+                },
+                version: 3,
+              }),
+              { status: 200 },
+            ),
+          );
+        }
+
+        return Promise.resolve(
+          new Response(JSON.stringify({ deleted: true, version: 4 }), { status: 200 }),
+        );
+      },
+    });
+
+    const created = await client.createCustomTheme({
+      id: "theme-1",
+      encryptedPayload: envelope,
+      idempotencyKey: "idem-create-theme",
+    });
+    expect(created.theme.id).toBe("theme-1");
+    expect(created.version).toBe(2);
+
+    const updated = await client.updateCustomTheme("theme-1", {
+      encryptedPayload: envelope,
+      idempotencyKey: "idem-update-theme",
+    });
+    expect(updated.theme.updatedAt).toBe(2000);
+    expect(updated.version).toBe(3);
+
+    const deleted = await client.deleteCustomTheme("theme-1", "idem-delete-theme");
+    expect(deleted).toEqual({ deleted: true, version: 4 });
+
+    expect(captured[0]?.method).toBe("POST");
+    expect(captured[0]?.url).toBe("/api/themes");
+    expect(captured[0]?.headers.get("Idempotency-Key")).toBe("idem-create-theme");
+
+    expect(captured[1]?.method).toBe("PUT");
+    expect(captured[1]?.url).toBe("/api/themes/theme-1");
+    expect(captured[1]?.headers.get("Idempotency-Key")).toBe("idem-update-theme");
+
+    expect(captured[2]?.method).toBe("DELETE");
+    expect(captured[2]?.url).toBe("/api/themes/theme-1");
+    expect(captured[2]?.headers.get("Idempotency-Key")).toBe("idem-delete-theme");
   });
 });

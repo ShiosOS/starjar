@@ -7,7 +7,15 @@ export interface CipherEnvelope {
 }
 
 type AadEntity =
-  "household" | "quest" | "reward" | "redemption" | "activity" | "push" | "rule" | "makeup";
+  | "household"
+  | "quest"
+  | "reward"
+  | "redemption"
+  | "activity"
+  | "push"
+  | "rule"
+  | "makeup"
+  | "theme";
 
 export interface AadContext {
   readonly entity: AadEntity;

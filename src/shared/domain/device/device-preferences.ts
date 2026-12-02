@@ -1,3 +1,4 @@
+import type { MemberSlot } from "../household/member-slot";
 import { DomainError } from "../shared/errors";
 
 export type ThemePreset = "warm" | "minimal" | "lottie";
@@ -7,6 +8,26 @@ export type ThemeCardStyle = "clean" | "porcelain" | "soft";
 export type ThemeBackdropPattern = "none" | "fawn_spots" | "starlight";
 export type ThemeHeaderEmblem = "star" | "antler_star" | "heart" | "leaf";
 export type ThemeSurfaceMood = "crisp" | "warm_linen" | "parchment" | "velvet" | "midnight";
+export type CustomThemeScope = "local" | "household";
+
+export const MAX_CUSTOM_THEME_NAME_LENGTH = 40;
+export const MAX_LOCAL_CUSTOM_THEMES = 50;
+
+export interface CuratedAccentSwatch {
+  readonly label: string;
+  readonly hex: string;
+}
+
+export const CURATED_ACCENT_SWATCHES: readonly CuratedAccentSwatch[] = [
+  { label: "Terracotta", hex: "#9c5a3c" },
+  { label: "Teal", hex: "#0f766e" },
+  { label: "Mint", hex: "#2dd4bf" },
+  { label: "Rose", hex: "#e11d74" },
+  { label: "Honey", hex: "#d9a06c" },
+  { label: "Sage", hex: "#3f6a4f" },
+  { label: "Plum", hex: "#9333ea" },
+  { label: "Cobalt", hex: "#2563eb" },
+];
 
 export interface ThemePaletteTokens {
   readonly surface: string;
@@ -37,10 +58,36 @@ export interface ThemeDefinition {
   readonly headerEmblem: ThemeHeaderEmblem;
 }
 
+export interface CustomThemePayload {
+  readonly name: string;
+  readonly definition: ThemeDefinition;
+}
+
+export interface SavedCustomTheme {
+  readonly id: string;
+  readonly scope: CustomThemeScope;
+  readonly payload: CustomThemePayload;
+  readonly createdBy: MemberSlot | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
 export interface ThemePreference {
   readonly preset: ThemePreset;
   readonly mode: ThemeMode;
 }
+
+export type ActiveThemeSelection =
+  | {
+      readonly kind: "builtin";
+      readonly preset: ThemePreset;
+      readonly mode: ThemeMode;
+    }
+  | {
+      readonly kind: "custom";
+      readonly themeId: string;
+      readonly scope: CustomThemeScope;
+    };
 
 export const DEFAULT_THEME_PREFERENCE: ThemePreference = {
   preset: "minimal",
@@ -51,6 +98,15 @@ export function defaultThemePreferenceForSystem(prefersDark: boolean): ThemePref
   return {
     preset: "minimal",
     mode: prefersDark ? "dark" : "light",
+  };
+}
+
+export function defaultActiveThemeSelectionForSystem(prefersDark: boolean): ActiveThemeSelection {
+  const pref = defaultThemePreferenceForSystem(prefersDark);
+  return {
+    kind: "builtin",
+    preset: pref.preset,
+    mode: pref.mode,
   };
 }
 
@@ -517,6 +573,289 @@ export function deriveGuidedThemePalette(input: {
     warningSoft: semantics.warningSoft,
     warningBorder: semantics.warningBorder,
   };
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function parseThemeFontStyle(raw: string): ThemeFontStyle | null {
+  if (raw === "sans" || raw === "serif" || raw === "rounded") {
+    return raw;
+  }
+  return null;
+}
+
+function parseThemeCardStyle(raw: string): ThemeCardStyle | null {
+  if (raw === "clean" || raw === "porcelain" || raw === "soft") {
+    return raw;
+  }
+  return null;
+}
+
+function parseThemeBackdropPattern(raw: string): ThemeBackdropPattern | null {
+  if (raw === "none" || raw === "fawn_spots" || raw === "starlight") {
+    return raw;
+  }
+  return null;
+}
+
+function parseThemeHeaderEmblem(raw: string): ThemeHeaderEmblem | null {
+  if (raw === "star" || raw === "antler_star" || raw === "heart" || raw === "leaf") {
+    return raw;
+  }
+  return null;
+}
+
+export function parseCustomThemeScope(raw: string): CustomThemeScope | null {
+  if (raw === "local" || raw === "household") {
+    return raw;
+  }
+  return null;
+}
+
+export function validateCustomThemeName(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.length === 0 || trimmed.length > MAX_CUSTOM_THEME_NAME_LENGTH) {
+    throw new DomainError(
+      "INVALID_INPUT",
+      `Theme name must be between 1 and ${MAX_CUSTOM_THEME_NAME_LENGTH} characters.`,
+    );
+  }
+  return trimmed;
+}
+
+function validateThemePaletteTokens(tokens: ThemePaletteTokens): ThemePaletteTokens {
+  return {
+    surface: normalizeHexColor(tokens.surface),
+    surfaceCard: normalizeHexColor(tokens.surfaceCard),
+    surfaceMuted: normalizeHexColor(tokens.surfaceMuted),
+    ink: normalizeHexColor(tokens.ink),
+    inkMuted: normalizeHexColor(tokens.inkMuted),
+    inkSubtle: normalizeHexColor(tokens.inkSubtle),
+    border: normalizeHexColor(tokens.border),
+    accent: normalizeHexColor(tokens.accent),
+    accentInk: normalizeHexColor(tokens.accentInk),
+    accentSoft: normalizeHexColor(tokens.accentSoft),
+    positive: normalizeHexColor(tokens.positive),
+    positiveSoft: normalizeHexColor(tokens.positiveSoft),
+    danger: normalizeHexColor(tokens.danger),
+    dangerSoft: normalizeHexColor(tokens.dangerSoft),
+    warning: normalizeHexColor(tokens.warning),
+    warningSoft: normalizeHexColor(tokens.warningSoft),
+    warningBorder: normalizeHexColor(tokens.warningBorder),
+  };
+}
+
+export function validateThemeDefinition(definition: ThemeDefinition): ThemeDefinition {
+  const mode = parseThemeMode(definition.mode);
+  const fontStyle = parseThemeFontStyle(definition.fontStyle);
+  const cardStyle = parseThemeCardStyle(definition.cardStyle);
+  const backdropPattern = parseThemeBackdropPattern(definition.backdropPattern);
+  const headerEmblem = parseThemeHeaderEmblem(definition.headerEmblem);
+  if (
+    mode === null ||
+    fontStyle === null ||
+    cardStyle === null ||
+    backdropPattern === null ||
+    headerEmblem === null
+  ) {
+    throw new DomainError("INVALID_INPUT", "Theme definition has invalid style options.");
+  }
+  return {
+    mode,
+    fontStyle,
+    cardStyle,
+    backdropPattern,
+    headerEmblem,
+    tokens: validateThemePaletteTokens(definition.tokens),
+  };
+}
+
+export function validateCustomThemePayload(payload: CustomThemePayload): CustomThemePayload {
+  return {
+    name: validateCustomThemeName(payload.name),
+    definition: validateThemeDefinition(payload.definition),
+  };
+}
+
+function readStringField(record: Record<string, unknown>, key: string): string | null {
+  const value = record[key];
+  return typeof value === "string" ? value : null;
+}
+
+export function parseCustomThemePayload(raw: unknown): CustomThemePayload | null {
+  if (!isPlainRecord(raw)) {
+    return null;
+  }
+  const name = readStringField(raw, "name");
+  const rawDef = raw["definition"];
+  if (name === null || !isPlainRecord(rawDef)) {
+    return null;
+  }
+  const rawMode = readStringField(rawDef, "mode");
+  const rawFont = readStringField(rawDef, "fontStyle");
+  const rawCard = readStringField(rawDef, "cardStyle");
+  const rawBackdrop = readStringField(rawDef, "backdropPattern");
+  const rawEmblem = readStringField(rawDef, "headerEmblem");
+  const rawTokens = rawDef["tokens"];
+  if (
+    rawMode === null ||
+    rawFont === null ||
+    rawCard === null ||
+    rawBackdrop === null ||
+    rawEmblem === null ||
+    !isPlainRecord(rawTokens)
+  ) {
+    return null;
+  }
+
+  const mode = parseThemeMode(rawMode);
+  const fontStyle = parseThemeFontStyle(rawFont);
+  const cardStyle = parseThemeCardStyle(rawCard);
+  const backdropPattern = parseThemeBackdropPattern(rawBackdrop);
+  const headerEmblem = parseThemeHeaderEmblem(rawEmblem);
+  if (
+    mode === null ||
+    fontStyle === null ||
+    cardStyle === null ||
+    backdropPattern === null ||
+    headerEmblem === null
+  ) {
+    return null;
+  }
+
+  const surface = readStringField(rawTokens, "surface");
+  const surfaceCard = readStringField(rawTokens, "surfaceCard");
+  const surfaceMuted = readStringField(rawTokens, "surfaceMuted");
+  const ink = readStringField(rawTokens, "ink");
+  const inkMuted = readStringField(rawTokens, "inkMuted");
+  const inkSubtle = readStringField(rawTokens, "inkSubtle");
+  const border = readStringField(rawTokens, "border");
+  const accent = readStringField(rawTokens, "accent");
+  const accentInk = readStringField(rawTokens, "accentInk");
+  const accentSoft = readStringField(rawTokens, "accentSoft");
+  const positive = readStringField(rawTokens, "positive");
+  const positiveSoft = readStringField(rawTokens, "positiveSoft");
+  const danger = readStringField(rawTokens, "danger");
+  const dangerSoft = readStringField(rawTokens, "dangerSoft");
+  const warning = readStringField(rawTokens, "warning");
+  const warningSoft = readStringField(rawTokens, "warningSoft");
+  const warningBorder = readStringField(rawTokens, "warningBorder");
+  if (
+    surface === null ||
+    surfaceCard === null ||
+    surfaceMuted === null ||
+    ink === null ||
+    inkMuted === null ||
+    inkSubtle === null ||
+    border === null ||
+    accent === null ||
+    accentInk === null ||
+    accentSoft === null ||
+    positive === null ||
+    positiveSoft === null ||
+    danger === null ||
+    dangerSoft === null ||
+    warning === null ||
+    warningSoft === null ||
+    warningBorder === null
+  ) {
+    return null;
+  }
+
+  try {
+    return validateCustomThemePayload({
+      name,
+      definition: {
+        mode,
+        fontStyle,
+        cardStyle,
+        backdropPattern,
+        headerEmblem,
+        tokens: {
+          surface,
+          surfaceCard,
+          surfaceMuted,
+          ink,
+          inkMuted,
+          inkSubtle,
+          border,
+          accent,
+          accentInk,
+          accentSoft,
+          positive,
+          positiveSoft,
+          danger,
+          dangerSoft,
+          warning,
+          warningSoft,
+          warningBorder,
+        },
+      },
+    });
+  } catch (_error) {
+    return null;
+  }
+}
+
+export interface ResolvedActiveTheme {
+  readonly selection: ActiveThemeSelection;
+  readonly definition: ThemeDefinition;
+  readonly fellBack: boolean;
+}
+
+export function resolveActiveTheme(input: {
+  readonly selection: ActiveThemeSelection;
+  readonly localThemes: readonly SavedCustomTheme[];
+  readonly sharedThemes: readonly SavedCustomTheme[];
+  readonly fallbackMode: ThemeMode;
+}): ResolvedActiveTheme {
+  if (input.selection.kind === "builtin") {
+    return {
+      selection: input.selection,
+      definition: resolveBuiltInThemeDefinition({
+        preset: input.selection.preset,
+        mode: input.selection.mode,
+      }),
+      fellBack: false,
+    };
+  }
+
+  const targetId = input.selection.themeId;
+  const pool = input.selection.scope === "local" ? input.localThemes : input.sharedThemes;
+  const match = pool.find((item) => item.id === targetId);
+  if (match !== undefined) {
+    return {
+      selection: input.selection,
+      definition: match.payload.definition,
+      fellBack: false,
+    };
+  }
+
+  const fallbackSelection: ActiveThemeSelection = {
+    kind: "builtin",
+    preset: "minimal",
+    mode: input.fallbackMode,
+  };
+  return {
+    selection: fallbackSelection,
+    definition: resolveBuiltInThemeDefinition({
+      preset: fallbackSelection.preset,
+      mode: fallbackSelection.mode,
+    }),
+    fellBack: true,
+  };
+}
+
+export function themePreferenceFromSelection(
+  selection: ActiveThemeSelection,
+  resolved: ThemeDefinition,
+): ThemePreference {
+  if (selection.kind === "builtin") {
+    return { preset: selection.preset, mode: selection.mode };
+  }
+  return { preset: "minimal", mode: resolved.mode };
 }
 
 export interface PrivacyLockConfig {

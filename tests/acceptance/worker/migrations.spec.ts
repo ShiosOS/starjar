@@ -72,11 +72,12 @@ describe("Durable Object SQLite schema_migrations", () => {
     expect(result.beforeTableCount).toBe(0);
     expect(result.afterFirst).toBe(LATEST_SCHEMA_VERSION);
     expect(result.afterSecond).toBe(LATEST_SCHEMA_VERSION);
-    expect(result.appliedCount).toEqual([1, 2, 3, 4]);
+    expect(result.appliedCount).toEqual([1, 2, 3, 4, 5]);
     expect(result.tables).toEqual(
       expect.arrayContaining([
         "activity_entries",
         "activity_reactions",
+        "custom_themes",
         "house_rules",
         "household_state",
         "idempotency_keys",
@@ -315,6 +316,89 @@ describe("Durable Object SQLite schema_migrations", () => {
     expect(result.entry?.id).toBe("entry-v3");
     expect(result.entry?.reactions).toEqual([
       { memberSlot: "member_a", reaction: "🎉", updatedAt: 3500 },
+    ]);
+  });
+
+  it("migrates a v4 database to v5 adding custom_themes without losing existing rows", async () => {
+    const stub = env.HOUSEHOLD_DO.get(env.HOUSEHOLD_DO.idFromName("migrations-v4-upgrade"));
+    const result = await runInDurableObject(stub, (_instance, state) => {
+      state.storage.sql.exec(`
+        CREATE TABLE schema_migrations (
+          version INTEGER PRIMARY KEY,
+          applied_at INTEGER NOT NULL
+        );
+        INSERT INTO schema_migrations (version, applied_at)
+        VALUES (1, 1000), (2, 1500), (3, 2000), (4, 2500);
+        CREATE TABLE household_state (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          assigner_slot TEXT NOT NULL,
+          balance INTEGER NOT NULL,
+          key_fingerprint TEXT NOT NULL,
+          encrypted_profile TEXT NOT NULL,
+          timezone TEXT NOT NULL,
+          paused_at INTEGER,
+          pinned_reward_id TEXT,
+          version INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+        INSERT INTO household_state (
+          id, assigner_slot, balance, key_fingerprint, encrypted_profile, timezone,
+          paused_at, pinned_reward_id, version, updated_at
+        ) VALUES (
+          1, 'member_a', 120, '0123456789abcdef0123456789abcdef',
+          '{"v":1,"iv":"aXY","ct":"Y3Q"}', 'UTC', NULL, 'reward-v4', 9, 4000
+        );
+        CREATE TABLE activity_reactions (
+          entry_id TEXT NOT NULL,
+          member_slot TEXT NOT NULL,
+          reaction TEXT NOT NULL,
+          updated_at INTEGER NOT NULL,
+          PRIMARY KEY (entry_id, member_slot)
+        );
+        INSERT INTO activity_reactions (entry_id, member_slot, reaction, updated_at)
+        VALUES ('entry-v4', 'member_b', '❤️', 3900);
+      `);
+
+      const uow = new SqliteHouseholdUnitOfWork(state.storage);
+      return uow.run((repo) => {
+        const version = state.storage.sql
+          .exec<SchemaVersionRow>(
+            "SELECT COALESCE(MAX(version), 0) AS version FROM schema_migrations",
+          )
+          .one();
+        const household = repo.get()?.toSnapshot() ?? null;
+        repo.saveCustomTheme({
+          id: "theme-v5",
+          encryptedPayload: { v: 1, iv: "aXY", ct: "Y3Q" },
+          createdBy: "member_b",
+          createdAt: 4500,
+          updatedAt: 4500,
+        });
+        const themes = repo.listCustomThemes();
+        const reactionCount = state.storage.sql
+          .exec<{ count: number }>("SELECT COUNT(*) AS count FROM activity_reactions")
+          .one().count;
+        return {
+          version: version.version,
+          household,
+          themes,
+          reactionCount,
+        };
+      });
+    });
+
+    expect(result.version).toBe(LATEST_SCHEMA_VERSION);
+    expect(result.household?.balance).toBe(120);
+    expect(result.household?.pinnedRewardId).toBe("reward-v4");
+    expect(result.reactionCount).toBe(1);
+    expect(result.themes).toEqual([
+      {
+        id: "theme-v5",
+        encryptedPayload: { v: 1, iv: "aXY", ct: "Y3Q" },
+        createdBy: "member_b",
+        createdAt: 4500,
+        updatedAt: 4500,
+      },
     ]);
   });
 });

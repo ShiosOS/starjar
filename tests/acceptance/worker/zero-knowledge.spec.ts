@@ -28,6 +28,8 @@ const CANARIES = {
   pushTitle: "CANARY_PUSH_TITLE_1004",
   pushBody: "CANARY_PUSH_BODY_1005",
   reversalNote: "CANARY_REVERSAL_NOTE_1013",
+  customThemeName: "CANARY_CUSTOM_THEME_NAME_1014",
+  customThemeToken: "CANARY_CUSTOM_THEME_TOKEN_1015",
 } as const;
 
 const ALL_CANARY_STRINGS: readonly string[] = Object.values(CANARIES);
@@ -413,6 +415,47 @@ describe("Zero-knowledge E2EE plaintext-leak acceptance guard", () => {
     });
     expect(reactRes.status).toBe(200);
 
+    // 6c. Create and update an encrypted custom theme with name/token canaries
+    const customThemeId = "zk-theme-1";
+    const encryptedThemePayload = await cipher.encryptJson(
+      rawKey,
+      { entity: "theme", id: customThemeId, field: "payload" },
+      {
+        name: CANARIES.customThemeName,
+        mode: "dark",
+        tokens: { accent: CANARIES.customThemeToken },
+      },
+    );
+    const createThemeRes = await sendJson("/api/themes", {
+      method: "POST",
+      member: "member_b",
+      idempotencyKey: "zk-idem-theme-create",
+      body: {
+        id: customThemeId,
+        encryptedPayload: encryptedThemePayload,
+      },
+    });
+    expect(createThemeRes.status).toBe(201);
+
+    const encryptedUpdatedThemePayload = await cipher.encryptJson(
+      rawKey,
+      { entity: "theme", id: customThemeId, field: "payload" },
+      {
+        name: `${CANARIES.customThemeName}_V2`,
+        mode: "light",
+        tokens: { surface: CANARIES.customThemeToken },
+      },
+    );
+    const updateThemeRes = await sendJson(`/api/themes/${customThemeId}`, {
+      method: "PUT",
+      member: "member_a",
+      idempotencyKey: "zk-idem-theme-update",
+      body: {
+        encryptedPayload: encryptedUpdatedThemePayload,
+      },
+    });
+    expect(updateThemeRes.status).toBe(200);
+
     // 7. Dispatch encrypted push notification with title/body canaries
     const pushEventId = "zk-push-1";
     const encryptedPush = await cipher.encryptJson(
@@ -437,6 +480,7 @@ describe("Zero-knowledge E2EE plaintext-leak acceptance guard", () => {
     );
     expect((await sendJson("/api/quests", { method: "GET", member: "member_a" })).status).toBe(200);
     expect((await sendJson("/api/shop", { method: "GET", member: "member_a" })).status).toBe(200);
+    expect((await sendJson("/api/themes", { method: "GET", member: "member_b" })).status).toBe(200);
     expect((await sendJson("/api/activity", { method: "GET", member: "member_a" })).status).toBe(
       200,
     );
@@ -473,6 +517,7 @@ describe("Zero-knowledge E2EE plaintext-leak acceptance guard", () => {
     expect(sqliteDump).toContain(questId);
     expect(sqliteDump).toContain(rewardId);
     expect(sqliteDump).toContain(redemptionId);
+    expect(sqliteDump).toContain(customThemeId);
     expect(capturedWsFrames.length).toBeGreaterThanOrEqual(5);
 
     // 9. Assert ZERO plaintext canary leaks across ALL 4 surfaces!

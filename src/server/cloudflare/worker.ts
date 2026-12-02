@@ -11,6 +11,7 @@ import {
   adjustPointsBodySchema,
   approveQuestBodySchema,
   completeQuestBodySchema,
+  createCustomThemeBodySchema,
   createHouseRuleBodySchema,
   createMakeupBodySchema,
   createQuestBodySchema,
@@ -31,6 +32,7 @@ import {
   submitMakeupBodySchema,
   swapRolesBodySchema,
   unregisterPushSubscriptionBodySchema,
+  updateCustomThemeBodySchema,
   updateHouseRuleBodySchema,
   updateProfileBodySchema,
   updateQuestBodySchema,
@@ -707,6 +709,62 @@ function buildWorkerApp(authOptions: AccessAuthenticatorOptions = {}) {
         redemption,
         entry,
       }));
+    })
+    .get("/api/themes", async (c) =>
+      respondDoResult(c, await c.get("householdDo").listCustomThemes()),
+    )
+    .post("/api/themes", async (c) => {
+      const idem = requireIdempotencyKey(c);
+      if (!idem.ok) {
+        return idem.response;
+      }
+      const body = await parseJsonBody(
+        c,
+        createCustomThemeBodySchema,
+        "Invalid custom theme payload.",
+      );
+      if (!body.ok) {
+        return body.response;
+      }
+      const result = await c.get("householdDo").createCustomTheme({
+        actor: c.get("member").slot,
+        ...body.data,
+        idempotencyKey: idem.key,
+      });
+      return respondDoResult(c, result, 201, ({ theme, version }) => ({ theme, version }));
+    })
+    .put("/api/themes/:id", async (c) => {
+      const idem = requireIdempotencyKey(c);
+      if (!idem.ok) {
+        return idem.response;
+      }
+      const body = await parseJsonBody(
+        c,
+        updateCustomThemeBodySchema,
+        "Invalid custom theme update payload.",
+      );
+      if (!body.ok) {
+        return body.response;
+      }
+      const result = await c.get("householdDo").updateCustomTheme({
+        actor: c.get("member").slot,
+        id: c.req.param("id"),
+        ...body.data,
+        idempotencyKey: idem.key,
+      });
+      return respondDoResult(c, result, 200, ({ theme, version }) => ({ theme, version }));
+    })
+    .delete("/api/themes/:id", async (c) => {
+      const idem = requireIdempotencyKey(c);
+      if (!idem.ok) {
+        return idem.response;
+      }
+      const result = await c.get("householdDo").deleteCustomTheme({
+        actor: c.get("member").slot,
+        id: c.req.param("id"),
+        idempotencyKey: idem.key,
+      });
+      return respondDoResult(c, result, 200, ({ deleted, version }) => ({ deleted, version }));
     })
     .get("/api/push/subscriptions", async (c) =>
       respondDoResult(c, await c.get("householdDo").listPushSubscriptions(c.get("member").slot)),

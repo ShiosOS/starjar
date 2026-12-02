@@ -31,7 +31,12 @@ import type { ActivityEntry } from "../../../src/shared/domain/activity/activity
 import {
   DEFAULT_PRIVACY_LOCK_CONFIG,
   DEFAULT_THEME_PREFERENCE,
+  deriveGuidedThemePalette,
+  resolveBuiltInThemeDefinition,
+  type ActiveThemeSelection,
   type PrivacyLockConfig,
+  type SavedCustomTheme,
+  type ThemeDefinition,
   type ThemePreference,
 } from "../../../src/shared/domain/device/device-preferences";
 import {
@@ -53,6 +58,7 @@ import type { QuestSnapshot } from "../../../src/shared/domain/quests/quest";
 import type { RedemptionSnapshot } from "../../../src/shared/domain/rewards/redemption";
 import type { RewardSnapshot } from "../../../src/shared/domain/rewards/reward";
 import type { HouseRuleSnapshot } from "../../../src/shared/domain/rules/house-rule";
+import type { CustomThemeSnapshot } from "../../../src/shared/domain/themes/custom-theme";
 
 interface FakeBackend {
   member: AuthenticatedMember;
@@ -63,6 +69,7 @@ interface FakeBackend {
   makeups: MakeupSnapshot[];
   rewards: RewardSnapshot[];
   redemptions: RedemptionSnapshot[];
+  themes: CustomThemeSnapshot[];
   pushSubscriptions: PushSubscriptionRecord[];
   notifiedEvents: NotificationEventType[];
   syncWorkspaceCalls: number;
@@ -80,7 +87,14 @@ interface FakeBackend {
   seenIdempotencyKeys: Set<string>;
 }
 
-function createTestHarness() {
+function createTestHarness(
+  options: {
+    readonly sharedBackend?: FakeBackend;
+    readonly initialSlot?: MemberSlot;
+    readonly initialSelection?: ActiveThemeSelection;
+    readonly initialLocalThemes?: readonly SavedCustomTheme[];
+  } = {},
+) {
   const cipher = createWebCryptoCipher();
   const keys = new Map<string, Uint8Array>();
   const offlineSnapshots = new Map<string, OfflineWorkspaceSnapshot>();
@@ -91,14 +105,23 @@ function createTestHarness() {
   let onlineListener: ((nextOnline: boolean) => void) | null = null;
   let liveCallbacks: LiveSyncCallbacks | null = null;
   let currentTheme: ThemePreference = DEFAULT_THEME_PREFERENCE;
+  let activeSelection: ActiveThemeSelection = options.initialSelection ?? {
+    kind: "builtin",
+    preset: DEFAULT_THEME_PREFERENCE.preset,
+    mode: DEFAULT_THEME_PREFERENCE.mode,
+  };
+  let localThemes: readonly SavedCustomTheme[] = options.initialLocalThemes ?? [];
+  const appliedDefinitions: ThemeDefinition[] = [];
+  const savedSelections: ActiveThemeSelection[] = [];
   let lockConfig: PrivacyLockConfig = DEFAULT_PRIVACY_LOCK_CONFIG;
   let discreetConfig: DiscreetModeConfig = DEFAULT_DISCREET_CONFIG;
   let idCounter = 0;
   let seqCounter = 0;
   let nowMs = 1_700_000_000_000;
+  let deviceSlot: MemberSlot = options.initialSlot ?? "member_a";
 
-  const backend: FakeBackend = {
-    member: { slot: "member_a", devMode: true },
+  const backend: FakeBackend = options.sharedBackend ?? {
+    member: { slot: deviceSlot, devMode: true },
     household: null,
     activity: [],
     quests: [],
@@ -106,6 +129,7 @@ function createTestHarness() {
     makeups: [],
     rewards: [],
     redemptions: [],
+    themes: [],
     pushSubscriptions: [],
     notifiedEvents: [],
     syncWorkspaceCalls: 0,
@@ -146,13 +170,18 @@ function createTestHarness() {
 
   const api: ClientApiPort = {
     getDevMemberOverride(): MemberSlot {
-      return backend.member.slot;
+      return options.sharedBackend !== undefined ? deviceSlot : backend.member.slot;
     },
     setDevMemberOverride(slot: MemberSlot): void {
-      backend.member = { slot, devMode: true };
+      deviceSlot = slot;
+      if (options.sharedBackend === undefined) {
+        backend.member = { slot, devMode: true };
+      }
     },
     getCurrentMember(): Promise<AuthenticatedMember> {
-      return Promise.resolve(backend.member);
+      return Promise.resolve(
+        options.sharedBackend !== undefined ? { slot: deviceSlot, devMode: true } : backend.member,
+      );
     },
     async syncWorkspace(options: SyncWorkspaceOptions = {}): Promise<SyncStateDto> {
       backend.syncWorkspaceCalls += 1;
@@ -183,6 +212,7 @@ function createTestHarness() {
         makeups: [...makeups],
         rewards: [...rewards],
         redemptions: [...backend.redemptions],
+        themes: [...backend.themes],
         activity: {
           entries: backend.activity.slice(0, activityLimit),
           hasMore: backend.activity.length > activityLimit,
@@ -904,6 +934,55 @@ function createTestHarness() {
       backend.pushSubscriptions.push(record);
       return Promise.resolve(record);
     },
+    createCustomTheme(req) {
+      if (backend.household === null) {
+        throw new Error("Household not initialized");
+      }
+      const actor = options.sharedBackend !== undefined ? deviceSlot : backend.member.slot;
+      const household = bumpHousehold(() => ({}));
+      const theme: CustomThemeSnapshot = {
+        id: req.id,
+        encryptedPayload: req.encryptedPayload,
+        createdBy: actor,
+        createdAt: nowMs,
+        updatedAt: nowMs,
+      };
+      backend.themes.push(theme);
+      return Promise.resolve({ theme, version: household.version });
+    },
+    updateCustomTheme(themeId, req) {
+      if (backend.household === null) {
+        throw new Error("Household not initialized");
+      }
+      const existing = backend.themes.find((t) => t.id === themeId);
+      if (existing === undefined) {
+        return Promise.reject(
+          new ApiHttpError("Custom theme not found.", 409, "INVALID_STATE_TRANSITION"),
+        );
+      }
+      const household = bumpHousehold(() => ({}));
+      const updated: CustomThemeSnapshot = {
+        ...existing,
+        encryptedPayload: req.encryptedPayload,
+        updatedAt: nowMs,
+      };
+      backend.themes = backend.themes.map((t) => (t.id === themeId ? updated : t));
+      return Promise.resolve({ theme: updated, version: household.version });
+    },
+    deleteCustomTheme(themeId) {
+      if (backend.household === null) {
+        throw new Error("Household not initialized");
+      }
+      const exists = backend.themes.some((t) => t.id === themeId);
+      if (!exists) {
+        return Promise.reject(
+          new ApiHttpError("Custom theme not found.", 409, "INVALID_STATE_TRANSITION"),
+        );
+      }
+      const household = bumpHousehold(() => ({}));
+      backend.themes = backend.themes.filter((t) => t.id !== themeId);
+      return Promise.resolve({ deleted: true, version: household.version });
+    },
     deletePushSubscription(endpoint) {
       backend.pushSubscriptions = backend.pushSubscriptions.filter(
         (sub) => sub.endpoint !== endpoint,
@@ -974,8 +1053,24 @@ function createTestHarness() {
     load: () => currentTheme,
     save: (pref) => {
       currentTheme = pref;
+      activeSelection = { kind: "builtin", preset: pref.preset, mode: pref.mode };
     },
     apply: () => undefined,
+    loadSelection: () => activeSelection,
+    saveSelection: (selection) => {
+      activeSelection = selection;
+      savedSelections.push(selection);
+      if (selection.kind === "builtin") {
+        currentTheme = { preset: selection.preset, mode: selection.mode };
+      }
+    },
+    loadLocalThemes: () => localThemes,
+    saveLocalThemes: (themes) => {
+      localThemes = [...themes];
+    },
+    applyDefinition: (definition) => {
+      appliedDefinitions.push(definition);
+    },
   };
 
   const privacyLockPort: PrivacyLockPort = {
@@ -1056,6 +1151,10 @@ function createTestHarness() {
     offlineSnapshots,
     queuedMutations,
     clearedCacheScopes,
+    appliedDefinitions,
+    savedSelections,
+    getLocalThemes: () => localThemes,
+    getActiveSelection: () => activeSelection,
     setOnline(next: boolean) {
       online = next;
       onlineListener?.(next);
@@ -1414,7 +1513,7 @@ describe("AppController headless client workflows", () => {
     expect((await h.controller.loadDiscreetConfig()).coverTitle).toBe("Calendar");
 
     // Theme update
-    h.controller.updateTheme({ preset: "warm", mode: "light" });
+    h.controller.selectBuiltInTheme({ preset: "warm", mode: "light" });
     expect(h.controller.getState().theme).toEqual({ preset: "warm", mode: "light" });
 
     // Privacy lock: enable PIN, lock, reject wrong PIN, unlock with right PIN, toggle blur, disable
@@ -2416,6 +2515,310 @@ describe("AppController headless client workflows", () => {
     expect(recap.activeStreaks).toBe(1);
     expect(recap.longestStreak).toBe(1);
     expect(recap.rewardsEnjoyed).toBe(1);
+
+    h.controller.dispose();
+  });
+
+  it("lets both Organizer and Earner create, edit, move scope, and delete local and encrypted household custom themes", async () => {
+    const h = createTestHarness();
+    await h.controller.start();
+    expect(await h.controller.initializeHousehold("member_a")).toBe(true);
+    const recoveryKey = h.controller.getRecoveryKey();
+    expect(recoveryKey).not.toBeNull();
+    if (recoveryKey === null) {
+      return;
+    }
+
+    const cabinDef: ThemeDefinition = {
+      mode: "light",
+      fontStyle: "serif",
+      cardStyle: "porcelain",
+      backdropPattern: "fawn_spots",
+      headerEmblem: "antler_star",
+      tokens: deriveGuidedThemePalette({
+        mode: "light",
+        accentHex: "#9c5a3c",
+        surfaceMood: "parchment",
+      }),
+    };
+
+    expect(
+      await h.controller.saveCustomTheme({
+        id: null,
+        scope: "local",
+        payload: { name: "Cozy Cabin", definition: cabinDef },
+      }),
+    ).toBe(true);
+
+    const localTheme = h.controller.getState().localCustomThemes[0];
+    expect(localTheme).toBeDefined();
+    if (localTheme === undefined) {
+      return;
+    }
+    expect(localTheme.scope).toBe("local");
+    expect(localTheme.payload.name).toBe("Cozy Cabin");
+    expect(h.controller.getState().activeThemeSelection).toEqual({
+      kind: "custom",
+      scope: "local",
+      themeId: localTheme.id,
+    });
+    expect(h.controller.getState().resolvedTheme).toEqual(cabinDef);
+    expect(h.backend.themes).toHaveLength(0);
+
+    const editedCabinDef: ThemeDefinition = {
+      ...cabinDef,
+      headerEmblem: "leaf",
+    };
+    expect(
+      await h.controller.saveCustomTheme({
+        id: localTheme.id,
+        scope: "household",
+        previousScope: "local",
+        payload: { name: "Forest Cabin", definition: editedCabinDef },
+      }),
+    ).toBe(true);
+
+    expect(h.controller.getState().localCustomThemes).toHaveLength(0);
+    expect(h.controller.getState().sharedCustomThemes).toHaveLength(1);
+    const sharedTheme = h.controller.getState().sharedCustomThemes[0];
+    expect(sharedTheme).toBeDefined();
+    if (sharedTheme === undefined) {
+      return;
+    }
+    expect(sharedTheme.payload.name).toBe("Forest Cabin");
+    expect(sharedTheme.createdBy).toBe("member_a");
+    expect(h.controller.getState().activeThemeSelection).toEqual({
+      kind: "custom",
+      scope: "household",
+      themeId: sharedTheme.id,
+    });
+    expect(JSON.stringify(h.backend.themes)).not.toContain("Forest Cabin");
+    expect(JSON.stringify(h.backend.themes)).not.toContain("#9c5a3c");
+
+    await h.controller.switchDevMember("member_b");
+    expect(await h.controller.pairWithKeyInput(recoveryKey)).toBe(true);
+    expect(h.controller.getState().sharedCustomThemes).toHaveLength(1);
+    expect(h.controller.getState().sharedCustomThemes[0]?.payload.name).toBe("Forest Cabin");
+
+    const starlightDef: ThemeDefinition = {
+      mode: "dark",
+      fontStyle: "rounded",
+      cardStyle: "soft",
+      backdropPattern: "starlight",
+      headerEmblem: "star",
+      tokens: deriveGuidedThemePalette({
+        mode: "dark",
+        accentHex: "#7c9ef2",
+        surfaceMood: "midnight",
+      }),
+    };
+
+    expect(
+      await h.controller.saveCustomTheme({
+        id: null,
+        scope: "household",
+        payload: { name: "Earner Starlight", definition: starlightDef },
+      }),
+    ).toBe(true);
+    expect(h.controller.getState().sharedCustomThemes).toHaveLength(2);
+    const earnerTheme = h.controller
+      .getState()
+      .sharedCustomThemes.find((t) => t.payload.name === "Earner Starlight");
+    expect(earnerTheme?.createdBy).toBe("member_b");
+
+    if (earnerTheme !== undefined) {
+      expect(
+        await h.controller.saveCustomTheme({
+          id: earnerTheme.id,
+          scope: "household",
+          previousScope: "household",
+          payload: { name: "Earner Starlight V2", definition: starlightDef },
+        }),
+      ).toBe(true);
+      expect(
+        h.controller.getState().sharedCustomThemes.find((t) => t.id === earnerTheme.id)?.payload
+          .name,
+      ).toBe("Earner Starlight V2");
+
+      expect(
+        await h.controller.saveCustomTheme({
+          id: earnerTheme.id,
+          scope: "local",
+          previousScope: "household",
+          payload: { name: "Earner Private", definition: starlightDef },
+        }),
+      ).toBe(true);
+      expect(h.controller.getState().sharedCustomThemes).toHaveLength(1);
+      expect(h.controller.getState().localCustomThemes).toHaveLength(1);
+      expect(h.controller.getState().localCustomThemes[0]?.payload.name).toBe("Earner Private");
+
+      expect(await h.controller.deleteCustomTheme("local", earnerTheme.id)).toBe(true);
+      expect(h.controller.getState().localCustomThemes).toHaveLength(0);
+      expect(h.controller.getState().activeThemeSelection).toEqual({
+        kind: "builtin",
+        preset: "minimal",
+        mode: "dark",
+      });
+    }
+
+    h.controller.dispose();
+  });
+
+  it("keeps active theme per device and falls back gracefully when another member deletes the active shared theme", async () => {
+    const deviceA = createTestHarness({ initialSlot: "member_a" });
+    await deviceA.controller.start();
+    expect(await deviceA.controller.initializeHousehold("member_a")).toBe(true);
+    const recoveryKey = deviceA.controller.getRecoveryKey();
+    expect(recoveryKey).not.toBeNull();
+    if (recoveryKey === null) {
+      return;
+    }
+
+    const deviceB = createTestHarness({
+      sharedBackend: deviceA.backend,
+      initialSlot: "member_b",
+    });
+    await deviceB.controller.start();
+    expect(await deviceB.controller.pairWithKeyInput(recoveryKey)).toBe(true);
+
+    const sharedDef: ThemeDefinition = {
+      mode: "light",
+      fontStyle: "serif",
+      cardStyle: "porcelain",
+      backdropPattern: "fawn_spots",
+      headerEmblem: "antler_star",
+      tokens: deriveGuidedThemePalette({
+        mode: "light",
+        accentHex: "#9c5a3c",
+        surfaceMood: "parchment",
+      }),
+    };
+
+    expect(
+      await deviceA.controller.saveCustomTheme({
+        id: null,
+        scope: "household",
+        payload: { name: "Shared Storybook", definition: sharedDef },
+      }),
+    ).toBe(true);
+    const sharedThemeId = deviceA.controller.getState().sharedCustomThemes[0]?.id;
+    expect(sharedThemeId).toBeDefined();
+    if (sharedThemeId === undefined) {
+      return;
+    }
+
+    deviceA.controller.selectBuiltInTheme({ preset: "warm", mode: "dark" });
+    expect(deviceA.controller.getState().activeThemeSelection).toEqual({
+      kind: "builtin",
+      preset: "warm",
+      mode: "dark",
+    });
+
+    deviceB.emitLiveVersion(deviceA.backend.household?.version ?? 99);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(deviceB.controller.getState().sharedCustomThemes).toHaveLength(1);
+
+    deviceB.controller.selectCustomTheme("household", sharedThemeId);
+    expect(deviceB.controller.getState().activeThemeSelection).toEqual({
+      kind: "custom",
+      scope: "household",
+      themeId: sharedThemeId,
+    });
+    expect(deviceB.controller.getState().resolvedTheme).toEqual(sharedDef);
+    expect(deviceA.controller.getState().activeThemeSelection).toEqual({
+      kind: "builtin",
+      preset: "warm",
+      mode: "dark",
+    });
+
+    const appliedCountBeforeDelete = deviceB.appliedDefinitions.length;
+    expect(await deviceA.controller.deleteCustomTheme("household", sharedThemeId)).toBe(true);
+
+    deviceB.emitLiveVersion(deviceA.backend.household?.version ?? 100);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(deviceB.controller.getState().sharedCustomThemes).toHaveLength(0);
+    expect(deviceB.controller.getState().activeThemeSelection).toEqual({
+      kind: "builtin",
+      preset: "minimal",
+      mode: "light",
+    });
+    expect(deviceB.controller.getState().resolvedTheme).toEqual(
+      resolveBuiltInThemeDefinition({ preset: "minimal", mode: "light" }),
+    );
+    expect(deviceB.getActiveSelection()).toEqual({
+      kind: "builtin",
+      preset: "minimal",
+      mode: "light",
+    });
+    expect(deviceB.appliedDefinitions.length).toBeGreaterThan(appliedCountBeforeDelete);
+    expect(deviceB.appliedDefinitions[deviceB.appliedDefinitions.length - 1]).toEqual(
+      resolveBuiltInThemeDefinition({ preset: "minimal", mode: "light" }),
+    );
+
+    deviceA.controller.dispose();
+    deviceB.controller.dispose();
+  });
+
+  it("persists local and shared custom themes in offline cache and includes them in JSON export", async () => {
+    const h = createTestHarness();
+    await h.controller.start();
+    expect(await h.controller.initializeHousehold("member_a")).toBe(true);
+
+    const localDef = resolveBuiltInThemeDefinition({ preset: "lottie", mode: "light" });
+    const sharedDef = resolveBuiltInThemeDefinition({ preset: "warm", mode: "dark" });
+
+    expect(
+      await h.controller.saveCustomTheme({
+        id: null,
+        scope: "local",
+        payload: { name: "Device Only", definition: localDef },
+      }),
+    ).toBe(true);
+    expect(
+      await h.controller.saveCustomTheme({
+        id: null,
+        scope: "household",
+        payload: { name: "Household Theme", definition: sharedDef },
+      }),
+    ).toBe(true);
+
+    const cached = h.offlineSnapshots.get("dev:member_a");
+    expect(cached?.localCustomThemes?.map((item) => item.payload.name)).toEqual(["Device Only"]);
+    expect(cached?.sharedCustomThemes?.map((item) => item.payload.name)).toEqual([
+      "Household Theme",
+    ]);
+
+    const rawExport = h.controller.exportHouseholdJson();
+    expect(rawExport).not.toBeNull();
+    if (rawExport !== null) {
+      const parsed: unknown = JSON.parse(rawExport);
+      expect(parsed).toMatchObject({
+        themes: {
+          local: [{ name: "Device Only" }],
+          household: [{ name: "Household Theme", createdBy: "member_a" }],
+        },
+      });
+    }
+
+    h.setOnline(false);
+    expect(
+      await h.controller.saveCustomTheme({
+        id: null,
+        scope: "household",
+        payload: { name: "Blocked Offline", definition: sharedDef },
+      }),
+    ).toBe(false);
+    expect(h.controller.getState().errorMessage).toContain("internet connection");
+
+    expect(
+      await h.controller.saveCustomTheme({
+        id: null,
+        scope: "local",
+        payload: { name: "Allowed Offline", definition: localDef },
+      }),
+    ).toBe(true);
+    expect(h.controller.getState().localCustomThemes).toHaveLength(2);
 
     h.controller.dispose();
   });

@@ -117,6 +117,7 @@ export function getSyncState(
       redemptions: repo
         .listRedemptions(SYNC_REDEMPTIONS_LIMIT)
         .map((redemption) => redemption.toSnapshot()),
+      themes: repo.listCustomThemes(),
       activity: {
         entries: activityRows.slice(0, clampedActivityLimit),
         hasMore,
