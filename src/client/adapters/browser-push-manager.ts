@@ -46,9 +46,10 @@ export function createBrowserPushManager(): BrowserPushPort {
     if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) {
       return Promise.resolve(null);
     }
-    registrationPromise ??= navigator.serviceWorker
-      .register("/sw.js", { scope: "/" })
-      .catch(() => null);
+    registrationPromise ??= navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {
+      registrationPromise = null;
+      return null;
+    });
     return registrationPromise;
   }
 

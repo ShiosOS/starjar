@@ -52,6 +52,13 @@ describe("WebCrypto AES-256-GCM cipher with AAD binding", () => {
     expect(() =>
       formatAad({ entity: "quest", id: "q1", field: "payload", jarId: "   " }),
     ).toThrow();
+    expect(() => formatAad({ entity: "quest", id: "q1:inject", field: "payload" })).toThrow();
+    expect(() => formatAad({ entity: "quest", id: "q1", field: "payload:extra" })).toThrow();
+    expect(() =>
+      formatAad({ entity: "quest", id: "q1", field: "payload", jarId: "jar:bad" }),
+    ).toThrow();
+    expect(() => formatAad({ entity: "quest", id: "q1 bad", field: "payload" })).toThrow();
+    expect(() => formatAad({ entity: "quest", id: "q1\n", field: "payload" })).toThrow();
 
     const sharedKey = cipher.generateRawKey();
     const primaryEnvelope = await cipher.encryptJson(

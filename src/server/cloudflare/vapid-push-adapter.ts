@@ -107,6 +107,7 @@ export function createVapidPushDelivery(env: VapidEnvConfig): PushDeliveryPort {
           method: payload.method,
           headers,
           body: payload.body,
+          redirect: "manual",
         });
 
         if (response.ok) {

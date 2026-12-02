@@ -104,6 +104,8 @@ export function createIndexedDbOfflineQueue(cipher: CipherPort): OfflineQueuePor
         const parsed = v.safeParse(cipherEnvelopeSchema, stored);
         if (parsed.success) {
           envelope = parsed.output;
+        } else if (stored === undefined) {
+          envelope = memoryFallback.get(scope) ?? null;
         }
       } catch (_error) {
         envelope = memoryFallback.get(scope) ?? null;
@@ -116,7 +118,7 @@ export function createIndexedDbOfflineQueue(cipher: CipherPort): OfflineQueuePor
       try {
         const decrypted = await cipher.decryptJson(
           rawKey,
-          { entity: "household", id: scope, field: "offline_queue" },
+          { entity: "household", id: encodeURIComponent(scope), field: "offline_queue" },
           envelope,
         );
         const parsed = v.safeParse(queuedOfflineMutationListSchema, decrypted);
@@ -137,7 +139,7 @@ export function createIndexedDbOfflineQueue(cipher: CipherPort): OfflineQueuePor
       }
       const envelope = await cipher.encryptJson(
         rawKey,
-        { entity: "household", id: scope, field: "offline_queue" },
+        { entity: "household", id: encodeURIComponent(scope), field: "offline_queue" },
         items,
       );
       try {

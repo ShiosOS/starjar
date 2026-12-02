@@ -17,15 +17,10 @@ import {
   initializeHousehold,
   setPauseMode,
   setPinnedReward,
-  swapRoles,
   updateHouseholdProfile,
   type GetSyncStateOptions,
   type HouseholdStateDto,
   type InitializeHouseholdCommand,
-  type SetPauseModeCommand,
-  type SetPinnedRewardCommand,
-  type SwapRolesCommand,
-  type SwapRolesResult,
   type UpdateHouseholdProfileCommand,
 } from "../use-cases/household";
 import {
@@ -103,7 +98,6 @@ import {
   rejectQuest,
   updateQuest,
   type ApproveQuestCommand,
-  type ArchiveQuestCommand,
   type CompleteQuestCommand,
   type CreateQuestCommand,
   type QuestActionResult,
@@ -134,7 +128,6 @@ import {
   listHouseRules,
   updateHouseRule,
   type CreateHouseRuleCommand,
-  type DeleteHouseRuleCommand,
   type DeleteHouseRuleDto,
   type HouseRuleListDto,
   type HouseRuleMutationDto,
@@ -153,13 +146,7 @@ import {
   type UpdateCustomThemeCommand,
 } from "../use-cases/themes";
 import type { AuthenticatedMember } from "../../shared/domain/household/member-slot";
-import {
-  assertCanSwapJarRoles,
-  assertJarActive,
-  PRIMARY_JAR_ID,
-  type JarSummary,
-  type MemberId,
-} from "../../shared/domain/jars/jar";
+import { PRIMARY_JAR_ID, type JarSummary, type MemberId } from "../../shared/domain/jars/jar";
 import type { PushSubscriptionRecord } from "../../shared/domain/notifications/notification-event";
 import { DomainError, type DomainErrorCode } from "../../shared/domain/shared/errors";
 import { createHealthStatus, type HealthStatus } from "../../shared/domain/shared/health";
@@ -273,14 +260,15 @@ export class HouseholdDurableObject extends DurableObject<Env> {
   public setJarArchived(command: ArchiveJarCommand): DoResult<JarMutationDto> {
     const result = this.#runAction(() => setJarArchived(this.#uow, command, Date.now()));
     if (result.ok) {
-      this.#broadcastMembershipUpdated(this.#activeJarMemberIds(command.jarId));
+      this.#broadcastMembershipUpdated(this.#activeJarMemberIds(result.data.jar.id));
     }
     return result;
   }
 
   public deleteJar(command: DeleteJarCommand): DoResult<DeleteJarDto> {
+    const normalizedJarId = command.jarId.trim();
     const priorMembers = this.#uow.runMultiJar((repo) =>
-      repo.listJarMembers(command.jarId).map((member) => member.memberId),
+      repo.listJarMembers(normalizedJarId).map((member) => member.memberId),
     );
     const result = this.#runAction(() => deleteJar(this.#uow, command));
     if (result.ok) {
@@ -914,259 +902,70 @@ export class HouseholdDurableObject extends DurableObject<Env> {
     );
   }
 
-  public getHousehold(): DoResult<HouseholdStateDto> {
-    return this.#runAction(() => getHouseholdState(this.#uow));
+  public getHousehold(actorMemberId?: MemberId): DoResult<HouseholdStateDto> {
+    return this.#runAction(() => {
+      if (actorMemberId !== undefined) {
+        return this.#uow.runMultiJar((repo) => {
+          if (repo.getJar(PRIMARY_JAR_ID) === null) {
+            return { initialized: false };
+          }
+          return withJarAccess(this.#uow, PRIMARY_JAR_ID, actorMemberId, {}, ({ jarUow }) =>
+            getHouseholdState(jarUow),
+          );
+        });
+      }
+      return getHouseholdState(this.#uow);
+    });
   }
 
-  public getSyncState(options?: GetSyncStateOptions): DoResult<SyncStateDto> {
-    return this.#runAction(() => getSyncState(this.#uow, Date.now(), options));
+  public getSyncState(
+    options?: GetSyncStateOptions,
+    actorMemberId?: MemberId,
+  ): DoResult<SyncStateDto> {
+    return this.#runAction(() => {
+      if (actorMemberId !== undefined) {
+        return this.#uow.runMultiJar((repo) => {
+          if (repo.getJar(PRIMARY_JAR_ID) === null) {
+            return { initialized: false };
+          }
+          return withJarAccess(this.#uow, PRIMARY_JAR_ID, actorMemberId, {}, ({ jarUow }) =>
+            getSyncState(jarUow, Date.now(), options),
+          );
+        });
+      }
+      return getSyncState(this.#uow, Date.now(), options);
+    });
   }
 
-  public initializeHousehold(command: InitializeHouseholdCommand): DoResult<HouseholdStateDto> {
-    return this.#runMutation(
-      (nowMs) => initializeHousehold(this.#uow, command, nowMs),
-      (data) => (data.initialized ? data.household.version : null),
-    );
-  }
-
-  public updateHouseholdProfile(
-    command: UpdateHouseholdProfileCommand,
+  public initializeHousehold(
+    command: InitializeHouseholdCommand,
+    actorMemberId?: MemberId,
   ): DoResult<HouseholdStateDto> {
     return this.#runMutation(
-      (nowMs) => updateHouseholdProfile(this.#uow, command, nowMs),
+      (nowMs) => {
+        if (actorMemberId !== undefined) {
+          this.#uow.runMultiJar((repo) => {
+            const actor = repo.getMemberById(actorMemberId);
+            if (actor !== null && actor.revokedAt !== null) {
+              throw new DomainError("UNAUTHORIZED_ROLE", "Active member account required.");
+            }
+            if (repo.getJar(PRIMARY_JAR_ID) !== null) {
+              throw new DomainError(
+                "INVALID_STATE_TRANSITION",
+                "Household is already initialized.",
+              );
+            }
+            if (actor !== null && !actor.isAdmin && !actor.canCreateJars) {
+              throw new DomainError(
+                "UNAUTHORIZED_ROLE",
+                "Only admins or authorized members can initialize the household.",
+              );
+            }
+          });
+        }
+        return initializeHousehold(this.#uow, command, nowMs);
+      },
       (data) => (data.initialized ? data.household.version : null),
-    );
-  }
-
-  public setPauseMode(command: SetPauseModeCommand): DoResult<HouseholdStateDto> {
-    return this.#runMutation(
-      (nowMs) => setPauseMode(this.#uow, command, nowMs),
-      (data) => (data.initialized ? data.household.version : null),
-    );
-  }
-
-  public setPinnedReward(command: SetPinnedRewardCommand): DoResult<HouseholdStateDto> {
-    return this.#runMutation(
-      (nowMs) => setPinnedReward(this.#uow, command, nowMs),
-      (data) => (data.initialized ? data.household.version : null),
-    );
-  }
-
-  public swapRoles(command: SwapRolesCommand): DoResult<SwapRolesResult> {
-    return this.#runMutation(
-      (nowMs) =>
-        this.#uow.runMultiJar((repo) => {
-          const jar = repo.getJar(PRIMARY_JAR_ID);
-          if (jar !== null) {
-            assertJarActive(jar);
-          }
-          const members = repo.listJarMembers(PRIMARY_JAR_ID);
-          if (members.length > 0) {
-            assertCanSwapJarRoles(members);
-          }
-          const result = swapRoles(this.#uow, command, nowMs);
-          if (!result.replayed) {
-            repo.swapJarOwnerAndEarner(PRIMARY_JAR_ID, nowMs);
-          }
-          return result;
-        }),
-      (data) => (data.replayed ? null : data.household.version),
-    );
-  }
-
-  public adjustPoints(command: AdjustPointsCommand): DoResult<AdjustPointsResult> {
-    return this.#runMutation(
-      (nowMs) => adjustPoints(this.#uow, command, nowMs),
-      (data) => (data.replayed ? null : data.household.version),
-    );
-  }
-
-  public reversePointAdjustment(
-    command: ReversePointAdjustmentCommand,
-  ): DoResult<AdjustPointsResult> {
-    return this.#runMutation(
-      (nowMs) => reversePointAdjustment(this.#uow, command, nowMs),
-      (data) => (data.replayed ? null : data.household.version),
-    );
-  }
-
-  public setActivityReaction(
-    command: SetActivityReactionCommand,
-  ): DoResult<SetActivityReactionResult> {
-    return this.#runMutation(
-      (nowMs) => setActivityReaction(this.#uow, command, nowMs),
-      (data) => data.version,
-    );
-  }
-
-  public listActivity(limit?: number, beforeSeq?: number): DoResult<ActivityPageDto> {
-    return this.#runAction(() => listActivity(this.#uow, limit, beforeSeq));
-  }
-
-  public listQuests(includeArchived?: boolean): DoResult<QuestListDto> {
-    return this.#runAction(() => listQuests(this.#uow, Date.now(), includeArchived));
-  }
-
-  public createQuest(command: CreateQuestCommand): DoResult<QuestMutationDto> {
-    return this.#runMutation(
-      (nowMs) => createQuest(this.#uow, command, nowMs),
-      (data) => data.version,
-    );
-  }
-
-  public updateQuest(command: UpdateQuestCommand): DoResult<QuestMutationDto> {
-    return this.#runMutation(
-      (nowMs) => updateQuest(this.#uow, command, nowMs),
-      (data) => data.version,
-    );
-  }
-
-  public archiveQuest(command: ArchiveQuestCommand): DoResult<QuestMutationDto> {
-    return this.#runMutation(
-      (nowMs) => archiveQuest(this.#uow, command, nowMs),
-      (data) => data.version,
-    );
-  }
-
-  public completeQuest(command: CompleteQuestCommand): DoResult<QuestActionResult> {
-    return this.#runMutation(
-      (nowMs) => completeQuest(this.#uow, command, nowMs),
-      (data) => (data.replayed ? null : data.household.version),
-    );
-  }
-
-  public approveQuest(command: ApproveQuestCommand): DoResult<QuestActionResult> {
-    return this.#runMutation(
-      (nowMs) => approveQuest(this.#uow, command, nowMs),
-      (data) => (data.replayed ? null : data.household.version),
-    );
-  }
-
-  public rejectQuest(command: RejectQuestCommand): DoResult<QuestActionResult> {
-    return this.#runMutation(
-      (nowMs) => rejectQuest(this.#uow, command, nowMs),
-      (data) => (data.replayed ? null : data.household.version),
-    );
-  }
-
-  public listHouseRules(): DoResult<HouseRuleListDto> {
-    return this.#runAction(() => listHouseRules(this.#uow));
-  }
-
-  public createHouseRule(command: CreateHouseRuleCommand): DoResult<HouseRuleMutationDto> {
-    return this.#runMutation(
-      (nowMs) => createHouseRule(this.#uow, command, nowMs),
-      (data) => data.version,
-    );
-  }
-
-  public updateHouseRule(command: UpdateHouseRuleCommand): DoResult<HouseRuleMutationDto> {
-    return this.#runMutation(
-      (nowMs) => updateHouseRule(this.#uow, command, nowMs),
-      (data) => data.version,
-    );
-  }
-
-  public deleteHouseRule(command: DeleteHouseRuleCommand): DoResult<DeleteHouseRuleDto> {
-    return this.#runMutation(
-      (nowMs) => deleteHouseRule(this.#uow, command, nowMs),
-      (data) => data.version,
-    );
-  }
-
-  public listMakeups(includeCleared?: boolean): DoResult<MakeupListDto> {
-    return this.#runAction(() => listMakeups(this.#uow, includeCleared));
-  }
-
-  public createMakeup(command: CreateMakeupCommand): DoResult<MakeupMutationDto> {
-    return this.#runMutation(
-      (nowMs) => createMakeup(this.#uow, command, nowMs),
-      (data) => data.version,
-    );
-  }
-
-  public submitMakeupDone(command: SubmitMakeupDoneCommand): DoResult<MakeupActionResult> {
-    return this.#runMutation(
-      (nowMs) => submitMakeupDone(this.#uow, command, nowMs),
-      (data) => (data.replayed ? null : data.household.version),
-    );
-  }
-
-  public signOffMakeup(command: SignOffMakeupCommand): DoResult<MakeupActionResult> {
-    return this.#runMutation(
-      (nowMs) => signOffMakeup(this.#uow, command, nowMs),
-      (data) => (data.replayed ? null : data.household.version),
-    );
-  }
-
-  public sendBackMakeup(command: SendBackMakeupCommand): DoResult<MakeupActionResult> {
-    return this.#runMutation(
-      (nowMs) => sendBackMakeup(this.#uow, command, nowMs),
-      (data) => (data.replayed ? null : data.household.version),
-    );
-  }
-
-  public listShop(includeInactive?: boolean): DoResult<ShopDto> {
-    return this.#runAction(() => listShop(this.#uow, includeInactive));
-  }
-
-  public createReward(command: CreateRewardCommand): DoResult<RewardMutationDto> {
-    return this.#runMutation(
-      (nowMs) => createReward(this.#uow, command, nowMs),
-      (data) => data.version,
-    );
-  }
-
-  public updateReward(command: UpdateRewardCommand): DoResult<RewardMutationDto> {
-    return this.#runMutation(
-      (nowMs) => updateReward(this.#uow, command, nowMs),
-      (data) => data.version,
-    );
-  }
-
-  public redeemReward(command: RedeemRewardCommand): DoResult<RedemptionActionResult> {
-    return this.#runMutation(
-      (nowMs) => redeemReward(this.#uow, command, nowMs),
-      (data) => (data.replayed ? null : data.household.version),
-    );
-  }
-
-  public fulfillRedemption(command: FulfillRedemptionCommand): DoResult<RedemptionActionResult> {
-    return this.#runMutation(
-      (nowMs) => fulfillRedemption(this.#uow, command, nowMs),
-      (data) => (data.replayed ? null : data.household.version),
-    );
-  }
-
-  public refundRedemption(command: RefundRedemptionCommand): DoResult<RedemptionActionResult> {
-    return this.#runMutation(
-      (nowMs) => refundRedemption(this.#uow, command, nowMs),
-      (data) => (data.replayed ? null : data.household.version),
-    );
-  }
-
-  public listCustomThemes(): DoResult<CustomThemeListDto> {
-    return this.#runAction(() => listCustomThemes(this.#uow));
-  }
-
-  public createCustomTheme(command: CreateCustomThemeCommand): DoResult<CustomThemeMutationResult> {
-    return this.#runMutation(
-      (nowMs) => createCustomTheme(this.#uow, command, nowMs),
-      (data) => (data.replayed ? null : data.version),
-    );
-  }
-
-  public updateCustomTheme(command: UpdateCustomThemeCommand): DoResult<CustomThemeMutationResult> {
-    return this.#runMutation(
-      (nowMs) => updateCustomTheme(this.#uow, command, nowMs),
-      (data) => (data.replayed ? null : data.version),
-    );
-  }
-
-  public deleteCustomTheme(command: DeleteCustomThemeCommand): DoResult<DeleteCustomThemeResult> {
-    return this.#runMutation(
-      (nowMs) => deleteCustomTheme(this.#uow, command, nowMs),
-      (data) => (data.replayed ? null : data.version),
     );
   }
 
@@ -1222,11 +1021,12 @@ export class HouseholdDurableObject extends DurableObject<Env> {
     versionOf: (data: T) => number | null,
     jarId: string = PRIMARY_JAR_ID,
   ): DoResult<T> {
+    const normalizedJarId = jarId.trim();
     const result = this.#runAction(() => action(Date.now()));
     if (result.ok) {
       const broadcastVersion = versionOf(result.data);
       if (broadcastVersion !== null) {
-        this.#broadcastJarUpdated(jarId, broadcastVersion);
+        this.#broadcastJarUpdated(normalizedJarId, broadcastVersion);
       }
     }
     return result;

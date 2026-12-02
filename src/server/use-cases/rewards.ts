@@ -88,12 +88,13 @@ export function createReward(
   return uow.run((repo) => {
     const household = requireInitializedHousehold(repo);
     household.assertAssigner(command.actor);
-    if (repo.getReward(command.id) !== null) {
+    const rewardId = command.id.trim();
+    if (repo.getReward(rewardId) !== null) {
       throw new DomainError("INVALID_STATE_TRANSITION", "A reward with this ID already exists.");
     }
 
     const reward = Reward.create({
-      id: command.id,
+      id: rewardId,
       encryptedPayload: command.encryptedPayload,
       cost: command.cost,
       stockRemaining: command.stockRemaining,
@@ -160,6 +161,16 @@ export function redeemReward(
     schema: redemptionActionResponseSchema,
     execute(repo, household) {
       household.assertEarner(command.actor);
+      const redemptionId = command.redemptionId.trim();
+      if (redemptionId.length === 0) {
+        throw new DomainError("INVALID_INPUT", "Redemption ID must be non-empty.");
+      }
+      if (repo.getRedemption(redemptionId) !== null) {
+        throw new DomainError(
+          "INVALID_STATE_TRANSITION",
+          "A redemption with this ID already exists.",
+        );
+      }
 
       const reward = repo.getReward(command.rewardId);
       if (reward === null) {
@@ -172,14 +183,14 @@ export function redeemReward(
       const newEntry = household.redeemRewardPoints({
         actor: command.actor,
         cost: rewardBefore.cost,
-        redemptionId: command.redemptionId,
+        redemptionId,
         entryId: command.entryId,
         encryptedMeta: command.encryptedActivityMeta,
         nowMs,
       });
 
       const redemption = Redemption.createPending({
-        id: command.redemptionId,
+        id: redemptionId,
         rewardId: rewardBefore.id,
         encryptedSnapshot: command.encryptedSnapshot,
         cost: rewardBefore.cost,
@@ -263,7 +274,7 @@ export function refundRedemption(
 
       const reward = repo.getReward(redemptionBefore.rewardId);
       if (reward !== null) {
-        reward.restoreStockOnRefund(nowMs);
+        reward.restoreStockOnRefund(nowMs, redemptionBefore.createdAt);
         repo.saveReward(reward);
       }
 

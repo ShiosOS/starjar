@@ -45,6 +45,7 @@ import {
 import { parseRedemptionStatus, Redemption } from "../../shared/domain/rewards/redemption";
 import { Reward } from "../../shared/domain/rewards/reward";
 import { HouseRule } from "../../shared/domain/rules/house-rule";
+import { DomainError } from "../../shared/domain/shared/errors";
 import type { CustomThemeSnapshot } from "../../shared/domain/themes/custom-theme";
 import {
   cipherEnvelopeSchema,
@@ -77,6 +78,7 @@ interface JarRow extends Record<string, SqlStorageValue> {
   id: string;
   owner_member_id: string;
   earner_member_id: string;
+  assigner_slot: string;
   balance: number;
   key_fingerprint: string;
   encrypted_profile: string;
@@ -248,10 +250,14 @@ function mapJarRow(row: JarRow): JarSnapshot {
   if (status === null) {
     throw new Error(`Corrupted status in jars: ${row.status}`);
   }
+  const assignerSlot =
+    parseMemberSlot(row.assigner_slot) ??
+    assignerSlotForJar({ ownerMemberId: row.owner_member_id });
   return {
     id: row.id,
     ownerMemberId: row.owner_member_id,
     earnerMemberId: row.earner_member_id,
+    assignerSlot,
     balance: row.balance,
     keyFingerprint: row.key_fingerprint,
     encryptedProfile: v.parse(cipherEnvelopeSchema, JSON.parse(row.encrypted_profile)),
@@ -297,6 +303,7 @@ function mapActivityReactionRow(row: ActivityReactionRow): ActivityReactionRecor
 
 function loadReactionsByEntryIds(
   sql: SqlStorage,
+  jarId: string,
   entryIds: readonly string[],
 ): Map<string, ActivityReactionRecord[]> {
   const byEntryId = new Map<string, ActivityReactionRecord[]>();
@@ -308,8 +315,9 @@ function loadReactionsByEntryIds(
     .exec<ActivityReactionRow>(
       `SELECT entry_id, member_id, member_slot, reaction, updated_at
        FROM activity_reactions
-       WHERE entry_id IN (${placeholders})
+       WHERE jar_id = ? AND entry_id IN (${placeholders})
        ORDER BY updated_at ASC, member_id ASC`,
+      jarId,
       ...entryIds,
     )
     .toArray();
@@ -868,6 +876,294 @@ const MIGRATIONS: readonly SqliteMigration[] = [
       addColumnIfMissing(sql, "push_subscriptions", "muted_jar_ids", "TEXT NOT NULL DEFAULT '[]'");
     },
   },
+  {
+    version: 8,
+    up(sql: SqlStorage): void {
+      const hasTable = (tableName: string): boolean => getTableCreateSql(sql, tableName).length > 0;
+
+      if (addColumnIfMissing(sql, "jars", "assigner_slot", "TEXT NOT NULL DEFAULT 'member_a'")) {
+        sql.exec(
+          `UPDATE jars
+           SET assigner_slot = CASE
+             WHEN owner_member_id = 'member_b' THEN 'member_b'
+             ELSE 'member_a'
+           END`,
+        );
+      }
+
+      if (hasTable("quests")) {
+        sql.exec(`
+          CREATE TABLE quests_v8 (
+            id TEXT NOT NULL,
+            jar_id TEXT NOT NULL DEFAULT '${PRIMARY_JAR_ID}',
+            encrypted_payload TEXT NOT NULL,
+            points INTEGER NOT NULL CHECK (points > 0),
+            requires_approval INTEGER NOT NULL DEFAULT 0,
+            recurrence_type TEXT NOT NULL,
+            recurrence_config TEXT NOT NULL,
+            status TEXT NOT NULL,
+            current_cycle_key TEXT NOT NULL,
+            streak_count INTEGER NOT NULL DEFAULT 0,
+            last_completed_cycle TEXT,
+            pending_submission_id TEXT,
+            pending_note_enc TEXT,
+            last_rejection_note_enc TEXT,
+            last_approval_note_enc TEXT,
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            PRIMARY KEY (jar_id, id)
+          );
+          INSERT INTO quests_v8 (
+            id, jar_id, encrypted_payload, points, requires_approval, recurrence_type, recurrence_config,
+            status, current_cycle_key, streak_count, last_completed_cycle, pending_submission_id,
+            pending_note_enc, last_rejection_note_enc, last_approval_note_enc, sort_order, created_at, updated_at
+          )
+          SELECT id, jar_id, encrypted_payload, points, requires_approval, recurrence_type, recurrence_config,
+                 status, current_cycle_key, streak_count, last_completed_cycle, pending_submission_id,
+                 pending_note_enc, last_rejection_note_enc, last_approval_note_enc, sort_order, created_at, updated_at
+          FROM quests;
+          DROP TABLE quests;
+          ALTER TABLE quests_v8 RENAME TO quests;
+          CREATE INDEX IF NOT EXISTS idx_quests_jar_id ON quests(jar_id);
+        `);
+      }
+
+      if (hasTable("house_rules")) {
+        sql.exec(`
+          CREATE TABLE house_rules_v8 (
+            id TEXT NOT NULL,
+            jar_id TEXT NOT NULL DEFAULT '${PRIMARY_JAR_ID}',
+            encrypted_payload TEXT NOT NULL,
+            default_bonus_points INTEGER,
+            default_deduction_points INTEGER,
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            PRIMARY KEY (jar_id, id)
+          );
+          INSERT INTO house_rules_v8 (
+            id, jar_id, encrypted_payload, default_bonus_points, default_deduction_points,
+            sort_order, created_at, updated_at
+          )
+          SELECT id, jar_id, encrypted_payload, default_bonus_points, default_deduction_points,
+                 sort_order, created_at, updated_at
+          FROM house_rules;
+          DROP TABLE house_rules;
+          ALTER TABLE house_rules_v8 RENAME TO house_rules;
+          CREATE INDEX IF NOT EXISTS idx_house_rules_jar_id ON house_rules(jar_id);
+        `);
+      }
+
+      if (hasTable("makeups")) {
+        sql.exec(`
+          CREATE TABLE makeups_v8 (
+            id TEXT NOT NULL,
+            jar_id TEXT NOT NULL DEFAULT '${PRIMARY_JAR_ID}',
+            rule_id TEXT,
+            encrypted_payload TEXT NOT NULL,
+            points_restored INTEGER NOT NULL DEFAULT 0 CHECK (points_restored >= 0),
+            status TEXT NOT NULL,
+            pending_note_enc TEXT,
+            last_feedback_note_enc TEXT,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            PRIMARY KEY (jar_id, id)
+          );
+          INSERT INTO makeups_v8 (
+            id, jar_id, rule_id, encrypted_payload, points_restored, status,
+            pending_note_enc, last_feedback_note_enc, created_at, updated_at
+          )
+          SELECT id, jar_id, rule_id, encrypted_payload, points_restored, status,
+                 pending_note_enc, last_feedback_note_enc, created_at, updated_at
+          FROM makeups;
+          DROP TABLE makeups;
+          ALTER TABLE makeups_v8 RENAME TO makeups;
+          CREATE INDEX IF NOT EXISTS idx_makeups_jar_id ON makeups(jar_id);
+        `);
+      }
+
+      if (hasTable("rewards")) {
+        sql.exec(`
+          CREATE TABLE rewards_v8 (
+            id TEXT NOT NULL,
+            jar_id TEXT NOT NULL DEFAULT '${PRIMARY_JAR_ID}',
+            encrypted_payload TEXT NOT NULL,
+            cost INTEGER NOT NULL CHECK (cost > 0),
+            stock_remaining INTEGER,
+            cooldown_hours INTEGER,
+            last_redeemed_at INTEGER,
+            active INTEGER NOT NULL DEFAULT 1,
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            PRIMARY KEY (jar_id, id)
+          );
+          INSERT INTO rewards_v8 (
+            id, jar_id, encrypted_payload, cost, stock_remaining, cooldown_hours,
+            last_redeemed_at, active, sort_order, created_at, updated_at
+          )
+          SELECT id, jar_id, encrypted_payload, cost, stock_remaining, cooldown_hours,
+                 last_redeemed_at, active, sort_order, created_at, updated_at
+          FROM rewards;
+          DROP TABLE rewards;
+          ALTER TABLE rewards_v8 RENAME TO rewards;
+          CREATE INDEX IF NOT EXISTS idx_rewards_jar_id ON rewards(jar_id);
+        `);
+      }
+
+      if (hasTable("redemptions")) {
+        sql.exec(`
+          CREATE TABLE redemptions_v8 (
+            id TEXT NOT NULL,
+            jar_id TEXT NOT NULL DEFAULT '${PRIMARY_JAR_ID}',
+            reward_id TEXT NOT NULL,
+            encrypted_snapshot TEXT NOT NULL,
+            cost INTEGER NOT NULL CHECK (cost > 0),
+            status TEXT NOT NULL,
+            redeemed_by TEXT NOT NULL,
+            redeemed_by_member_id TEXT,
+            resolved_note_enc TEXT,
+            created_at INTEGER NOT NULL,
+            resolved_at INTEGER,
+            PRIMARY KEY (jar_id, id)
+          );
+          INSERT INTO redemptions_v8 (
+            id, jar_id, reward_id, encrypted_snapshot, cost, status, redeemed_by,
+            redeemed_by_member_id, resolved_note_enc, created_at, resolved_at
+          )
+          SELECT id, jar_id, reward_id, encrypted_snapshot, cost, status, redeemed_by,
+                 redeemed_by_member_id, resolved_note_enc, created_at, resolved_at
+          FROM redemptions;
+          DROP TABLE redemptions;
+          ALTER TABLE redemptions_v8 RENAME TO redemptions;
+          CREATE INDEX IF NOT EXISTS idx_redemptions_jar_id ON redemptions(jar_id);
+        `);
+      }
+
+      if (hasTable("custom_themes")) {
+        sql.exec(`
+          CREATE TABLE custom_themes_v8 (
+            id TEXT NOT NULL,
+            jar_id TEXT NOT NULL DEFAULT '${PRIMARY_JAR_ID}',
+            encrypted_payload TEXT NOT NULL,
+            created_by TEXT NOT NULL,
+            created_by_member_id TEXT,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            PRIMARY KEY (jar_id, id)
+          );
+          INSERT INTO custom_themes_v8 (
+            id, jar_id, encrypted_payload, created_by, created_by_member_id, created_at, updated_at
+          )
+          SELECT id, jar_id, encrypted_payload, created_by, created_by_member_id, created_at, updated_at
+          FROM custom_themes;
+          DROP TABLE custom_themes;
+          ALTER TABLE custom_themes_v8 RENAME TO custom_themes;
+          CREATE INDEX IF NOT EXISTS idx_custom_themes_jar_id ON custom_themes(jar_id);
+        `);
+      }
+
+      if (hasTable("activity_entries")) {
+        sql.exec(`
+          CREATE TABLE activity_entries_v8 (
+            seq INTEGER PRIMARY KEY AUTOINCREMENT,
+            id TEXT NOT NULL,
+            jar_id TEXT NOT NULL DEFAULT '${PRIMARY_JAR_ID}',
+            entry_type TEXT NOT NULL,
+            delta INTEGER NOT NULL,
+            balance_after INTEGER NOT NULL,
+            actor_slot TEXT NOT NULL,
+            actor_member_id TEXT,
+            ref_id TEXT,
+            encrypted_meta TEXT,
+            created_at INTEGER NOT NULL,
+            UNIQUE (jar_id, id)
+          );
+          INSERT INTO activity_entries_v8 (
+            seq, id, jar_id, entry_type, delta, balance_after, actor_slot,
+            actor_member_id, ref_id, encrypted_meta, created_at
+          )
+          SELECT seq, id, jar_id, entry_type, delta, balance_after, actor_slot,
+                 actor_member_id, ref_id, encrypted_meta, created_at
+          FROM activity_entries;
+          DROP TABLE activity_entries;
+          ALTER TABLE activity_entries_v8 RENAME TO activity_entries;
+          CREATE INDEX IF NOT EXISTS idx_activity_entries_jar_id ON activity_entries(jar_id);
+        `);
+      }
+
+      if (hasTable("activity_reactions")) {
+        const jarIdExpr = hasTable("activity_entries")
+          ? `COALESCE(
+               (SELECT ae.jar_id FROM activity_entries ae WHERE ae.id = ar.entry_id LIMIT 1),
+               '${PRIMARY_JAR_ID}'
+             )`
+          : `'${PRIMARY_JAR_ID}'`;
+        sql.exec(`
+          CREATE TABLE activity_reactions_v8 (
+            jar_id TEXT NOT NULL DEFAULT '${PRIMARY_JAR_ID}',
+            entry_id TEXT NOT NULL,
+            member_id TEXT NOT NULL,
+            member_slot TEXT NOT NULL,
+            reaction TEXT NOT NULL,
+            updated_at INTEGER NOT NULL,
+            PRIMARY KEY (jar_id, entry_id, member_id)
+          );
+          INSERT OR IGNORE INTO activity_reactions_v8 (
+            jar_id, entry_id, member_id, member_slot, reaction, updated_at
+          )
+          SELECT ${jarIdExpr},
+                 ar.entry_id, ar.member_id, ar.member_slot, ar.reaction, ar.updated_at
+          FROM activity_reactions ar;
+          DROP TABLE activity_reactions;
+          ALTER TABLE activity_reactions_v8 RENAME TO activity_reactions;
+        `);
+      }
+
+      if (hasTable("idempotency_keys")) {
+        const hasJars = hasTable("jars");
+        const jarIdExpr = hasJars
+          ? `CASE
+               WHEN instr(key, ':') > 0 AND EXISTS (SELECT 1 FROM jars WHERE id = substr(key, 1, instr(key, ':') - 1))
+                 THEN substr(key, 1, instr(key, ':') - 1)
+               ELSE '${PRIMARY_JAR_ID}'
+             END`
+          : `'${PRIMARY_JAR_ID}'`;
+        const keyExpr = hasJars
+          ? `CASE
+               WHEN instr(key, ':') > 0 AND EXISTS (SELECT 1 FROM jars WHERE id = substr(key, 1, instr(key, ':') - 1))
+                 THEN substr(key, instr(key, ':') + 1)
+               ELSE key
+             END`
+          : "key";
+        sql.exec(`
+          CREATE TABLE idempotency_keys_v8 (
+            jar_id TEXT NOT NULL DEFAULT '${PRIMARY_JAR_ID}',
+            member_slot TEXT NOT NULL,
+            key TEXT NOT NULL,
+            status_code INTEGER NOT NULL,
+            response_json TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            PRIMARY KEY (jar_id, member_slot, key)
+          );
+          INSERT OR IGNORE INTO idempotency_keys_v8 (
+            jar_id, member_slot, key, status_code, response_json, created_at
+          )
+          SELECT ${jarIdExpr},
+                 member_slot,
+                 ${keyExpr},
+                 status_code,
+                 response_json,
+                 created_at
+          FROM idempotency_keys;
+          DROP TABLE idempotency_keys;
+          ALTER TABLE idempotency_keys_v8 RENAME TO idempotency_keys;
+          CREATE INDEX IF NOT EXISTS idx_idempotency_keys_created_at ON idempotency_keys(created_at);
+        `);
+      }
+    },
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;
@@ -1059,9 +1355,9 @@ export class SqliteHouseholdUnitOfWork implements MultiJarUnitOfWork {
       listJarsForMember(memberId: MemberId): readonly JarSummary[] {
         const rows = sql
           .exec<JarWithRoleRow>(
-            `SELECT j.id, j.owner_member_id, j.earner_member_id, j.balance, j.key_fingerprint,
-                    j.encrypted_profile, j.timezone, j.status, j.paused_at, j.pinned_reward_id,
-                    j.version, j.created_at, j.updated_at, jm.role AS caller_role
+            `SELECT j.id, j.owner_member_id, j.earner_member_id, j.assigner_slot, j.balance,
+                    j.key_fingerprint, j.encrypted_profile, j.timezone, j.status, j.paused_at,
+                    j.pinned_reward_id, j.version, j.created_at, j.updated_at, jm.role AS caller_role
              FROM jars j
              INNER JOIN jar_members jm ON jm.jar_id = j.id
              WHERE jm.member_id = ?
@@ -1087,7 +1383,7 @@ export class SqliteHouseholdUnitOfWork implements MultiJarUnitOfWork {
       getJar(jarId: string): JarSnapshot | null {
         const row = sql
           .exec<JarRow>(
-            `SELECT id, owner_member_id, earner_member_id, balance, key_fingerprint,
+            `SELECT id, owner_member_id, earner_member_id, assigner_slot, balance, key_fingerprint,
                     encrypted_profile, timezone, status, paused_at, pinned_reward_id,
                     version, created_at, updated_at
              FROM jars
@@ -1099,15 +1395,17 @@ export class SqliteHouseholdUnitOfWork implements MultiJarUnitOfWork {
       },
 
       saveJar(jar: JarSnapshot): void {
+        const assignerSlot = assignerSlotForJar(jar);
         sql.exec(
           `INSERT INTO jars (
-             id, owner_member_id, earner_member_id, balance, key_fingerprint,
+             id, owner_member_id, earner_member_id, assigner_slot, balance, key_fingerprint,
              encrypted_profile, timezone, status, paused_at, pinned_reward_id,
              version, created_at, updated_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(id) DO UPDATE SET
              owner_member_id = excluded.owner_member_id,
              earner_member_id = excluded.earner_member_id,
+             assigner_slot = excluded.assigner_slot,
              balance = excluded.balance,
              key_fingerprint = excluded.key_fingerprint,
              encrypted_profile = excluded.encrypted_profile,
@@ -1120,6 +1418,7 @@ export class SqliteHouseholdUnitOfWork implements MultiJarUnitOfWork {
           jar.id,
           jar.ownerMemberId,
           jar.earnerMemberId,
+          assignerSlot,
           jar.balance,
           jar.keyFingerprint,
           JSON.stringify(jar.encryptedProfile),
@@ -1140,11 +1439,8 @@ export class SqliteHouseholdUnitOfWork implements MultiJarUnitOfWork {
         if (existing.length === 0) {
           return false;
         }
-        sql.exec(
-          `DELETE FROM activity_reactions
-           WHERE entry_id IN (SELECT id FROM activity_entries WHERE jar_id = ?)`,
-          jarId,
-        );
+        sql.exec("DELETE FROM activity_reactions WHERE jar_id = ?", jarId);
+        sql.exec("DELETE FROM idempotency_keys WHERE jar_id = ?", jarId);
         for (const table of JAR_PARTITIONED_TABLES) {
           sql.exec(`DELETE FROM ${table} WHERE jar_id = ?`, jarId);
         }
@@ -1249,6 +1545,14 @@ export class SqliteHouseholdUnitOfWork implements MultiJarUnitOfWork {
           .toArray();
         return rows.map(mapPushSubscriptionRow);
       },
+
+      deletePushSubscriptionsForMember(memberId: MemberId): void {
+        sql.exec("DELETE FROM push_subscriptions WHERE member_id = ?", memberId);
+      },
+
+      removeCoOrganizerMemberships(memberId: MemberId): void {
+        sql.exec("DELETE FROM jar_members WHERE member_id = ? AND role = 'organizer'", memberId);
+      },
     };
   }
 
@@ -1257,15 +1561,13 @@ export class SqliteHouseholdUnitOfWork implements MultiJarUnitOfWork {
     jarId: string,
     actorMemberId?: MemberId,
   ): HouseholdRepository {
-    const scopeIdempotencyKey = (key: string): string =>
-      jarId === PRIMARY_JAR_ID ? key : `${jarId}:${key}`;
     const resolveActorId = (fallbackSlot: MemberSlot): string => actorMemberId ?? fallbackSlot;
 
     return {
       get(): Household | null {
         const row = sql
           .exec<JarRow>(
-            `SELECT id, owner_member_id, earner_member_id, balance, key_fingerprint,
+            `SELECT id, owner_member_id, earner_member_id, assigner_slot, balance, key_fingerprint,
                     encrypted_profile, timezone, status, paused_at, pinned_reward_id,
                     version, created_at, updated_at
              FROM jars
@@ -1278,7 +1580,10 @@ export class SqliteHouseholdUnitOfWork implements MultiJarUnitOfWork {
         }
         const encryptedProfile = v.parse(cipherEnvelopeSchema, JSON.parse(row.encrypted_profile));
         return Household.rehydrate({
-          assignerSlot: assignerSlotForJar({ ownerMemberId: row.owner_member_id }),
+          assignerSlot: assignerSlotForJar({
+            ownerMemberId: row.owner_member_id,
+            assignerSlot: parseMemberSlot(row.assigner_slot) ?? undefined,
+          }),
           balance: row.balance,
           keyFingerprint: row.key_fingerprint,
           encryptedProfile,
@@ -1301,12 +1606,14 @@ export class SqliteHouseholdUnitOfWork implements MultiJarUnitOfWork {
           const earnerMemberId = otherMemberSlot(snapshot.assignerSlot);
           sql.exec(
             `INSERT INTO jars (
-               id, owner_member_id, earner_member_id, balance, key_fingerprint, encrypted_profile,
-               timezone, status, paused_at, pinned_reward_id, version, created_at, updated_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?)`,
+               id, owner_member_id, earner_member_id, assigner_slot, balance, key_fingerprint,
+               encrypted_profile, timezone, status, paused_at, pinned_reward_id, version,
+               created_at, updated_at
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?)`,
             jarId,
             ownerMemberId,
             earnerMemberId,
+            snapshot.assignerSlot,
             snapshot.balance,
             snapshot.keyFingerprint,
             JSON.stringify(snapshot.encryptedProfile),
@@ -1332,7 +1639,8 @@ export class SqliteHouseholdUnitOfWork implements MultiJarUnitOfWork {
 
         sql.exec(
           `UPDATE jars
-           SET balance = ?,
+           SET assigner_slot = ?,
+               balance = ?,
                key_fingerprint = ?,
                encrypted_profile = ?,
                timezone = ?,
@@ -1341,6 +1649,7 @@ export class SqliteHouseholdUnitOfWork implements MultiJarUnitOfWork {
                version = ?,
                updated_at = ?
            WHERE id = ?`,
+          snapshot.assignerSlot,
           snapshot.balance,
           snapshot.keyFingerprint,
           JSON.stringify(snapshot.encryptedProfile),
@@ -1354,6 +1663,19 @@ export class SqliteHouseholdUnitOfWork implements MultiJarUnitOfWork {
       },
 
       appendActivity(entry: NewActivityEntry): ActivityEntry {
+        const duplicate = sql
+          .exec<{ id: string }>(
+            "SELECT id FROM activity_entries WHERE jar_id = ? AND id = ?",
+            jarId,
+            entry.id,
+          )
+          .toArray();
+        if (duplicate.length > 0) {
+          throw new DomainError(
+            "INVALID_STATE_TRANSITION",
+            "An activity entry with this ID already exists.",
+          );
+        }
         const resolvedActorMemberId = entry.actorMemberId ?? resolveActorId(entry.actorSlot);
         const rows = sql
           .exec<ActivityEntryRow>(
@@ -1412,6 +1734,7 @@ export class SqliteHouseholdUnitOfWork implements MultiJarUnitOfWork {
                 .toArray();
         const reactionsByEntryId = loadReactionsByEntryIds(
           sql,
+          jarId,
           rows.map((row) => row.id),
         );
         return rows.map((row) => mapActivityRow(row, reactionsByEntryId.get(row.id) ?? []));
@@ -1432,7 +1755,7 @@ export class SqliteHouseholdUnitOfWork implements MultiJarUnitOfWork {
         if (row === undefined) {
           return null;
         }
-        const reactionsByEntryId = loadReactionsByEntryIds(sql, [row.id]);
+        const reactionsByEntryId = loadReactionsByEntryIds(sql, jarId, [row.id]);
         return mapActivityRow(row, reactionsByEntryId.get(row.id) ?? []);
       },
 
@@ -1460,19 +1783,21 @@ export class SqliteHouseholdUnitOfWork implements MultiJarUnitOfWork {
         if (reaction === null) {
           sql.exec(
             `DELETE FROM activity_reactions
-             WHERE entry_id = ? AND member_id = ?`,
+             WHERE jar_id = ? AND entry_id = ? AND member_id = ?`,
+            jarId,
             entryId,
             memberId,
           );
           return;
         }
         sql.exec(
-          `INSERT INTO activity_reactions (entry_id, member_id, member_slot, reaction, updated_at)
-           VALUES (?, ?, ?, ?, ?)
-           ON CONFLICT(entry_id, member_id) DO UPDATE SET
+          `INSERT INTO activity_reactions (jar_id, entry_id, member_id, member_slot, reaction, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT(jar_id, entry_id, member_id) DO UPDATE SET
              member_slot = excluded.member_slot,
              reaction = excluded.reaction,
              updated_at = excluded.updated_at`,
+          jarId,
           entryId,
           memberId,
           memberSlot,
@@ -1532,7 +1857,7 @@ export class SqliteHouseholdUnitOfWork implements MultiJarUnitOfWork {
              status, current_cycle_key, streak_count, last_completed_cycle, pending_submission_id,
              pending_note_enc, last_rejection_note_enc, last_approval_note_enc, sort_order, created_at, updated_at
            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT(id) DO UPDATE SET
+           ON CONFLICT(jar_id, id) DO UPDATE SET
              encrypted_payload = excluded.encrypted_payload,
              points = excluded.points,
              requires_approval = excluded.requires_approval,
@@ -1547,8 +1872,7 @@ export class SqliteHouseholdUnitOfWork implements MultiJarUnitOfWork {
              last_rejection_note_enc = excluded.last_rejection_note_enc,
              last_approval_note_enc = excluded.last_approval_note_enc,
              sort_order = excluded.sort_order,
-             updated_at = excluded.updated_at
-           WHERE quests.jar_id = excluded.jar_id`,
+             updated_at = excluded.updated_at`,
           s.id,
           jarId,
           JSON.stringify(s.encryptedPayload),
@@ -1616,13 +1940,12 @@ export class SqliteHouseholdUnitOfWork implements MultiJarUnitOfWork {
              id, jar_id, encrypted_payload, default_bonus_points, default_deduction_points,
              sort_order, created_at, updated_at
            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT(id) DO UPDATE SET
+           ON CONFLICT(jar_id, id) DO UPDATE SET
              encrypted_payload = excluded.encrypted_payload,
              default_bonus_points = excluded.default_bonus_points,
              default_deduction_points = excluded.default_deduction_points,
              sort_order = excluded.sort_order,
-             updated_at = excluded.updated_at
-           WHERE house_rules.jar_id = excluded.jar_id`,
+             updated_at = excluded.updated_at`,
           s.id,
           jarId,
           JSON.stringify(s.encryptedPayload),
@@ -1702,15 +2025,14 @@ export class SqliteHouseholdUnitOfWork implements MultiJarUnitOfWork {
              id, jar_id, rule_id, encrypted_payload, points_restored, status,
              pending_note_enc, last_feedback_note_enc, created_at, updated_at
            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT(id) DO UPDATE SET
+           ON CONFLICT(jar_id, id) DO UPDATE SET
              rule_id = excluded.rule_id,
              encrypted_payload = excluded.encrypted_payload,
              points_restored = excluded.points_restored,
              status = excluded.status,
              pending_note_enc = excluded.pending_note_enc,
              last_feedback_note_enc = excluded.last_feedback_note_enc,
-             updated_at = excluded.updated_at
-           WHERE makeups.jar_id = excluded.jar_id`,
+             updated_at = excluded.updated_at`,
           s.id,
           jarId,
           s.ruleId,
@@ -1771,7 +2093,7 @@ export class SqliteHouseholdUnitOfWork implements MultiJarUnitOfWork {
              id, jar_id, encrypted_payload, cost, stock_remaining, cooldown_hours,
              last_redeemed_at, active, sort_order, created_at, updated_at
            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT(id) DO UPDATE SET
+           ON CONFLICT(jar_id, id) DO UPDATE SET
              encrypted_payload = excluded.encrypted_payload,
              cost = excluded.cost,
              stock_remaining = excluded.stock_remaining,
@@ -1779,8 +2101,7 @@ export class SqliteHouseholdUnitOfWork implements MultiJarUnitOfWork {
              last_redeemed_at = excluded.last_redeemed_at,
              active = excluded.active,
              sort_order = excluded.sort_order,
-             updated_at = excluded.updated_at
-           WHERE rewards.jar_id = excluded.jar_id`,
+             updated_at = excluded.updated_at`,
           s.id,
           jarId,
           JSON.stringify(s.encryptedPayload),
@@ -1844,11 +2165,10 @@ export class SqliteHouseholdUnitOfWork implements MultiJarUnitOfWork {
              id, jar_id, reward_id, encrypted_snapshot, cost, status, redeemed_by,
              redeemed_by_member_id, resolved_note_enc, created_at, resolved_at
            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT(id) DO UPDATE SET
+           ON CONFLICT(jar_id, id) DO UPDATE SET
              status = excluded.status,
              resolved_note_enc = excluded.resolved_note_enc,
-             resolved_at = excluded.resolved_at
-           WHERE redemptions.jar_id = excluded.jar_id`,
+             resolved_at = excluded.resolved_at`,
           s.id,
           jarId,
           s.rewardId,
@@ -1896,10 +2216,9 @@ export class SqliteHouseholdUnitOfWork implements MultiJarUnitOfWork {
           `INSERT INTO custom_themes (
              id, jar_id, encrypted_payload, created_by, created_by_member_id, created_at, updated_at
            ) VALUES (?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT(id) DO UPDATE SET
+           ON CONFLICT(jar_id, id) DO UPDATE SET
              encrypted_payload = excluded.encrypted_payload,
-             updated_at = excluded.updated_at
-           WHERE custom_themes.jar_id = excluded.jar_id`,
+             updated_at = excluded.updated_at`,
           theme.id,
           jarId,
           JSON.stringify(theme.encryptedPayload),
@@ -1999,9 +2318,10 @@ export class SqliteHouseholdUnitOfWork implements MultiJarUnitOfWork {
           .exec<IdempotencyRow>(
             `SELECT status_code, response_json
              FROM idempotency_keys
-             WHERE key = ? AND member_slot = ?`,
-            scopeIdempotencyKey(key),
+             WHERE jar_id = ? AND member_slot = ? AND key = ?`,
+            jarId,
             resolveActorId(actor),
+            key,
           )
           .toArray();
         const row = rows[0];
@@ -2018,10 +2338,11 @@ export class SqliteHouseholdUnitOfWork implements MultiJarUnitOfWork {
         nowMs: number,
       ): void {
         sql.exec(
-          `INSERT OR IGNORE INTO idempotency_keys (key, member_slot, status_code, response_json, created_at)
-           VALUES (?, ?, ?, ?, ?)`,
-          scopeIdempotencyKey(key),
+          `INSERT OR IGNORE INTO idempotency_keys (jar_id, member_slot, key, status_code, response_json, created_at)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          jarId,
           resolveActorId(actor),
+          key,
           0,
           responseJson,
           nowMs,

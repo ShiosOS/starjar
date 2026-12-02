@@ -4589,4 +4589,34 @@ describe("Per-Jar live sync, push scoping, deep-links, and per-Jar mute (#66)", 
 
     h.controller.dispose();
   });
+
+  it("does not fall back to stale offline cache on HTTP 403 errors and toggles reactions cleanly", async () => {
+    const h = createTestHarness();
+    await h.controller.start();
+    await h.controller.initializeHousehold("member_a");
+    await h.controller.adjustPoints({ kind: "bonus", amount: 15, note: "Cached entry" });
+
+    // Verify offline cache was populated
+    expect(h.offlineSnapshots.size).toBeGreaterThan(0);
+
+    // Simulate HTTP 403 (revoked / unauthorized) on reload — must NOT silently restore stale cache
+    h.backend.syncWorkspaceDelay = () =>
+      Promise.reject(new ApiHttpError("Forbidden", 403, "UNAUTHORIZED_ROLE"));
+    await h.controller.start();
+    const stateAfter403 = h.controller.getState();
+    expect(stateAfter403.isOffline).toBe(false);
+    expect(stateAfter403.errorMessage).toContain("Forbidden");
+
+    // Reload normally and verify reactions toggle cleanly
+    await h.controller.start();
+    const entry = h.controller.getState().activityItems[0]?.entry;
+    expect(entry).toBeDefined();
+    if (entry !== undefined) {
+      await h.controller.reactToActivity(entry.id, "❤️");
+      const afterReact = h.controller.getState().activityItems[0]?.entry;
+      expect(afterReact?.reactions.some((r) => r.reaction === "❤️")).toBe(true);
+    }
+
+    h.controller.dispose();
+  });
 });

@@ -264,6 +264,8 @@ export function revokeInstanceMember(
       revokedAt: nowMs,
     };
     repo.saveMember(revoked);
+    repo.deletePushSubscriptionsForMember?.(targetId);
+    repo.removeCoOrganizerMemberships?.(targetId);
     return { member: revoked };
   });
 }

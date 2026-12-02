@@ -55,12 +55,8 @@ export function createLocalPrivacyLockStore(): PrivacyLockPort {
     },
 
     async save(config: PrivacyLockConfig): Promise<void> {
-      try {
-        await set(PRIVACY_LOCK_KEY, config, store);
-        memoryFallback = config;
-      } catch (_error) {
-        memoryFallback = config;
-      }
+      await set(PRIVACY_LOCK_KEY, config, store);
+      memoryFallback = config;
     },
 
     generateSaltHex(): string {

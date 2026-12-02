@@ -431,6 +431,10 @@ export function createAppController(deps: AppControllerDeps): AppController {
   let isReplaying = false;
   let inFlightReversalTargetId: string | null = null;
   let activePushEndpoint: string | null = null;
+  let activeLoadCount = 0;
+  let activeCollectionSyncCount = 0;
+  let activeActivityLoadCount = 0;
+  let activeBusyCount = 0;
 
   const initialLocalThemes = deps.themeStore.loadLocalThemes();
   const initialStoredSelection = deps.themeStore.loadSelection();
@@ -562,6 +566,59 @@ export function createAppController(deps: AppControllerDeps): AppController {
     }
   }
 
+  function beginLoad(patch: Partial<AppStateSnapshot> = {}): void {
+    activeLoadCount += 1;
+    setState({ ...patch, loading: true });
+  }
+
+  function endLoad(): void {
+    activeLoadCount = Math.max(0, activeLoadCount - 1);
+    setState({ loading: activeLoadCount > 0 });
+  }
+
+  function beginCollectionSync(): void {
+    activeCollectionSyncCount += 1;
+    setState({
+      loadingQuests: true,
+      loadingRules: true,
+      loadingMakeups: true,
+      loadingShop: true,
+      loadingActivity: true,
+    });
+  }
+
+  function endCollectionSync(): void {
+    activeCollectionSyncCount = Math.max(0, activeCollectionSyncCount - 1);
+    const syncing = activeCollectionSyncCount > 0;
+    setState({
+      loadingQuests: syncing,
+      loadingRules: syncing,
+      loadingMakeups: syncing,
+      loadingShop: syncing,
+      loadingActivity: syncing || activeActivityLoadCount > 0,
+    });
+  }
+
+  function beginActivityLoad(): void {
+    activeActivityLoadCount += 1;
+    setState({ loadingActivity: true });
+  }
+
+  function endActivityLoad(): void {
+    activeActivityLoadCount = Math.max(0, activeActivityLoadCount - 1);
+    setState({ loadingActivity: activeCollectionSyncCount > 0 || activeActivityLoadCount > 0 });
+  }
+
+  function beginBusy(patch: Partial<AppStateSnapshot> = {}): void {
+    activeBusyCount += 1;
+    setState({ ...patch, busy: true });
+  }
+
+  function endBusy(): void {
+    activeBusyCount = Math.max(0, activeBusyCount - 1);
+    setState({ busy: activeBusyCount > 0 });
+  }
+
   async function loadJarKey(
     member: AuthenticatedMember,
     jarId: string,
@@ -678,8 +735,11 @@ export function createAppController(deps: AppControllerDeps): AppController {
     scope: string,
     rawKey: Uint8Array,
     items: readonly QueuedOfflineMutation[],
+    expectedJarId?: string,
   ): Promise<void> {
-    setQueueState(items);
+    if (expectedJarId === undefined || expectedJarId === state.activeJarId) {
+      setQueueState(items);
+    }
     await deps.offlineQueue.save(scope, rawKey, items);
   }
 
@@ -769,13 +829,16 @@ export function createAppController(deps: AppControllerDeps): AppController {
     try {
       let working: readonly QueuedOfflineMutation[] = loaded;
       for (const item of loaded) {
+        if (epoch !== requestEpoch) {
+          break;
+        }
         if (item.status !== "pending") {
           continue;
         }
         try {
           await dispatchQueuedPayload(jarId, item.payload);
           working = working.filter((entry) => entry.id !== item.id);
-          await persistQueue(scope, rawKey, working);
+          await persistQueue(scope, rawKey, working, jarId);
         } catch (error) {
           if (isNetworkError(error)) {
             wentOffline = true;
@@ -787,15 +850,13 @@ export function createAppController(deps: AppControllerDeps): AppController {
               ? { ...entry, status: "failed", errorMessage: failureMessage }
               : entry,
           );
-          await persistQueue(scope, rawKey, working);
+          await persistQueue(scope, rawKey, working, jarId);
         }
       }
       return wentOffline;
     } finally {
       isReplaying = false;
-      if (epoch === requestEpoch) {
-        setState({ replayingQueue: false });
-      }
+      setState({ replayingQueue: false });
     }
   }
 
@@ -859,8 +920,8 @@ export function createAppController(deps: AppControllerDeps): AppController {
         redemptionItems: optimistic.redemptionItems,
         activityItems: optimistic.activityItems,
       });
-      await persistQueue(scope, rawKey, [...offlineMutations, queuedItem]);
-      await persistOfflineCache();
+      await persistQueue(scope, rawKey, [...offlineMutations, queuedItem], jarId);
+      await persistOfflineCache(jarId);
       return true;
     }
 
@@ -872,8 +933,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       redemptionItems: state.redemptionItems,
       activityItems: state.activityItems,
     };
-    setState({
-      busy: true,
+    beginBusy({
       errorMessage: null,
       session: { kind: "ready", household: optimistic.household, profile },
       questItems: optimistic.questItems,
@@ -887,22 +947,32 @@ export function createAppController(deps: AppControllerDeps): AppController {
         response = await options.sendOnline();
       } catch (error) {
         if (isNetworkError(error)) {
-          await persistQueue(scope, rawKey, [...offlineMutations, queuedItem]);
-          setState({ isOffline: true, liveConnected: false });
-          await persistOfflineCache();
+          if (epoch === requestEpoch && jarId === state.activeJarId) {
+            await persistQueue(scope, rawKey, [...offlineMutations, queuedItem], jarId);
+            setState({ isOffline: true, liveConnected: false });
+            await persistOfflineCache(jarId);
+          } else {
+            const existingQueue = await deps.offlineQueue.load(scope, rawKey);
+            await deps.offlineQueue.save(scope, rawKey, [...existingQueue, queuedItem]);
+          }
           return true;
         }
-        setState({
-          ...rollback,
-          errorMessage: errorText(error, options.fallbackError),
-        });
+        if (epoch === requestEpoch && jarId === state.activeJarId) {
+          setState({
+            ...rollback,
+            errorMessage: errorText(error, options.fallbackError),
+          });
+        }
         return false;
       }
 
+      if (epoch !== requestEpoch || jarId !== state.activeJarId) {
+        return true;
+      }
       await options.onOnlineSuccess(response, rollback, rawKey, profile, epoch);
       return true;
     } finally {
-      setState({ busy: false });
+      endBusy();
     }
   }
 
@@ -911,8 +981,11 @@ export function createAppController(deps: AppControllerDeps): AppController {
     return requestEpoch;
   }
 
-  async function persistOfflineCache(): Promise<void> {
+  async function persistOfflineCache(expectedJarId?: string): Promise<void> {
     if (state.member === null || state.session?.kind !== "ready" || currentRawKey === null) {
+      return;
+    }
+    if (expectedJarId !== undefined && expectedJarId !== state.activeJarId) {
       return;
     }
     const now = nowFn();
@@ -937,26 +1010,34 @@ export function createAppController(deps: AppControllerDeps): AppController {
         sharedCustomThemes: state.sharedCustomThemes,
         cachedAt: now,
       });
-      setState({ cachedAt: now });
+      if (jarId === state.activeJarId) {
+        setState({ cachedAt: now });
+      }
     } catch (_error) {
-      setState({ cachedAt: null });
+      if (jarId === state.activeJarId) {
+        setState({ cachedAt: null });
+      }
     }
   }
 
   async function tryRestoreOfflineCacheForJar(
     member: AuthenticatedMember,
     jarId: string,
+    epoch: number,
   ): Promise<boolean> {
     const rawKey = await loadJarKey(member, jarId);
-    if (rawKey === null) {
+    if (epoch !== requestEpoch || rawKey === null) {
       return false;
     }
     const scope = jarDataScopeFor(member, jarId);
     const snapshot = await deps.offlineCache.load(scope, rawKey);
-    if (snapshot === null) {
+    if (epoch !== requestEpoch || snapshot === null) {
       return false;
     }
     const queued = await deps.offlineQueue.load(scope, rawKey);
+    if (epoch !== requestEpoch) {
+      return false;
+    }
     currentRawKey = rawKey;
     setQueueState(queued);
     const localThemes =
@@ -995,7 +1076,10 @@ export function createAppController(deps: AppControllerDeps): AppController {
     return true;
   }
 
-  async function tryRestoreOfflineCache(preferredJarId?: string): Promise<boolean> {
+  async function tryRestoreOfflineCache(
+    preferredJarId: string | undefined,
+    epoch: number,
+  ): Promise<boolean> {
     const lastMember = deps.offlineCache.loadLastMember();
     if (lastMember === null) {
       return false;
@@ -1003,11 +1087,14 @@ export function createAppController(deps: AppControllerDeps): AppController {
     const candidates = [preferredJarId, deps.offlineCache.loadActiveJarId(), PRIMARY_JAR_ID];
     const tried = new Set<string>();
     for (const candidate of candidates) {
+      if (epoch !== requestEpoch) {
+        return false;
+      }
       if (candidate === undefined || candidate === null || tried.has(candidate)) {
         continue;
       }
       tried.add(candidate);
-      if (await tryRestoreOfflineCacheForJar(lastMember, candidate)) {
+      if (await tryRestoreOfflineCacheForJar(lastMember, candidate, epoch)) {
         return true;
       }
     }
@@ -1196,13 +1283,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       }
     }
 
-    setState({
-      loadingQuests: true,
-      loadingRules: true,
-      loadingMakeups: true,
-      loadingShop: true,
-      loadingActivity: true,
-    });
+    beginCollectionSync();
     try {
       const includeInactiveRewards =
         activeSummary !== null
@@ -1268,17 +1349,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
         activityHasMore: collections.activityHasMore,
         ...themePatch,
       });
-      await persistOfflineCache();
+      await persistOfflineCache(jarId);
     } finally {
-      if (epoch === requestEpoch) {
-        setState({
-          loadingQuests: false,
-          loadingRules: false,
-          loadingMakeups: false,
-          loadingShop: false,
-          loadingActivity: false,
-        });
-      }
+      endCollectionSync();
     }
   }
 
@@ -1463,11 +1536,14 @@ export function createAppController(deps: AppControllerDeps): AppController {
     rawKey: Uint8Array,
     assignerSlot: MemberSlot,
     epoch: number,
+    jarId: string = state.activeJarId,
   ): Promise<void> {
     try {
-      await syncWorkspaceData(rawKey, currentMemberIsAssigner(assignerSlot), epoch);
+      await syncWorkspaceData(rawKey, currentMemberIsAssigner(assignerSlot), epoch, jarId);
     } catch (_syncError) {
-      await persistOfflineCache();
+      if (epoch === requestEpoch && jarId === state.activeJarId) {
+        await persistOfflineCache(jarId);
+      }
     }
   }
 
@@ -1475,27 +1551,21 @@ export function createAppController(deps: AppControllerDeps): AppController {
     rawKey: Uint8Array,
     includeInactiveRewards: boolean,
     epoch: number,
+    jarId: string = state.activeJarId,
   ): Promise<boolean> {
-    const jarId = state.activeJarId;
-    setState({
-      loadingQuests: true,
-      loadingRules: true,
-      loadingMakeups: true,
-      loadingShop: true,
-      loadingActivity: true,
-    });
+    const useJarEndpoint = state.activeJarSummary !== null;
+    beginCollectionSync();
     try {
-      const syncDto =
-        state.activeJarSummary !== null
-          ? await deps.api.syncJarWorkspace(jarId, {
-              includeInactiveRewards,
-              activityLimit: DEFAULT_ACTIVITY_LIMIT,
-            })
-          : await deps.api.syncWorkspace({
-              includeInactiveRewards,
-              activityLimit: DEFAULT_ACTIVITY_LIMIT,
-            });
-      if (!syncDto.initialized) {
+      const syncDto = useJarEndpoint
+        ? await deps.api.syncJarWorkspace(jarId, {
+            includeInactiveRewards,
+            activityLimit: DEFAULT_ACTIVITY_LIMIT,
+          })
+        : await deps.api.syncWorkspace({
+            includeInactiveRewards,
+            activityLimit: DEFAULT_ACTIVITY_LIMIT,
+          });
+      if (!syncDto.initialized || epoch !== requestEpoch || jarId !== state.activeJarId) {
         return false;
       }
       const collections = await decryptSyncCollections(
@@ -1504,7 +1574,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         includeInactiveRewards,
         jarId,
       );
-      if (epoch !== requestEpoch) {
+      if (epoch !== requestEpoch || jarId !== state.activeJarId) {
         return false;
       }
       const nextSession: SessionView | null =
@@ -1525,18 +1595,10 @@ export function createAppController(deps: AppControllerDeps): AppController {
         ...collections,
         ...themePatch,
       });
-      await persistOfflineCache();
+      await persistOfflineCache(jarId);
       return true;
     } finally {
-      if (epoch === requestEpoch) {
-        setState({
-          loadingQuests: false,
-          loadingRules: false,
-          loadingMakeups: false,
-          loadingShop: false,
-          loadingActivity: false,
-        });
-      }
+      endCollectionSync();
     }
   }
 
@@ -1745,23 +1807,22 @@ export function createAppController(deps: AppControllerDeps): AppController {
 
   async function loadAll(preferredJarId?: string): Promise<void> {
     const epoch = nextEpoch();
-    setState({ loading: true, errorMessage: null, savedNotice: null });
-
-    if (!deps.onlineStatus.isOnline()) {
-      const restored = await tryRestoreOfflineCache(preferredJarId);
-      if (epoch !== requestEpoch) {
-        return;
-      }
-      if (!restored) {
-        setState({
-          errorMessage: "You are offline and no local encrypted cache is stored yet.",
-        });
-      }
-      setState({ loading: false });
-      return;
-    }
+    beginLoad({ errorMessage: null, savedNotice: null });
 
     try {
+      if (!deps.onlineStatus.isOnline()) {
+        const restored = await tryRestoreOfflineCache(preferredJarId, epoch);
+        if (epoch !== requestEpoch) {
+          return;
+        }
+        if (!restored) {
+          setState({
+            errorMessage: "You are offline and no local encrypted cache is stored yet.",
+          });
+        }
+        return;
+      }
+
       const currentMember = await deps.api.getCurrentMember();
       if (epoch !== requestEpoch) {
         return;
@@ -1778,7 +1839,12 @@ export function createAppController(deps: AppControllerDeps): AppController {
       if (epoch !== requestEpoch) {
         return;
       }
-      const restored = await tryRestoreOfflineCache(preferredJarId);
+      const restored = isNetworkError(error)
+        ? await tryRestoreOfflineCache(preferredJarId, epoch)
+        : false;
+      if (epoch !== requestEpoch) {
+        return;
+      }
       if (!restored) {
         currentRawKey = null;
         setState({
@@ -1788,9 +1854,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         });
       }
     } finally {
-      if (epoch === requestEpoch) {
-        setState({ loading: false });
-      }
+      endLoad();
     }
   }
 
@@ -1822,8 +1886,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
     const clearingMatchingUndo = previousUndoable?.entryId === target.entryId;
 
     inFlightReversalTargetId = target.entryId;
-    setState({
-      busy: true,
+    beginBusy({
       errorMessage: null,
       ...(clearingMatchingUndo ? { undoableAdjustment: null } : {}),
     });
@@ -1851,6 +1914,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
         },
         jarId,
       );
+      if (epoch !== requestEpoch || jarId !== state.activeJarId) {
+        return true;
+      }
       const existingWithoutDuplicate = state.activityItems.filter(
         (item) => item.entry.id !== response.entry.id,
       );
@@ -1859,24 +1925,26 @@ export function createAppController(deps: AppControllerDeps): AppController {
         activityItems: [{ entry: response.entry, note }, ...existingWithoutDuplicate],
         undoableAdjustment: null,
       });
-      await syncWorkspaceOrPersistCache(rawKey, response.household.assignerSlot, epoch);
+      await syncWorkspaceOrPersistCache(rawKey, response.household.assignerSlot, epoch, jarId);
       return true;
     } catch (error) {
-      const isConflict = error instanceof ApiHttpError && error.status === 409;
-      const errorPatch: Partial<AppStateSnapshot> = {
-        errorMessage: errorText(error, "Failed to reverse adjustment."),
-      };
-      if (isConflict) {
-        setState({ ...errorPatch, undoableAdjustment: null });
-      } else if (clearingMatchingUndo && isNetworkError(error)) {
-        setState({ ...errorPatch, undoableAdjustment: previousUndoable });
-      } else {
-        setState(errorPatch);
+      if (epoch === requestEpoch && jarId === state.activeJarId) {
+        const isConflict = error instanceof ApiHttpError && error.status === 409;
+        const errorPatch: Partial<AppStateSnapshot> = {
+          errorMessage: errorText(error, "Failed to reverse adjustment."),
+        };
+        if (isConflict) {
+          setState({ ...errorPatch, undoableAdjustment: null });
+        } else if (clearingMatchingUndo && isNetworkError(error)) {
+          setState({ ...errorPatch, undoableAdjustment: previousUndoable });
+        } else {
+          setState(errorPatch);
+        }
       }
       return false;
     } finally {
       inFlightReversalTargetId = null;
-      setState({ busy: false });
+      endBusy();
     }
   }
 
@@ -1931,7 +1999,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
     },
 
     clearError(): void {
-      setState({ errorMessage: null, previewNotice: null });
+      setState({ errorMessage: null, savedNotice: null, previewNotice: null });
     },
 
     setPreviewAsEarner(enabled: boolean): boolean {
@@ -1963,6 +2031,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
       if (state.member === null || state.session?.kind !== "ready" || currentRawKey === null) {
         return;
       }
+      if (!guardNotArchived()) {
+        return;
+      }
       const target = offlineMutations.find((item) => item.id === id && item.status === "failed");
       if (target === undefined) {
         return;
@@ -1974,14 +2045,14 @@ export function createAppController(deps: AppControllerDeps): AppController {
       const updatedQueue: readonly QueuedOfflineMutation[] = offlineMutations.map((item) =>
         item.id === id ? { ...item, status: "pending", errorMessage: null } : item,
       );
-      await persistQueue(scope, rawKey, updatedQueue);
+      await persistQueue(scope, rawKey, updatedQueue, jarId);
       if (!deps.onlineStatus.isOnline()) {
         setState({ isOffline: true, liveConnected: false });
         return;
       }
       const epoch = nextEpoch();
       const wentOffline = await replayOfflineQueue(member, jarId, rawKey, epoch);
-      if (epoch !== requestEpoch) {
+      if (epoch !== requestEpoch || jarId !== state.activeJarId) {
         return;
       }
       if (wentOffline) {
@@ -1993,6 +2064,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
           rawKey,
           currentMemberIsAssigner(state.session.household.assignerSlot),
           epoch,
+          jarId,
         );
       } catch (_error) {
         if (epoch === requestEpoch) {
@@ -2005,15 +2077,18 @@ export function createAppController(deps: AppControllerDeps): AppController {
       if (state.member === null || currentRawKey === null) {
         return;
       }
+      if (!guardNotPreviewing()) {
+        return;
+      }
+      const jarId = state.activeJarId;
       const remaining = offlineMutations.filter((item) => item.id !== id);
-      await persistQueue(
-        jarDataScopeFor(state.member, state.activeJarId),
-        currentRawKey,
-        remaining,
-      );
+      await persistQueue(jarDataScopeFor(state.member, jarId), currentRawKey, remaining, jarId);
     },
 
     async clearCacheAndReload(): Promise<void> {
+      if (!guardNotPreviewing()) {
+        return;
+      }
       const targetMember = state.member ?? deps.offlineCache.loadLastMember();
       const scope =
         targetMember !== null ? jarDataScopeFor(targetMember, state.activeJarId) : "household-key";
@@ -2158,7 +2233,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       });
 
       if (state.isOffline || !deps.onlineStatus.isOnline()) {
-        const restored = await tryRestoreOfflineCacheForJar(member, jarId);
+        const restored = await tryRestoreOfflineCacheForJar(member, jarId, epoch);
         if (epoch !== requestEpoch) {
           return;
         }
@@ -2172,8 +2247,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         return;
       }
 
-      deps.offlineCache.saveActiveJarId(jarId);
-      setState({ busy: true });
+      beginBusy();
       try {
         await resolveAndApplySync(member, epoch, {
           clearCollectionsWhenNotReady: true,
@@ -2181,13 +2255,20 @@ export function createAppController(deps: AppControllerDeps): AppController {
         });
       } catch (error) {
         if (epoch === requestEpoch) {
-          const restored = await tryRestoreOfflineCacheForJar(member, jarId);
-          if (!restored) {
+          const restored = isNetworkError(error)
+            ? await tryRestoreOfflineCacheForJar(member, jarId, epoch)
+            : false;
+          if (epoch !== requestEpoch) {
+            return;
+          }
+          if (restored) {
+            deps.offlineCache.saveActiveJarId(jarId);
+          } else {
             setState({ errorMessage: errorText(error, "Failed to switch Jar.") });
           }
         }
       } finally {
-        setState({ busy: false });
+        endBusy();
       }
     },
 
@@ -2206,7 +2287,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       }
       const member = state.member;
       const epoch = nextEpoch();
-      setState({ busy: true, errorMessage: null, savedNotice: null, justInitialized: false });
+      beginBusy({ errorMessage: null, savedNotice: null, justInitialized: false });
       try {
         const validated = validateHouseholdProfile(input.profile);
         const newJarId = deps.createId();
@@ -2347,10 +2428,12 @@ export function createAppController(deps: AppControllerDeps): AppController {
         }
         return { jarId: created.jar.id, backupCode };
       } catch (error) {
-        setState({ errorMessage: errorText(error, "Failed to create Jar.") });
+        if (epoch === requestEpoch) {
+          setState({ errorMessage: errorText(error, "Failed to create Jar.") });
+        }
         return null;
       } finally {
-        setState({ busy: false });
+        endBusy();
       }
     },
 
@@ -2367,7 +2450,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       }
       const member = state.member;
       const epoch = nextEpoch();
-      setState({ busy: true, errorMessage: null, savedNotice: null });
+      beginBusy({ errorMessage: null, savedNotice: null });
       try {
         await deps.api.archiveJar(jarId, archived);
         if (archived && jarId === state.activeJarId) {
@@ -2384,15 +2467,17 @@ export function createAppController(deps: AppControllerDeps): AppController {
         }
         return true;
       } catch (error) {
-        setState({
-          errorMessage: errorText(
-            error,
-            archived ? "Failed to archive Jar." : "Failed to restore Jar.",
-          ),
-        });
+        if (epoch === requestEpoch) {
+          setState({
+            errorMessage: errorText(
+              error,
+              archived ? "Failed to archive Jar." : "Failed to restore Jar.",
+            ),
+          });
+        }
         return false;
       } finally {
-        setState({ busy: false });
+        endBusy();
       }
     },
 
@@ -2409,7 +2494,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       }
       const member = state.member;
       const epoch = nextEpoch();
-      setState({ busy: true, errorMessage: null, savedNotice: null });
+      beginBusy({ errorMessage: null, savedNotice: null });
       try {
         await deps.api.deleteJar(jarId);
         await Promise.all([
@@ -2433,10 +2518,12 @@ export function createAppController(deps: AppControllerDeps): AppController {
         }
         return true;
       } catch (error) {
-        setState({ errorMessage: errorText(error, "Failed to delete Jar.") });
+        if (epoch === requestEpoch) {
+          setState({ errorMessage: errorText(error, "Failed to delete Jar.") });
+        }
         return false;
       } finally {
-        setState({ busy: false });
+        endBusy();
       }
     },
 
@@ -2456,7 +2543,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       }
       const member = state.member;
       const epoch = nextEpoch();
-      setState({ busy: true, errorMessage: null, savedNotice: null });
+      beginBusy({ errorMessage: null, savedNotice: null });
       try {
         await deps.api.addJarMember(jarId, input);
         await resolveAndApplySync(member, epoch, {
@@ -2468,10 +2555,12 @@ export function createAppController(deps: AppControllerDeps): AppController {
         }
         return true;
       } catch (error) {
-        setState({ errorMessage: errorText(error, "Failed to add Co-Organizer.") });
+        if (epoch === requestEpoch) {
+          setState({ errorMessage: errorText(error, "Failed to add Co-Organizer.") });
+        }
         return false;
       } finally {
-        setState({ busy: false });
+        endBusy();
       }
     },
 
@@ -2488,7 +2577,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       }
       const member = state.member;
       const epoch = nextEpoch();
-      setState({ busy: true, errorMessage: null, savedNotice: null });
+      beginBusy({ errorMessage: null, savedNotice: null });
       try {
         await deps.api.removeJarMember(jarId, memberId);
         await resolveAndApplySync(member, epoch, {
@@ -2500,10 +2589,12 @@ export function createAppController(deps: AppControllerDeps): AppController {
         }
         return true;
       } catch (error) {
-        setState({ errorMessage: errorText(error, "Failed to remove Co-Organizer.") });
+        if (epoch === requestEpoch) {
+          setState({ errorMessage: errorText(error, "Failed to remove Co-Organizer.") });
+        }
         return false;
       } finally {
-        setState({ busy: false });
+        endBusy();
       }
     },
 
@@ -2539,7 +2630,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         setState({ errorMessage: "Inviting a member requires an internet connection." });
         return false;
       }
-      setState({ busy: true, errorMessage: null, savedNotice: null });
+      beginBusy({ errorMessage: null, savedNotice: null });
       try {
         await deps.api.inviteMember(input);
         const dto = await deps.api.listMembers();
@@ -2552,7 +2643,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         setState({ errorMessage: errorText(error, "Failed to invite member.") });
         return false;
       } finally {
-        setState({ busy: false });
+        endBusy();
       }
     },
 
@@ -2567,7 +2658,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         setState({ errorMessage: "Updating permissions requires an internet connection." });
         return false;
       }
-      setState({ busy: true, errorMessage: null, savedNotice: null });
+      beginBusy({ errorMessage: null, savedNotice: null });
       try {
         const updated = await deps.api.updateMemberPermissions(memberId, { canCreateJars });
         setState({
@@ -2581,7 +2672,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         setState({ errorMessage: errorText(error, "Failed to update permissions.") });
         return false;
       } finally {
-        setState({ busy: false });
+        endBusy();
       }
     },
 
@@ -2597,7 +2688,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         return false;
       }
       const member = state.member;
-      setState({ busy: true, errorMessage: null, savedNotice: null });
+      beginBusy({ errorMessage: null, savedNotice: null });
       try {
         await deps.api.revokeMember(memberId);
         const dto = await deps.api.listMembers();
@@ -2611,7 +2702,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         setState({ errorMessage: errorText(error, "Failed to revoke member.") });
         return false;
       } finally {
-        setState({ busy: false });
+        endBusy();
       }
     },
 
@@ -2624,7 +2715,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       }
       const epoch = nextEpoch();
       const member = state.member;
-      setState({ busy: true, errorMessage: null });
+      beginBusy({ errorMessage: null });
       try {
         const validated = validateHouseholdProfile(profile);
         const rawKey = deps.cipher.generateRawKey();
@@ -2645,6 +2736,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
         }
         await deps.keyStore.saveKey(jarKeyScopeFor(member, PRIMARY_JAR_ID), rawKey);
         deps.offlineCache.saveActiveJarId(PRIMARY_JAR_ID);
+        if (epoch !== requestEpoch) {
+          return true;
+        }
         currentRawKey = rawKey;
         setState({
           activeJarId: PRIMARY_JAR_ID,
@@ -2652,13 +2746,20 @@ export function createAppController(deps: AppControllerDeps): AppController {
           justInitialized: true,
         });
         await refreshJarsList(member);
-        await syncWorkspaceData(rawKey, currentMemberIsAssigner(dto.household.assignerSlot), epoch);
+        await syncWorkspaceData(
+          rawKey,
+          currentMemberIsAssigner(dto.household.assignerSlot),
+          epoch,
+          PRIMARY_JAR_ID,
+        );
         return true;
       } catch (error) {
-        setState({ errorMessage: errorText(error, "Initialization failed.") });
+        if (epoch === requestEpoch) {
+          setState({ errorMessage: errorText(error, "Initialization failed.") });
+        }
         return false;
       } finally {
-        setState({ busy: false });
+        endBusy();
       }
     },
 
@@ -2670,7 +2771,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       const member = state.member;
       const jarId = state.activeJarId;
       const expectedHousehold = state.session.household;
-      setState({ busy: true, errorMessage: null });
+      beginBusy({ errorMessage: null });
       try {
         const rawKey = parseQrPayload(rawInput);
         const fingerprint = await deps.cipher.computeFingerprint(rawKey);
@@ -2687,6 +2788,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
         );
         await deps.keyStore.saveKey(jarKeyScopeFor(member, jarId), rawKey);
         deps.offlineCache.saveActiveJarId(jarId);
+        if (epoch !== requestEpoch || jarId !== state.activeJarId) {
+          return true;
+        }
         currentRawKey = rawKey;
         setState({
           session: { kind: "ready", household: expectedHousehold, profile: decryptedProfile },
@@ -2696,13 +2800,16 @@ export function createAppController(deps: AppControllerDeps): AppController {
           rawKey,
           currentMemberIsAssigner(expectedHousehold.assignerSlot),
           epoch,
+          jarId,
         );
         return true;
       } catch (error) {
-        setState({ errorMessage: errorText(error, "Pairing failed.") });
+        if (epoch === requestEpoch) {
+          setState({ errorMessage: errorText(error, "Pairing failed.") });
+        }
         return false;
       } finally {
-        setState({ busy: false });
+        endBusy();
       }
     },
 
@@ -2714,8 +2821,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
         return false;
       }
       const jarId = state.activeJarId;
-      nextEpoch();
-      setState({ busy: true, errorMessage: null, savedNotice: null });
+      const rawKey = currentRawKey;
+      const epoch = nextEpoch();
+      beginBusy({ errorMessage: null, savedNotice: null });
       try {
         const mergedQuickNotes = profile.quickNotes ?? state.session.profile.quickNotes;
         const validated = validateHouseholdProfile({
@@ -2723,7 +2831,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
           ...(mergedQuickNotes !== undefined ? { quickNotes: mergedQuickNotes } : {}),
         });
         const encryptedProfile = await deps.cipher.encryptJson(
-          currentRawKey,
+          rawKey,
           profileAad(jarId),
           validated,
         );
@@ -2731,17 +2839,21 @@ export function createAppController(deps: AppControllerDeps): AppController {
         if (!dto.initialized) {
           throw new DomainError("INVALID_STATE_TRANSITION", "Household is not initialized.");
         }
-        setState({
-          session: { kind: "ready", household: dto.household, profile: validated },
-          savedNotice: "Household labels saved.",
-        });
-        await persistOfflineCache();
+        if (epoch === requestEpoch && jarId === state.activeJarId) {
+          setState({
+            session: { kind: "ready", household: dto.household, profile: validated },
+            savedNotice: "Household labels saved.",
+          });
+          await persistOfflineCache(jarId);
+        }
         return true;
       } catch (error) {
-        setState({ errorMessage: errorText(error, "Failed to save labels.") });
+        if (epoch === requestEpoch) {
+          setState({ errorMessage: errorText(error, "Failed to save labels.") });
+        }
         return false;
       } finally {
-        setState({ busy: false });
+        endBusy();
       }
     },
 
@@ -2756,11 +2868,14 @@ export function createAppController(deps: AppControllerDeps): AppController {
       const jarId = state.activeJarId;
       const rawKey = currentRawKey;
       const profile = state.session.profile;
-      setState({ busy: true, errorMessage: null, savedNotice: null });
+      beginBusy({ errorMessage: null, savedNotice: null });
       try {
         const dto = await deps.api.setPauseMode(paused, jarId);
         if (!dto.initialized) {
           throw new DomainError("INVALID_STATE_TRANSITION", "Household is not initialized.");
+        }
+        if (epoch !== requestEpoch || jarId !== state.activeJarId) {
+          return true;
         }
         setState({
           session: { kind: "ready", household: dto.household, profile },
@@ -2771,19 +2886,21 @@ export function createAppController(deps: AppControllerDeps): AppController {
         if (!paused) {
           const questsDto = await deps.api.listQuests(false, jarId);
           const quests = await codec.decryptQuests(rawKey, questsDto.quests, jarId);
-          if (epoch === requestEpoch) {
+          if (epoch === requestEpoch && jarId === state.activeJarId) {
             setState({ questItems: quests });
           }
         }
-        if (epoch === requestEpoch) {
-          await persistOfflineCache();
+        if (epoch === requestEpoch && jarId === state.activeJarId) {
+          await persistOfflineCache(jarId);
         }
         return true;
       } catch (error) {
-        setState({ errorMessage: errorText(error, "Failed to update pause mode.") });
+        if (epoch === requestEpoch) {
+          setState({ errorMessage: errorText(error, "Failed to update pause mode.") });
+        }
         return false;
       } finally {
-        setState({ busy: false });
+        endBusy();
       }
     },
 
@@ -2802,8 +2919,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       const jarId = state.activeJarId;
       const previousSession = state.session;
       const profile = previousSession.profile;
-      setState({
-        busy: true,
+      beginBusy({
         errorMessage: null,
         session: {
           kind: "ready",
@@ -2816,15 +2932,15 @@ export function createAppController(deps: AppControllerDeps): AppController {
         if (!dto.initialized) {
           throw new DomainError("INVALID_STATE_TRANSITION", "Household is not initialized.");
         }
-        if (epoch === requestEpoch) {
+        if (epoch === requestEpoch && jarId === state.activeJarId) {
           setState({
             session: { kind: "ready", household: dto.household, profile },
           });
-          await persistOfflineCache();
+          await persistOfflineCache(jarId);
         }
         return true;
       } catch (error) {
-        if (epoch === requestEpoch) {
+        if (epoch === requestEpoch && jarId === state.activeJarId) {
           setState({
             session: previousSession,
             errorMessage: errorText(error, "Failed to update pinned goal."),
@@ -2832,7 +2948,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         }
         return false;
       } finally {
-        setState({ busy: false });
+        endBusy();
       }
     },
 
@@ -2844,8 +2960,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
         return false;
       }
       const jarId = state.activeJarId;
-      nextEpoch();
-      setState({ busy: true, errorMessage: null });
+      const rawKey = currentRawKey;
+      const epoch = nextEpoch();
+      beginBusy({ errorMessage: null });
       try {
         const validatedPresets = validateQuickNotePresets(presets);
         const nextProfile = validateHouseholdProfile({
@@ -2853,7 +2970,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
           quickNotes: validatedPresets,
         });
         const encryptedProfile = await deps.cipher.encryptJson(
-          currentRawKey,
+          rawKey,
           profileAad(jarId),
           nextProfile,
         );
@@ -2861,16 +2978,20 @@ export function createAppController(deps: AppControllerDeps): AppController {
         if (!dto.initialized) {
           throw new DomainError("INVALID_STATE_TRANSITION", "Household is not initialized.");
         }
-        setState({
-          session: { kind: "ready", household: dto.household, profile: nextProfile },
-        });
-        await persistOfflineCache();
+        if (epoch === requestEpoch && jarId === state.activeJarId) {
+          setState({
+            session: { kind: "ready", household: dto.household, profile: nextProfile },
+          });
+          await persistOfflineCache(jarId);
+        }
         return true;
       } catch (error) {
-        setState({ errorMessage: errorText(error, "Failed to save quick notes.") });
+        if (epoch === requestEpoch) {
+          setState({ errorMessage: errorText(error, "Failed to save quick notes.") });
+        }
         return false;
       } finally {
-        setState({ busy: false });
+        endBusy();
       }
     },
 
@@ -2943,7 +3064,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
               reversalIdempotencyKey: deps.createId(),
             },
           });
-          await persistOfflineCache();
+          await persistOfflineCache(jarId);
           const sign = payload.adjustmentKind === "bonus" ? "+" : "-";
           push.sendBestEffort(
             key,
@@ -3017,15 +3138,23 @@ export function createAppController(deps: AppControllerDeps): AppController {
 
       const jarId = state.activeJarId;
       const memberSlot = effectiveActorSlot();
-      const existing = targetItem.entry.reactions.find((item) => item.memberSlot === memberSlot);
+      const currentMemberId = state.member.memberId ?? memberSlot;
+      const isMine = (item: {
+        readonly memberId?: string;
+        readonly memberSlot: MemberSlot;
+      }): boolean => (item.memberId ?? item.memberSlot) === currentMemberId;
+      const existing = targetItem.entry.reactions.find(isMine);
       const nextReaction: ActivityReaction | null =
         existing?.reaction === reaction ? null : reaction;
       const previousReactions = targetItem.entry.reactions;
-      const withoutMine = previousReactions.filter((item) => item.memberSlot !== memberSlot);
+      const withoutMine = previousReactions.filter((item) => !isMine(item));
       const optimisticReactions =
         nextReaction === null
           ? withoutMine
-          : [...withoutMine, { memberSlot, reaction: nextReaction, updatedAt: nowFn() }];
+          : [
+              ...withoutMine,
+              { memberId: currentMemberId, memberSlot, reaction: nextReaction, updatedAt: nowFn() },
+            ];
 
       setState({
         errorMessage: null,
@@ -3039,7 +3168,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       const epoch = requestEpoch;
       try {
         const response = await deps.api.setActivityReaction(entryId, nextReaction, jarId);
-        if (epoch !== requestEpoch) {
+        if (epoch !== requestEpoch || jarId !== state.activeJarId) {
           return true;
         }
         setState({
@@ -3055,17 +3184,19 @@ export function createAppController(deps: AppControllerDeps): AppController {
             item.entry.id === response.entry.id ? { ...item, entry: response.entry } : item,
           ),
         });
-        await persistOfflineCache();
+        await persistOfflineCache(jarId);
         return true;
       } catch (error) {
-        setState({
-          errorMessage: errorText(error, "Failed to save reaction."),
-          activityItems: state.activityItems.map((item) =>
-            item.entry.id === entryId
-              ? { ...item, entry: { ...item.entry, reactions: previousReactions } }
-              : item,
-          ),
-        });
+        if (epoch === requestEpoch && jarId === state.activeJarId) {
+          setState({
+            errorMessage: errorText(error, "Failed to save reaction."),
+            activityItems: state.activityItems.map((item) =>
+              item.entry.id === entryId
+                ? { ...item, entry: { ...item.entry, reactions: previousReactions } }
+                : item,
+            ),
+          });
+        }
         return false;
       }
     },
@@ -3082,7 +3213,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       const jarId = state.activeJarId;
       const rawKey = currentRawKey;
       const profile = state.session.profile;
-      setState({ busy: true, errorMessage: null });
+      beginBusy({ errorMessage: null });
       try {
         const response = await deps.api.swapRoles(
           {
@@ -3098,6 +3229,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
           [...response.entries].reverse(),
           jarId,
         );
+        if (epoch !== requestEpoch || jarId !== state.activeJarId) {
+          return true;
+        }
         const existingIds = new Set(newActivityItems.map((item) => item.entry.id));
         const mergedActivity = [
           ...newActivityItems,
@@ -3111,6 +3245,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
         });
 
         await refreshJarsList(member);
+        if (epoch !== requestEpoch || jarId !== state.activeJarId) {
+          return true;
+        }
 
         const [questsDto, shopDto] = await Promise.all([
           deps.api.listQuests(false, jarId),
@@ -3121,9 +3258,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
           codec.decryptRewards(rawKey, shopDto.rewards, jarId),
           codec.decryptRedemptions(rawKey, shopDto.redemptions, jarId),
         ]);
-        if (epoch === requestEpoch) {
+        if (epoch === requestEpoch && jarId === state.activeJarId) {
           setState({ questItems: quests, rewardItems: rewards, redemptionItems: redemptions });
-          await persistOfflineCache();
+          await persistOfflineCache(jarId);
         }
 
         push.sendBestEffort(
@@ -3141,10 +3278,12 @@ export function createAppController(deps: AppControllerDeps): AppController {
         );
         return true;
       } catch (error) {
-        setState({ errorMessage: errorText(error, "Failed to swap roles.") });
+        if (epoch === requestEpoch) {
+          setState({ errorMessage: errorText(error, "Failed to swap roles.") });
+        }
         return false;
       } finally {
-        setState({ busy: false });
+        endBusy();
       }
     },
 
@@ -3154,15 +3293,20 @@ export function createAppController(deps: AppControllerDeps): AppController {
       }
       const epoch = requestEpoch;
       const jarId = state.activeJarId;
-      setState({ loadingActivity: true });
+      const rawKey = currentRawKey;
+      beginActivityLoad();
       try {
         const page = await deps.api.listActivity(30, undefined, jarId);
-        const items = await codec.decryptActivityEntries(currentRawKey, page.entries, jarId);
-        if (epoch === requestEpoch) {
+        const items = await codec.decryptActivityEntries(rawKey, page.entries, jarId);
+        if (epoch === requestEpoch && jarId === state.activeJarId) {
           setState({ activityItems: items, activityHasMore: page.hasMore });
         }
+      } catch (error) {
+        if (epoch === requestEpoch && jarId === state.activeJarId) {
+          setState({ errorMessage: errorText(error, "Failed to refresh history.") });
+        }
       } finally {
-        setState({ loadingActivity: false });
+        endActivityLoad();
       }
     },
 
@@ -3181,18 +3325,23 @@ export function createAppController(deps: AppControllerDeps): AppController {
       }
       const epoch = requestEpoch;
       const jarId = state.activeJarId;
-      setState({ loadingActivity: true });
+      const rawKey = currentRawKey;
+      beginActivityLoad();
       try {
         const page = await deps.api.listActivity(30, lastSeq, jarId);
-        const items = await codec.decryptActivityEntries(currentRawKey, page.entries, jarId);
-        if (epoch === requestEpoch) {
+        const items = await codec.decryptActivityEntries(rawKey, page.entries, jarId);
+        if (epoch === requestEpoch && jarId === state.activeJarId) {
           setState({
             activityItems: [...state.activityItems, ...items],
             activityHasMore: page.hasMore,
           });
         }
+      } catch (error) {
+        if (epoch === requestEpoch && jarId === state.activeJarId) {
+          setState({ errorMessage: errorText(error, "Failed to load more history.") });
+        }
       } finally {
-        setState({ loadingActivity: false });
+        endActivityLoad();
       }
     },
 
@@ -3208,7 +3357,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       const rawKey = currentRawKey;
       const household = state.session.household;
       const profile = state.session.profile;
-      setState({ busy: true, errorMessage: null });
+      beginBusy({ errorMessage: null });
       try {
         const payload = validateQuestPayload({
           title: draft.title,
@@ -3244,6 +3393,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
                 },
                 jarId,
               );
+        if (epoch !== requestEpoch || jarId !== state.activeJarId) {
+          return true;
+        }
         setState({
           session: {
             kind: "ready",
@@ -3253,16 +3405,18 @@ export function createAppController(deps: AppControllerDeps): AppController {
         });
         const questsDto = await deps.api.listQuests(false, jarId);
         const quests = await codec.decryptQuests(rawKey, questsDto.quests, jarId);
-        if (epoch === requestEpoch) {
+        if (epoch === requestEpoch && jarId === state.activeJarId) {
           setState({ questItems: quests });
-          await persistOfflineCache();
+          await persistOfflineCache(jarId);
         }
         return true;
       } catch (error) {
-        setState({ errorMessage: errorText(error, "Failed to save quest.") });
+        if (epoch === requestEpoch) {
+          setState({ errorMessage: errorText(error, "Failed to save quest.") });
+        }
         return false;
       } finally {
-        setState({ busy: false });
+        endBusy();
       }
     },
 
@@ -3274,27 +3428,31 @@ export function createAppController(deps: AppControllerDeps): AppController {
         return false;
       }
       const jarId = state.activeJarId;
-      nextEpoch();
+      const epoch = nextEpoch();
       const household = state.session.household;
       const profile = state.session.profile;
-      setState({ busy: true, errorMessage: null });
+      beginBusy({ errorMessage: null });
       try {
         const result = await deps.api.archiveQuest(questId, jarId);
-        setState({
-          session: {
-            kind: "ready",
-            household: { ...household, version: result.version },
-            profile,
-          },
-          questItems: state.questItems.filter((item) => item.quest.id !== questId),
-        });
-        await persistOfflineCache();
+        if (epoch === requestEpoch && jarId === state.activeJarId) {
+          setState({
+            session: {
+              kind: "ready",
+              household: { ...household, version: result.version },
+              profile,
+            },
+            questItems: state.questItems.filter((item) => item.quest.id !== questId),
+          });
+          await persistOfflineCache(jarId);
+        }
         return true;
       } catch (error) {
-        setState({ errorMessage: errorText(error, "Failed to archive quest.") });
+        if (epoch === requestEpoch) {
+          setState({ errorMessage: errorText(error, "Failed to archive quest.") });
+        }
         return false;
       } finally {
-        setState({ busy: false });
+        endBusy();
       }
     },
 
@@ -3382,7 +3540,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
               jarId,
             );
           }
-          await syncWorkspaceOrPersistCache(key, response.household.assignerSlot, epoch);
+          await syncWorkspaceOrPersistCache(key, response.household.assignerSlot, epoch, jarId);
         },
       });
     },
@@ -3465,7 +3623,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
             },
             jarId,
           );
-          await syncWorkspaceOrPersistCache(key, response.household.assignerSlot, epoch);
+          await syncWorkspaceOrPersistCache(key, response.household.assignerSlot, epoch, jarId);
         },
       });
     },
@@ -3481,7 +3639,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       const jarId = state.activeJarId;
       const rawKey = currentRawKey;
       const profile = state.session.profile;
-      setState({ busy: true, errorMessage: null });
+      beginBusy({ errorMessage: null });
       try {
         const { note, envelope } = await codec.encryptOptionalNote(
           rawKey,
@@ -3495,6 +3653,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
           },
           jarId,
         );
+        if (epoch !== requestEpoch || jarId !== state.activeJarId) {
+          return true;
+        }
         setState({
           session: { kind: "ready", household: response.household, profile },
         });
@@ -3512,13 +3673,16 @@ export function createAppController(deps: AppControllerDeps): AppController {
           rawKey,
           currentMemberIsAssigner(response.household.assignerSlot),
           epoch,
+          jarId,
         );
         return true;
       } catch (error) {
-        setState({ errorMessage: errorText(error, "Failed to send quest back.") });
+        if (epoch === requestEpoch) {
+          setState({ errorMessage: errorText(error, "Failed to send quest back.") });
+        }
         return false;
       } finally {
-        setState({ busy: false });
+        endBusy();
       }
     },
 
@@ -3534,7 +3698,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       const rawKey = currentRawKey;
       const household = state.session.household;
       const profile = state.session.profile;
-      setState({ busy: true, errorMessage: null });
+      beginBusy({ errorMessage: null });
       try {
         const payload = validateHouseRulePayload({
           title: draft.title,
@@ -3574,6 +3738,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
                 },
                 jarId,
               );
+        if (epoch !== requestEpoch || jarId !== state.activeJarId) {
+          return true;
+        }
         setState({
           session: {
             kind: "ready",
@@ -3583,16 +3750,18 @@ export function createAppController(deps: AppControllerDeps): AppController {
         });
         const rulesDto = await deps.api.listHouseRules(jarId);
         const rules = await codec.decryptHouseRules(rawKey, rulesDto.rules, jarId);
-        if (epoch === requestEpoch) {
+        if (epoch === requestEpoch && jarId === state.activeJarId) {
           setState({ ruleItems: rules });
-          await persistOfflineCache();
+          await persistOfflineCache(jarId);
         }
         return true;
       } catch (error) {
-        setState({ errorMessage: errorText(error, "Failed to save house rule.") });
+        if (epoch === requestEpoch) {
+          setState({ errorMessage: errorText(error, "Failed to save house rule.") });
+        }
         return false;
       } finally {
-        setState({ busy: false });
+        endBusy();
       }
     },
 
@@ -3604,27 +3773,31 @@ export function createAppController(deps: AppControllerDeps): AppController {
         return false;
       }
       const jarId = state.activeJarId;
-      nextEpoch();
+      const epoch = nextEpoch();
       const household = state.session.household;
       const profile = state.session.profile;
-      setState({ busy: true, errorMessage: null });
+      beginBusy({ errorMessage: null });
       try {
         const result = await deps.api.deleteHouseRule(ruleId, jarId);
-        setState({
-          session: {
-            kind: "ready",
-            household: { ...household, version: result.version },
-            profile,
-          },
-          ruleItems: state.ruleItems.filter((item) => item.rule.id !== ruleId),
-        });
-        await persistOfflineCache();
+        if (epoch === requestEpoch && jarId === state.activeJarId) {
+          setState({
+            session: {
+              kind: "ready",
+              household: { ...household, version: result.version },
+              profile,
+            },
+            ruleItems: state.ruleItems.filter((item) => item.rule.id !== ruleId),
+          });
+          await persistOfflineCache(jarId);
+        }
         return true;
       } catch (error) {
-        setState({ errorMessage: errorText(error, "Failed to delete house rule.") });
+        if (epoch === requestEpoch) {
+          setState({ errorMessage: errorText(error, "Failed to delete house rule.") });
+        }
         return false;
       } finally {
-        setState({ busy: false });
+        endBusy();
       }
     },
 
@@ -3648,10 +3821,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
         let combinedNote: string;
         try {
           const validatedNote = validateOptionalNote(input.note);
-          combinedNote =
-            validatedNote !== null
-              ? `${item.payload.title} — ${validatedNote}`
-              : item.payload.title;
+          combinedNote = (
+            validatedNote !== null ? `${item.payload.title} — ${validatedNote}` : item.payload.title
+          ).slice(0, 280);
         } catch (error) {
           setState({ errorMessage: errorText(error, "Failed to record rule slip.") });
           return false;
@@ -3672,7 +3844,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       const jarId = state.activeJarId;
       const rawKey = currentRawKey;
       const profile = state.session.profile;
-      setState({ busy: true, errorMessage: null });
+      beginBusy({ errorMessage: null });
       try {
         const amount = validatePositivePointAmount(input.amount);
         const validatedNote = validateOptionalNote(input.note);
@@ -3683,8 +3855,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
         const makeupPointsRestored = validatePointsRestored(input.makeupPointsRestored);
 
         const entryId = deps.createId();
-        const combinedNote =
-          validatedNote !== null ? `${item.payload.title} — ${validatedNote}` : item.payload.title;
+        const combinedNote = (
+          validatedNote !== null ? `${item.payload.title} — ${validatedNote}` : item.payload.title
+        ).slice(0, 280);
         const encryptedMeta = await deps.cipher.encryptJson(
           rawKey,
           activityMetaAad(entryId, jarId),
@@ -3719,6 +3892,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
           jarId,
         );
 
+        if (epoch !== requestEpoch || jarId !== state.activeJarId) {
+          return true;
+        }
         const nextHousehold = { ...adjustResponse.household, version: created.version };
         setState({
           session: { kind: "ready", household: nextHousehold, profile },
@@ -3733,13 +3909,20 @@ export function createAppController(deps: AppControllerDeps): AppController {
           },
           jarId,
         );
-        await syncWorkspaceData(rawKey, currentMemberIsAssigner(nextHousehold.assignerSlot), epoch);
+        await syncWorkspaceData(
+          rawKey,
+          currentMemberIsAssigner(nextHousehold.assignerSlot),
+          epoch,
+          jarId,
+        );
         return true;
       } catch (error) {
-        setState({ errorMessage: errorText(error, "Failed to record rule slip.") });
+        if (epoch === requestEpoch) {
+          setState({ errorMessage: errorText(error, "Failed to record rule slip.") });
+        }
         return false;
       } finally {
-        setState({ busy: false });
+        endBusy();
       }
     },
 
@@ -3755,7 +3938,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       const rawKey = currentRawKey;
       const household = state.session.household;
       const profile = state.session.profile;
-      setState({ busy: true, errorMessage: null });
+      beginBusy({ errorMessage: null });
       try {
         const payload = validateMakeupPayload({ title: draft.title, detail: draft.detail });
         const pointsRestored = validatePointsRestored(draft.pointsRestored);
@@ -3774,6 +3957,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
           },
           jarId,
         );
+        if (epoch !== requestEpoch || jarId !== state.activeJarId) {
+          return true;
+        }
         setState({
           session: {
             kind: "ready",
@@ -3783,16 +3969,18 @@ export function createAppController(deps: AppControllerDeps): AppController {
         });
         const makeupsDto = await deps.api.listMakeups(false, jarId);
         const makeups = await codec.decryptMakeups(rawKey, makeupsDto.makeups, jarId);
-        if (epoch === requestEpoch) {
+        if (epoch === requestEpoch && jarId === state.activeJarId) {
           setState({ makeupItems: makeups });
-          await persistOfflineCache();
+          await persistOfflineCache(jarId);
         }
         return true;
       } catch (error) {
-        setState({ errorMessage: errorText(error, "Failed to assign make-up task.") });
+        if (epoch === requestEpoch) {
+          setState({ errorMessage: errorText(error, "Failed to assign make-up task.") });
+        }
         return false;
       } finally {
-        setState({ busy: false });
+        endBusy();
       }
     },
 
@@ -3807,7 +3995,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       const jarId = state.activeJarId;
       const rawKey = currentRawKey;
       const profile = state.session.profile;
-      setState({ busy: true, errorMessage: null });
+      beginBusy({ errorMessage: null });
       try {
         const { note, envelope } = await codec.encryptOptionalNote(
           rawKey,
@@ -3821,6 +4009,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
           },
           jarId,
         );
+        if (epoch !== requestEpoch || jarId !== state.activeJarId) {
+          return true;
+        }
         setState({
           session: { kind: "ready", household: response.household, profile },
         });
@@ -3838,13 +4029,16 @@ export function createAppController(deps: AppControllerDeps): AppController {
           rawKey,
           currentMemberIsAssigner(response.household.assignerSlot),
           epoch,
+          jarId,
         );
         return true;
       } catch (error) {
-        setState({ errorMessage: errorText(error, "Failed to submit make-up task.") });
+        if (epoch === requestEpoch) {
+          setState({ errorMessage: errorText(error, "Failed to submit make-up task.") });
+        }
         return false;
       } finally {
-        setState({ busy: false });
+        endBusy();
       }
     },
 
@@ -3859,7 +4053,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       const jarId = state.activeJarId;
       const rawKey = currentRawKey;
       const profile = state.session.profile;
-      setState({ busy: true, errorMessage: null });
+      beginBusy({ errorMessage: null });
       try {
         const entryId = deps.createId();
         const encryptedActivityMeta = await deps.cipher.encryptJson(
@@ -3876,6 +4070,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
           },
           jarId,
         );
+        if (epoch !== requestEpoch || jarId !== state.activeJarId) {
+          return true;
+        }
         setState({
           session: { kind: "ready", household: response.household, profile },
         });
@@ -3896,13 +4093,16 @@ export function createAppController(deps: AppControllerDeps): AppController {
           rawKey,
           currentMemberIsAssigner(response.household.assignerSlot),
           epoch,
+          jarId,
         );
         return true;
       } catch (error) {
-        setState({ errorMessage: errorText(error, "Failed to sign off on make-up task.") });
+        if (epoch === requestEpoch) {
+          setState({ errorMessage: errorText(error, "Failed to sign off on make-up task.") });
+        }
         return false;
       } finally {
-        setState({ busy: false });
+        endBusy();
       }
     },
 
@@ -3917,7 +4117,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       const jarId = state.activeJarId;
       const rawKey = currentRawKey;
       const profile = state.session.profile;
-      setState({ busy: true, errorMessage: null });
+      beginBusy({ errorMessage: null });
       try {
         const { note, envelope } = await codec.encryptOptionalNote(
           rawKey,
@@ -3931,6 +4131,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
           },
           jarId,
         );
+        if (epoch !== requestEpoch || jarId !== state.activeJarId) {
+          return true;
+        }
         setState({
           session: { kind: "ready", household: response.household, profile },
         });
@@ -3948,13 +4151,16 @@ export function createAppController(deps: AppControllerDeps): AppController {
           rawKey,
           currentMemberIsAssigner(response.household.assignerSlot),
           epoch,
+          jarId,
         );
         return true;
       } catch (error) {
-        setState({ errorMessage: errorText(error, "Failed to send make-up task back.") });
+        if (epoch === requestEpoch) {
+          setState({ errorMessage: errorText(error, "Failed to send make-up task back.") });
+        }
         return false;
       } finally {
-        setState({ busy: false });
+        endBusy();
       }
     },
 
@@ -3970,7 +4176,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       const rawKey = currentRawKey;
       const household = state.session.household;
       const profile = state.session.profile;
-      setState({ busy: true, errorMessage: null });
+      beginBusy({ errorMessage: null });
       try {
         const payload = validateRewardPayload({
           title: draft.title,
@@ -4006,6 +4212,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
                 },
                 jarId,
               );
+        if (epoch !== requestEpoch || jarId !== state.activeJarId) {
+          return true;
+        }
         setState({
           session: {
             kind: "ready",
@@ -4021,16 +4230,18 @@ export function createAppController(deps: AppControllerDeps): AppController {
           codec.decryptRewards(rawKey, shopDto.rewards, jarId),
           codec.decryptRedemptions(rawKey, shopDto.redemptions, jarId),
         ]);
-        if (epoch === requestEpoch) {
+        if (epoch === requestEpoch && jarId === state.activeJarId) {
           setState({ rewardItems: rewards, redemptionItems: redemptions });
-          await persistOfflineCache();
+          await persistOfflineCache(jarId);
         }
         return true;
       } catch (error) {
-        setState({ errorMessage: errorText(error, "Failed to save reward.") });
+        if (epoch === requestEpoch) {
+          setState({ errorMessage: errorText(error, "Failed to save reward.") });
+        }
         return false;
       } finally {
-        setState({ busy: false });
+        endBusy();
       }
     },
 
@@ -4106,7 +4317,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
             },
             jarId,
           );
-          await syncWorkspaceOrPersistCache(key, response.household.assignerSlot, epoch);
+          await syncWorkspaceOrPersistCache(key, response.household.assignerSlot, epoch, jarId);
         },
       });
     },
@@ -4122,7 +4333,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       const jarId = state.activeJarId;
       const rawKey = currentRawKey;
       const profile = state.session.profile;
-      setState({ busy: true, errorMessage: null });
+      beginBusy({ errorMessage: null });
       try {
         const { note, envelope } = await codec.encryptOptionalNote(
           rawKey,
@@ -4137,6 +4348,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
           },
           jarId,
         );
+        if (epoch !== requestEpoch || jarId !== state.activeJarId) {
+          return true;
+        }
         setState({
           session: { kind: "ready", household: response.household, profile },
         });
@@ -4154,13 +4368,16 @@ export function createAppController(deps: AppControllerDeps): AppController {
           rawKey,
           currentMemberIsAssigner(response.household.assignerSlot),
           epoch,
+          jarId,
         );
         return true;
       } catch (error) {
-        setState({ errorMessage: errorText(error, "Failed to fulfill redemption.") });
+        if (epoch === requestEpoch) {
+          setState({ errorMessage: errorText(error, "Failed to fulfill redemption.") });
+        }
         return false;
       } finally {
-        setState({ busy: false });
+        endBusy();
       }
     },
 
@@ -4175,7 +4392,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       const jarId = state.activeJarId;
       const rawKey = currentRawKey;
       const profile = state.session.profile;
-      setState({ busy: true, errorMessage: null });
+      beginBusy({ errorMessage: null });
       try {
         const entryId = deps.createId();
         const { note, envelope } = await codec.encryptOptionalNote(
@@ -4202,6 +4419,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
           },
           jarId,
         );
+        if (epoch !== requestEpoch || jarId !== state.activeJarId) {
+          return true;
+        }
         setState({
           session: { kind: "ready", household: response.household, profile },
         });
@@ -4209,13 +4429,16 @@ export function createAppController(deps: AppControllerDeps): AppController {
           rawKey,
           currentMemberIsAssigner(response.household.assignerSlot),
           epoch,
+          jarId,
         );
         return true;
       } catch (error) {
-        setState({ errorMessage: errorText(error, "Failed to refund redemption.") });
+        if (epoch === requestEpoch) {
+          setState({ errorMessage: errorText(error, "Failed to refund redemption.") });
+        }
         return false;
       } finally {
-        setState({ busy: false });
+        endBusy();
       }
     },
 
@@ -4232,6 +4455,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
     },
 
     async saveDiscreetConfig(config: DiscreetModeConfig): Promise<DiscreetModeConfig> {
+      if (!guardNotPreviewing()) {
+        throw new DomainError("UNAUTHORIZED_ROLE", PREVIEW_ONLY_NOTICE);
+      }
       const validated = validateDiscreetConfig(config);
       await deps.discreetStore.save(validated);
       return validated;
@@ -4278,6 +4504,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
       readonly mutedJarIds?: readonly string[];
       readonly quietHours?: QuietHoursConfig;
     }): Promise<void> {
+      if (!guardNotPreviewing()) {
+        return;
+      }
       const quietHours = validateQuietHours(input.quietHours ?? DEFAULT_QUIET_HOURS);
       let mutedJarIds = input.mutedJarIds;
       if (mutedJarIds === undefined) {
@@ -4300,6 +4529,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
     },
 
     async toggleJarPushMute(jarId: string, endpoint?: string): Promise<readonly string[]> {
+      if (!guardNotPreviewing()) {
+        throw new DomainError("UNAUTHORIZED_ROLE", PREVIEW_ONLY_NOTICE);
+      }
       const targetEndpoint = endpoint ?? activePushEndpoint;
       if (targetEndpoint === null) {
         throw new DomainError(
@@ -4333,6 +4565,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
     },
 
     async removePushSubscription(endpoint: string): Promise<void> {
+      if (!guardNotPreviewing()) {
+        return;
+      }
       if (activePushEndpoint === endpoint) {
         activePushEndpoint = null;
       }
@@ -4340,6 +4575,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
     },
 
     async sendTestPush(): Promise<PushDispatchResult> {
+      if (!guardNotPreviewing()) {
+        throw new DomainError("UNAUTHORIZED_ROLE", PREVIEW_ONLY_NOTICE);
+      }
       if (state.session?.kind !== "ready" || currentRawKey === null) {
         throw new DomainError("INVALID_STATE_TRANSITION", "Household is not ready.");
       }
@@ -4347,10 +4585,16 @@ export function createAppController(deps: AppControllerDeps): AppController {
     },
 
     selectBuiltInTheme(preference: ThemePreference): void {
+      if (!guardNotPreviewing()) {
+        return;
+      }
       applyBuiltInTheme(preference);
     },
 
     selectCustomTheme(scope: CustomThemeScope, themeId: string): void {
+      if (!guardNotPreviewing()) {
+        return;
+      }
       const pool = scope === "local" ? state.localCustomThemes : state.sharedCustomThemes;
       const match = pool.find((item) => item.id === themeId);
       if (match === undefined) {
@@ -4418,19 +4662,22 @@ export function createAppController(deps: AppControllerDeps): AppController {
 
         let nextShared = state.sharedCustomThemes;
         let nextSession = state.session;
+        const moveJarId = state.activeJarId;
 
         if (isMovingFromHousehold && state.session?.kind === "ready") {
           if (!guardNotArchived()) {
             return false;
           }
           const movingId = input.id;
-          const jarId = state.activeJarId;
           const household = state.session.household;
           const profile = state.session.profile;
-          nextEpoch();
-          setState({ busy: true, errorMessage: null });
+          const moveEpoch = nextEpoch();
+          beginBusy({ errorMessage: null });
           try {
-            const deleted = await deps.api.deleteCustomTheme(movingId, deps.createId(), jarId);
+            const deleted = await deps.api.deleteCustomTheme(movingId, deps.createId(), moveJarId);
+            if (moveEpoch !== requestEpoch || moveJarId !== state.activeJarId) {
+              return true;
+            }
             nextShared = state.sharedCustomThemes.filter((item) => item.id !== movingId);
             nextSession = {
               kind: "ready",
@@ -4438,10 +4685,12 @@ export function createAppController(deps: AppControllerDeps): AppController {
               profile,
             };
           } catch (error) {
-            setState({ errorMessage: errorText(error, "Failed to move theme to this device.") });
+            if (moveEpoch === requestEpoch) {
+              setState({ errorMessage: errorText(error, "Failed to move theme to this device.") });
+            }
             return false;
           } finally {
-            setState({ busy: false });
+            endBusy();
           }
         }
 
@@ -4476,7 +4725,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
           theme: themePreferenceFromSelection(selection, validated.definition),
           savedNotice: "Theme saved.",
         });
-        await persistOfflineCache();
+        await persistOfflineCache(moveJarId);
         return true;
       }
 
@@ -4499,8 +4748,8 @@ export function createAppController(deps: AppControllerDeps): AppController {
       const isUpdateOnServer = input.id !== null && !isMovingFromLocal;
       const targetId = isUpdateOnServer ? input.id : deps.createId();
 
-      nextEpoch();
-      setState({ busy: true, errorMessage: null });
+      const epoch = nextEpoch();
+      beginBusy({ errorMessage: null });
       try {
         const encryptedPayload = await deps.cipher.encryptJson(
           rawKey,
@@ -4524,6 +4773,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
               },
               jarId,
             );
+        if (epoch !== requestEpoch || jarId !== state.activeJarId) {
+          return true;
+        }
 
         const savedShared: SavedCustomTheme = {
           id: result.theme.id,
@@ -4569,13 +4821,15 @@ export function createAppController(deps: AppControllerDeps): AppController {
           theme: themePreferenceFromSelection(selection, validated.definition),
           savedNotice: "Theme saved.",
         });
-        await persistOfflineCache();
+        await persistOfflineCache(jarId);
         return true;
       } catch (error) {
-        setState({ errorMessage: errorText(error, "Failed to save custom theme.") });
+        if (epoch === requestEpoch) {
+          setState({ errorMessage: errorText(error, "Failed to save custom theme.") });
+        }
         return false;
       } finally {
-        setState({ busy: false });
+        endBusy();
       }
     },
 
@@ -4615,10 +4869,13 @@ export function createAppController(deps: AppControllerDeps): AppController {
       const jarId = state.activeJarId;
       const household = state.session.household;
       const profile = state.session.profile;
-      nextEpoch();
-      setState({ busy: true, errorMessage: null });
+      const epoch = nextEpoch();
+      beginBusy({ errorMessage: null });
       try {
         const result = await deps.api.deleteCustomTheme(themeId, deps.createId(), jarId);
+        if (epoch !== requestEpoch || jarId !== state.activeJarId) {
+          return true;
+        }
         const nextShared = state.sharedCustomThemes.filter((item) => item.id !== themeId);
         const themePatch = applyReconciledTheme(
           state.activeThemeSelection,
@@ -4634,17 +4891,22 @@ export function createAppController(deps: AppControllerDeps): AppController {
           sharedCustomThemes: nextShared,
           ...themePatch,
         });
-        await persistOfflineCache();
+        await persistOfflineCache(jarId);
         return true;
       } catch (error) {
-        setState({ errorMessage: errorText(error, "Failed to delete custom theme.") });
+        if (epoch === requestEpoch) {
+          setState({ errorMessage: errorText(error, "Failed to delete custom theme.") });
+        }
         return false;
       } finally {
-        setState({ busy: false });
+        endBusy();
       }
     },
 
     async enablePin(pin: string, blurOnBackground: boolean): Promise<void> {
+      if (!guardNotPreviewing()) {
+        return;
+      }
       setState({ privacyLockBusy: true, errorMessage: null });
       try {
         const cfg = await deps.privacyLockService.enablePin(pin, blurOnBackground);
@@ -4660,6 +4922,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
     },
 
     async disablePin(): Promise<void> {
+      if (!guardNotPreviewing()) {
+        return;
+      }
       setState({ privacyLockBusy: true, errorMessage: null });
       try {
         const cfg = await deps.privacyLockService.disablePin();
@@ -4677,6 +4942,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
     },
 
     async setBlurOnBackground(enabled: boolean): Promise<void> {
+      if (!guardNotPreviewing()) {
+        return;
+      }
       setState({ privacyLockBusy: true, errorMessage: null });
       try {
         const cfg = await deps.privacyLockService.setBlurOnBackground(enabled);

@@ -33,6 +33,7 @@ export interface JarSnapshot {
   readonly id: string;
   readonly ownerMemberId: MemberId;
   readonly earnerMemberId: MemberId;
+  readonly assignerSlot?: MemberSlot;
   readonly balance: number;
   readonly keyFingerprint: string;
   readonly encryptedProfile: CipherEnvelope;
@@ -54,7 +55,20 @@ export interface JarSummary {
 
 const MAX_ID_LENGTH = 64;
 const MAX_EMAIL_LENGTH = 254;
+const MAX_EMAIL_LOCAL_LENGTH = 64;
 const MAX_TIMEZONE_LENGTH = 64;
+const FORBIDDEN_ID_CHARS_PATTERN = /[:/?#%\s]/;
+const DOMAIN_LABEL_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export function parseJarRole(raw: string): JarRole | null {
   for (const candidate of JAR_ROLES) {
@@ -76,11 +90,16 @@ export function parseJarStatus(raw: string): JarStatus | null {
 
 export function parseMemberEmail(raw: string): string | null {
   const normalized = raw.trim().toLowerCase();
-  if (normalized.length === 0 || normalized.length > MAX_EMAIL_LENGTH || normalized.includes(" ")) {
+  if (
+    normalized.length === 0 ||
+    normalized.length > MAX_EMAIL_LENGTH ||
+    /\s/.test(normalized) ||
+    hasControlChar(normalized)
+  ) {
     return null;
   }
   const atIndex = normalized.indexOf("@");
-  if (atIndex <= 0 || atIndex !== normalized.lastIndexOf("@")) {
+  if (atIndex <= 0 || atIndex > MAX_EMAIL_LOCAL_LENGTH || atIndex !== normalized.lastIndexOf("@")) {
     return null;
   }
   const domain = normalized.slice(atIndex + 1);
@@ -90,6 +109,10 @@ export function parseMemberEmail(raw: string): string | null {
     domain.startsWith(".") ||
     domain.endsWith(".")
   ) {
+    return null;
+  }
+  const labels = domain.split(".");
+  if (labels.some((label) => !DOMAIN_LABEL_PATTERN.test(label))) {
     return null;
   }
   return normalized;
@@ -105,16 +128,28 @@ export function normalizeMemberEmail(raw: string): string {
 
 export function validateJarId(raw: string): string {
   const trimmed = raw.trim();
-  if (trimmed.length === 0 || trimmed.length > MAX_ID_LENGTH) {
-    throw new DomainError("INVALID_INPUT", "Jar ID must be between 1 and 64 characters.");
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > MAX_ID_LENGTH ||
+    trimmed.includes("..") ||
+    FORBIDDEN_ID_CHARS_PATTERN.test(trimmed) ||
+    hasControlChar(trimmed)
+  ) {
+    throw new DomainError("INVALID_INPUT", "Jar ID must be between 1 and 64 safe characters.");
   }
   return trimmed;
 }
 
 export function validateMemberId(raw: string): MemberId {
   const trimmed = raw.trim();
-  if (trimmed.length === 0 || trimmed.length > MAX_ID_LENGTH) {
-    throw new DomainError("INVALID_INPUT", "Member ID must be between 1 and 64 characters.");
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > MAX_ID_LENGTH ||
+    trimmed.includes("..") ||
+    FORBIDDEN_ID_CHARS_PATTERN.test(trimmed) ||
+    hasControlChar(trimmed)
+  ) {
+    throw new DomainError("INVALID_INPUT", "Member ID must be between 1 and 64 safe characters.");
   }
   return trimmed;
 }
@@ -123,6 +158,11 @@ export function validateJarTimezone(raw: string): string {
   const trimmed = raw.trim();
   if (trimmed.length === 0 || trimmed.length > MAX_TIMEZONE_LENGTH) {
     throw new DomainError("INVALID_INPUT", "Timezone must be a non-empty IANA timezone name.");
+  }
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: trimmed });
+  } catch (_error) {
+    throw new DomainError("INVALID_INPUT", "Timezone must be a valid IANA timezone name.");
   }
   return trimmed;
 }
@@ -201,12 +241,17 @@ export function assertCanSwapJarRoles(members: readonly JarMember[]): void {
   }
 }
 
-export function assignerSlotForJar(jar: Pick<JarSnapshot, "ownerMemberId">): MemberSlot {
+export function assignerSlotForJar(
+  jar: Pick<JarSnapshot, "ownerMemberId"> & { readonly assignerSlot?: MemberSlot | undefined },
+): MemberSlot {
+  if (jar.assignerSlot !== undefined) {
+    return jar.assignerSlot;
+  }
   return jar.ownerMemberId === "member_b" ? "member_b" : "member_a";
 }
 
 export function actorSlotForJarRole(
-  jar: Pick<JarSnapshot, "ownerMemberId">,
+  jar: Pick<JarSnapshot, "ownerMemberId"> & { readonly assignerSlot?: MemberSlot | undefined },
   role: JarRole,
 ): MemberSlot {
   const assignerSlot = assignerSlotForJar(jar);
@@ -217,6 +262,7 @@ export interface CreateJarInput {
   readonly id: string;
   readonly ownerMemberId: MemberId;
   readonly earnerMemberId: MemberId;
+  readonly assignerSlot?: MemberSlot;
   readonly keyFingerprint: string;
   readonly encryptedProfile: CipherEnvelope;
   readonly timezone: string;
@@ -232,11 +278,14 @@ export function createJarSnapshot(input: CreateJarInput): JarSnapshot {
   }
   const keyFingerprint = assertValidKeyFingerprint(input.keyFingerprint);
   const timezone = validateJarTimezone(input.timezone);
+  const assignerSlot =
+    input.assignerSlot ?? (ownerMemberId === "member_b" ? "member_b" : "member_a");
 
   return {
     id,
     ownerMemberId,
     earnerMemberId,
+    assignerSlot,
     balance: 0,
     keyFingerprint,
     encryptedProfile: input.encryptedProfile,

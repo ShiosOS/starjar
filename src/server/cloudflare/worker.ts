@@ -965,11 +965,14 @@ function registerLegacyRoutes(app: WorkerHono): void {
   });
 
   app.get("/api/sync", async (c) =>
-    respondDoResult(c, await c.get("householdDo").getSyncState(parseSyncOptions(c))),
+    respondDoResult(
+      c,
+      await c.get("householdDo").getSyncState(parseSyncOptions(c), actorMemberId(c)),
+    ),
   );
 
   app.get("/api/household", async (c) =>
-    respondDoResult(c, await c.get("householdDo").getHousehold()),
+    respondDoResult(c, await c.get("householdDo").getHousehold(actorMemberId(c))),
   );
 
   app.post("/api/household/init", async (c) => {
@@ -981,7 +984,11 @@ function registerLegacyRoutes(app: WorkerHono): void {
     if (!body.ok) {
       return body.response;
     }
-    return respondDoResult(c, await c.get("householdDo").initializeHousehold(body.data), 201);
+    return respondDoResult(
+      c,
+      await c.get("householdDo").initializeHousehold(body.data, actorMemberId(c)),
+      201,
+    );
   });
 
   app.patch("/api/household/profile", async (c) => {
@@ -989,12 +996,14 @@ function registerLegacyRoutes(app: WorkerHono): void {
     if (!body.ok) {
       return body.response;
     }
-    const actor = c.get("member").slot;
-    const command =
+    const payload =
       body.data.timezone !== undefined
-        ? { actor, encryptedProfile: body.data.encryptedProfile, timezone: body.data.timezone }
-        : { actor, encryptedProfile: body.data.encryptedProfile };
-    return respondDoResult(c, await c.get("householdDo").updateHouseholdProfile(command));
+        ? { encryptedProfile: body.data.encryptedProfile, timezone: body.data.timezone }
+        : { encryptedProfile: body.data.encryptedProfile };
+    return respondDoResult(
+      c,
+      await c.get("householdDo").updateJarProfile(PRIMARY_JAR_ID, actorMemberId(c), payload),
+    );
   });
 
   app.patch("/api/household/pause", async (c) => {
@@ -1004,10 +1013,9 @@ function registerLegacyRoutes(app: WorkerHono): void {
     }
     return respondDoResult(
       c,
-      await c.get("householdDo").setPauseMode({
-        actor: c.get("member").slot,
-        paused: body.data.paused,
-      }),
+      await c
+        .get("householdDo")
+        .setJarPauseMode(PRIMARY_JAR_ID, actorMemberId(c), body.data.paused),
     );
   });
 
@@ -1022,10 +1030,9 @@ function registerLegacyRoutes(app: WorkerHono): void {
     }
     return respondDoResult(
       c,
-      await c.get("householdDo").setPinnedReward({
-        actor: c.get("member").slot,
-        rewardId: body.data.rewardId,
-      }),
+      await c
+        .get("householdDo")
+        .setJarPinnedReward(PRIMARY_JAR_ID, actorMemberId(c), body.data.rewardId),
     );
   });
 
@@ -1038,8 +1045,9 @@ function registerLegacyRoutes(app: WorkerHono): void {
     if (!body.ok) {
       return body.response;
     }
-    const result = await c.get("householdDo").swapRoles({
-      actor: c.get("member").slot,
+    const result = await c.get("householdDo").swapJarRoles({
+      actorMemberId: actorMemberId(c),
+      jarId: PRIMARY_JAR_ID,
       ...body.data,
       idempotencyKey: idem.key,
     });
@@ -1059,8 +1067,7 @@ function registerLegacyRoutes(app: WorkerHono): void {
     if (!body.ok) {
       return body.response;
     }
-    const result = await c.get("householdDo").adjustPoints({
-      actor: c.get("member").slot,
+    const result = await c.get("householdDo").adjustJarPoints(PRIMARY_JAR_ID, actorMemberId(c), {
       ...body.data,
       idempotencyKey: idem.key,
     });
@@ -1070,7 +1077,12 @@ function registerLegacyRoutes(app: WorkerHono): void {
   app.get("/api/activity", async (c) => {
     const limit = parseOptionalPositiveInt(c.req.query("limit"));
     const beforeSeq = parseOptionalPositiveInt(c.req.query("beforeSeq"));
-    return respondDoResult(c, await c.get("householdDo").listActivity(limit, beforeSeq));
+    return respondDoResult(
+      c,
+      await c
+        .get("householdDo")
+        .listJarActivity(PRIMARY_JAR_ID, actorMemberId(c), limit, beforeSeq),
+    );
   });
 
   app.post("/api/activity/:id/reverse", async (c) => {
@@ -1086,12 +1098,13 @@ function registerLegacyRoutes(app: WorkerHono): void {
     if (!body.ok) {
       return body.response;
     }
-    const result = await c.get("householdDo").reversePointAdjustment({
-      actor: c.get("member").slot,
-      targetEntryId: c.req.param("id"),
-      ...body.data,
-      idempotencyKey: idem.key,
-    });
+    const result = await c
+      .get("householdDo")
+      .reverseJarPointAdjustment(PRIMARY_JAR_ID, actorMemberId(c), {
+        targetEntryId: c.req.param("id"),
+        ...body.data,
+        idempotencyKey: idem.key,
+      });
     return respondDoResult(c, result, 201, ({ household, entry }) => ({ household, entry }));
   });
 
@@ -1106,8 +1119,7 @@ function registerLegacyRoutes(app: WorkerHono): void {
     }
     return respondDoResult(
       c,
-      await c.get("householdDo").setActivityReaction({
-        actor: c.get("member").slot,
+      await c.get("householdDo").setJarActivityReaction(PRIMARY_JAR_ID, actorMemberId(c), {
         entryId: c.req.param("id"),
         reaction: body.data.reaction,
       }),
@@ -1116,7 +1128,10 @@ function registerLegacyRoutes(app: WorkerHono): void {
 
   app.get("/api/quests", async (c) => {
     const includeArchived = c.req.query("includeArchived") === "true";
-    return respondDoResult(c, await c.get("householdDo").listQuests(includeArchived));
+    return respondDoResult(
+      c,
+      await c.get("householdDo").listJarQuests(PRIMARY_JAR_ID, actorMemberId(c), includeArchived),
+    );
   });
 
   app.post("/api/quests", async (c) => {
@@ -1126,7 +1141,7 @@ function registerLegacyRoutes(app: WorkerHono): void {
     }
     return respondDoResult(
       c,
-      await c.get("householdDo").createQuest({ actor: c.get("member").slot, ...body.data }),
+      await c.get("householdDo").createJarQuest(PRIMARY_JAR_ID, actorMemberId(c), body.data),
       201,
     );
   });
@@ -1138,8 +1153,7 @@ function registerLegacyRoutes(app: WorkerHono): void {
     }
     return respondDoResult(
       c,
-      await c.get("householdDo").updateQuest({
-        actor: c.get("member").slot,
+      await c.get("householdDo").updateJarQuest(PRIMARY_JAR_ID, actorMemberId(c), {
         id: c.req.param("id"),
         ...body.data,
       }),
@@ -1149,10 +1163,9 @@ function registerLegacyRoutes(app: WorkerHono): void {
   app.post("/api/quests/:id/archive", async (c) =>
     respondDoResult(
       c,
-      await c.get("householdDo").archiveQuest({
-        actor: c.get("member").slot,
-        id: c.req.param("id"),
-      }),
+      await c
+        .get("householdDo")
+        .archiveJarQuest(PRIMARY_JAR_ID, actorMemberId(c), c.req.param("id")),
     ),
   );
 
@@ -1169,8 +1182,7 @@ function registerLegacyRoutes(app: WorkerHono): void {
     if (!body.ok) {
       return body.response;
     }
-    const result = await c.get("householdDo").completeQuest({
-      actor: c.get("member").slot,
+    const result = await c.get("householdDo").completeJarQuest(PRIMARY_JAR_ID, actorMemberId(c), {
       questId: c.req.param("id"),
       ...body.data,
       idempotencyKey: idem.key,
@@ -1191,8 +1203,7 @@ function registerLegacyRoutes(app: WorkerHono): void {
     if (!body.ok) {
       return body.response;
     }
-    const result = await c.get("householdDo").approveQuest({
-      actor: c.get("member").slot,
+    const result = await c.get("householdDo").approveJarQuest(PRIMARY_JAR_ID, actorMemberId(c), {
       questId: c.req.param("id"),
       entryId: body.data.entryId,
       encryptedApprovalNote: body.data.encryptedApprovalNote ?? null,
@@ -1211,8 +1222,7 @@ function registerLegacyRoutes(app: WorkerHono): void {
     if (!body.ok) {
       return body.response;
     }
-    const result = await c.get("householdDo").rejectQuest({
-      actor: c.get("member").slot,
+    const result = await c.get("householdDo").rejectJarQuest(PRIMARY_JAR_ID, actorMemberId(c), {
       questId: c.req.param("id"),
       ...body.data,
     });
@@ -1224,7 +1234,10 @@ function registerLegacyRoutes(app: WorkerHono): void {
   });
 
   app.get("/api/rules", async (c) =>
-    respondDoResult(c, await c.get("householdDo").listHouseRules()),
+    respondDoResult(
+      c,
+      await c.get("householdDo").listJarHouseRules(PRIMARY_JAR_ID, actorMemberId(c)),
+    ),
   );
 
   app.post("/api/rules", async (c) => {
@@ -1234,7 +1247,7 @@ function registerLegacyRoutes(app: WorkerHono): void {
     }
     return respondDoResult(
       c,
-      await c.get("householdDo").createHouseRule({ actor: c.get("member").slot, ...body.data }),
+      await c.get("householdDo").createJarHouseRule(PRIMARY_JAR_ID, actorMemberId(c), body.data),
       201,
     );
   });
@@ -1250,8 +1263,7 @@ function registerLegacyRoutes(app: WorkerHono): void {
     }
     return respondDoResult(
       c,
-      await c.get("householdDo").updateHouseRule({
-        actor: c.get("member").slot,
+      await c.get("householdDo").updateJarHouseRule(PRIMARY_JAR_ID, actorMemberId(c), {
         id: c.req.param("id"),
         ...body.data,
       }),
@@ -1261,16 +1273,18 @@ function registerLegacyRoutes(app: WorkerHono): void {
   app.delete("/api/rules/:id", async (c) =>
     respondDoResult(
       c,
-      await c.get("householdDo").deleteHouseRule({
-        actor: c.get("member").slot,
-        id: c.req.param("id"),
-      }),
+      await c
+        .get("householdDo")
+        .deleteJarHouseRule(PRIMARY_JAR_ID, actorMemberId(c), c.req.param("id")),
     ),
   );
 
   app.get("/api/makeups", async (c) => {
     const includeCleared = c.req.query("includeCleared") === "true";
-    return respondDoResult(c, await c.get("householdDo").listMakeups(includeCleared));
+    return respondDoResult(
+      c,
+      await c.get("householdDo").listJarMakeups(PRIMARY_JAR_ID, actorMemberId(c), includeCleared),
+    );
   });
 
   app.post("/api/makeups", async (c) => {
@@ -1280,7 +1294,7 @@ function registerLegacyRoutes(app: WorkerHono): void {
     }
     return respondDoResult(
       c,
-      await c.get("householdDo").createMakeup({ actor: c.get("member").slot, ...body.data }),
+      await c.get("householdDo").createJarMakeup(PRIMARY_JAR_ID, actorMemberId(c), body.data),
       201,
     );
   });
@@ -1294,11 +1308,12 @@ function registerLegacyRoutes(app: WorkerHono): void {
     if (!body.ok) {
       return body.response;
     }
-    const result = await c.get("householdDo").submitMakeupDone({
-      actor: c.get("member").slot,
-      makeupId: c.req.param("id"),
-      ...body.data,
-    });
+    const result = await c
+      .get("householdDo")
+      .submitJarMakeupDone(PRIMARY_JAR_ID, actorMemberId(c), {
+        makeupId: c.req.param("id"),
+        ...body.data,
+      });
     return respondDoResult(c, result, 200, ({ household, makeup, entry }) => ({
       household,
       makeup,
@@ -1319,8 +1334,7 @@ function registerLegacyRoutes(app: WorkerHono): void {
     if (!body.ok) {
       return body.response;
     }
-    const result = await c.get("householdDo").signOffMakeup({
-      actor: c.get("member").slot,
+    const result = await c.get("householdDo").signOffJarMakeup(PRIMARY_JAR_ID, actorMemberId(c), {
       makeupId: c.req.param("id"),
       ...body.data,
       idempotencyKey: idem.key,
@@ -1341,8 +1355,7 @@ function registerLegacyRoutes(app: WorkerHono): void {
     if (!body.ok) {
       return body.response;
     }
-    const result = await c.get("householdDo").sendBackMakeup({
-      actor: c.get("member").slot,
+    const result = await c.get("householdDo").sendBackJarMakeup(PRIMARY_JAR_ID, actorMemberId(c), {
       makeupId: c.req.param("id"),
       ...body.data,
     });
@@ -1355,7 +1368,10 @@ function registerLegacyRoutes(app: WorkerHono): void {
 
   app.get("/api/shop", async (c) => {
     const includeInactive = c.req.query("includeInactive") === "true";
-    return respondDoResult(c, await c.get("householdDo").listShop(includeInactive));
+    return respondDoResult(
+      c,
+      await c.get("householdDo").listJarShop(PRIMARY_JAR_ID, actorMemberId(c), includeInactive),
+    );
   });
 
   app.post("/api/rewards", async (c) => {
@@ -1365,7 +1381,7 @@ function registerLegacyRoutes(app: WorkerHono): void {
     }
     return respondDoResult(
       c,
-      await c.get("householdDo").createReward({ actor: c.get("member").slot, ...body.data }),
+      await c.get("householdDo").createJarReward(PRIMARY_JAR_ID, actorMemberId(c), body.data),
       201,
     );
   });
@@ -1377,8 +1393,7 @@ function registerLegacyRoutes(app: WorkerHono): void {
     }
     return respondDoResult(
       c,
-      await c.get("householdDo").updateReward({
-        actor: c.get("member").slot,
+      await c.get("householdDo").updateJarReward(PRIMARY_JAR_ID, actorMemberId(c), {
         id: c.req.param("id"),
         ...body.data,
       }),
@@ -1394,8 +1409,7 @@ function registerLegacyRoutes(app: WorkerHono): void {
     if (!body.ok) {
       return body.response;
     }
-    const result = await c.get("householdDo").redeemReward({
-      actor: c.get("member").slot,
+    const result = await c.get("householdDo").redeemJarReward(PRIMARY_JAR_ID, actorMemberId(c), {
       rewardId: c.req.param("id"),
       ...body.data,
       idempotencyKey: idem.key,
@@ -1417,12 +1431,13 @@ function registerLegacyRoutes(app: WorkerHono): void {
     if (!body.ok) {
       return body.response;
     }
-    const result = await c.get("householdDo").fulfillRedemption({
-      actor: c.get("member").slot,
-      redemptionId: c.req.param("id"),
-      ...body.data,
-      idempotencyKey: idem.key,
-    });
+    const result = await c
+      .get("householdDo")
+      .fulfillJarRedemption(PRIMARY_JAR_ID, actorMemberId(c), {
+        redemptionId: c.req.param("id"),
+        ...body.data,
+        idempotencyKey: idem.key,
+      });
     return respondDoResult(c, result, 200, ({ household, reward, redemption, entry }) => ({
       household,
       reward,
@@ -1440,12 +1455,13 @@ function registerLegacyRoutes(app: WorkerHono): void {
     if (!body.ok) {
       return body.response;
     }
-    const result = await c.get("householdDo").refundRedemption({
-      actor: c.get("member").slot,
-      redemptionId: c.req.param("id"),
-      ...body.data,
-      idempotencyKey: idem.key,
-    });
+    const result = await c
+      .get("householdDo")
+      .refundJarRedemption(PRIMARY_JAR_ID, actorMemberId(c), {
+        redemptionId: c.req.param("id"),
+        ...body.data,
+        idempotencyKey: idem.key,
+      });
     return respondDoResult(c, result, 200, ({ household, reward, redemption, entry }) => ({
       household,
       reward,
@@ -1455,7 +1471,10 @@ function registerLegacyRoutes(app: WorkerHono): void {
   });
 
   app.get("/api/themes", async (c) =>
-    respondDoResult(c, await c.get("householdDo").listCustomThemes()),
+    respondDoResult(
+      c,
+      await c.get("householdDo").listJarCustomThemes(PRIMARY_JAR_ID, actorMemberId(c)),
+    ),
   );
 
   app.post("/api/themes", async (c) => {
@@ -1471,11 +1490,12 @@ function registerLegacyRoutes(app: WorkerHono): void {
     if (!body.ok) {
       return body.response;
     }
-    const result = await c.get("householdDo").createCustomTheme({
-      actor: c.get("member").slot,
-      ...body.data,
-      idempotencyKey: idem.key,
-    });
+    const result = await c
+      .get("householdDo")
+      .createJarCustomTheme(PRIMARY_JAR_ID, actorMemberId(c), {
+        ...body.data,
+        idempotencyKey: idem.key,
+      });
     return respondDoResult(c, result, 201, ({ theme, version }) => ({ theme, version }));
   });
 
@@ -1492,12 +1512,13 @@ function registerLegacyRoutes(app: WorkerHono): void {
     if (!body.ok) {
       return body.response;
     }
-    const result = await c.get("householdDo").updateCustomTheme({
-      actor: c.get("member").slot,
-      id: c.req.param("id"),
-      ...body.data,
-      idempotencyKey: idem.key,
-    });
+    const result = await c
+      .get("householdDo")
+      .updateJarCustomTheme(PRIMARY_JAR_ID, actorMemberId(c), {
+        id: c.req.param("id"),
+        ...body.data,
+        idempotencyKey: idem.key,
+      });
     return respondDoResult(c, result, 200, ({ theme, version }) => ({ theme, version }));
   });
 
@@ -1506,11 +1527,12 @@ function registerLegacyRoutes(app: WorkerHono): void {
     if (!idem.ok) {
       return idem.response;
     }
-    const result = await c.get("householdDo").deleteCustomTheme({
-      actor: c.get("member").slot,
-      id: c.req.param("id"),
-      idempotencyKey: idem.key,
-    });
+    const result = await c
+      .get("householdDo")
+      .deleteJarCustomTheme(PRIMARY_JAR_ID, actorMemberId(c), {
+        id: c.req.param("id"),
+        idempotencyKey: idem.key,
+      });
     return respondDoResult(c, result, 200, ({ deleted, version }) => ({ deleted, version }));
   });
 

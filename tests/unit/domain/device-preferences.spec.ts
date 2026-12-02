@@ -175,6 +175,8 @@ describe("Device preferences domain rules", () => {
           expect(meetsWcagAA(palette.ink, palette.surface)).toBe(true);
           expect(meetsWcagAA(palette.ink, palette.surfaceCard)).toBe(true);
           expect(meetsWcagAA(palette.inkMuted, palette.surfaceCard)).toBe(true);
+          expect(meetsWcagAA(palette.inkSubtle, palette.surfaceCard)).toBe(true);
+          expect(meetsWcagAA(palette.inkSubtle, palette.surfaceMuted)).toBe(true);
           expect(meetsWcagAA(palette.accentInk, palette.accent)).toBe(true);
         }
       }

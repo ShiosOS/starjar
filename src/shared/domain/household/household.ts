@@ -185,6 +185,11 @@ function validateTimezone(raw: string): string {
   if (trimmed.length === 0 || trimmed.length > 64) {
     throw new DomainError("INVALID_INPUT", "Timezone must be a non-empty IANA timezone name.");
   }
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: trimmed });
+  } catch (_error) {
+    throw new DomainError("INVALID_INPUT", "Timezone must be a valid IANA timezone name.");
+  }
   return trimmed;
 }
 
@@ -205,16 +210,24 @@ export function validateQuickNotePresets(
       `You can save at most ${HOUSEHOLD_PROFILE_LIMITS.maxQuickNotes} quick notes.`,
     );
   }
+  const seenIds = new Set<string>();
   return presets.map((preset) => {
     const id = validateEntryId(preset.id, "Quick note ID");
+    if (seenIds.has(id)) {
+      throw new DomainError("INVALID_INPUT", "Quick note IDs must be unique.");
+    }
+    seenIds.add(id);
     const label = validateLabel(
       preset.label,
       "Quick note label",
       HOUSEHOLD_PROFILE_LIMITS.quickNoteLabel,
     );
     const amount = validatePositivePointAmount(preset.amount);
-    const kind: PointAdjustmentKind = preset.kind === "deduction" ? "deduction" : "bonus";
-    return { id, kind, amount, label };
+    const rawKind: string = preset.kind;
+    if (rawKind !== "bonus" && rawKind !== "deduction") {
+      throw new DomainError("INVALID_INPUT", "Quick note kind must be bonus or deduction.");
+    }
+    return { id, kind: preset.kind, amount, label };
   });
 }
 
@@ -359,6 +372,14 @@ export class Household {
     return true;
   }
 
+  #applyBalanceDelta(delta: number): void {
+    const next = this.#balance + delta;
+    if (!Number.isSafeInteger(next)) {
+      throw new DomainError("INVALID_INPUT", "Balance exceeds safe integer bounds.");
+    }
+    this.#balance = next;
+  }
+
   public adjustPoints(input: AdjustPointsInput): NewActivityEntry {
     this.assertAssigner(input.actor);
     const amount = validatePositivePointAmount(input.amount);
@@ -369,7 +390,7 @@ export class Household {
         : validateEntryId(input.refId, "Reference entry ID");
 
     const delta = input.kind === "bonus" ? amount : -amount;
-    this.#balance += delta;
+    this.#applyBalanceDelta(delta);
     this.#version += 1;
     this.#updatedAt = input.nowMs;
 
@@ -392,6 +413,12 @@ export class Household {
 
     if (input.balanceMode === "reset" && this.#balance !== 0) {
       const resetEntryId = validateEntryId(input.resetEntryId, "Balance reset entry ID");
+      if (resetEntryId === swapEntryId) {
+        throw new DomainError(
+          "INVALID_INPUT",
+          "Balance reset entry ID and role swap entry ID must be distinct.",
+        );
+      }
       const resetDelta = -this.#balance;
       this.#balance = 0;
       entries.push({
@@ -442,9 +469,15 @@ export class Household {
     readonly encryptedMeta: CipherEnvelope | null;
     readonly nowMs: number;
   }): NewActivityEntry {
+    if (input.entryType === "quest_completed") {
+      this.assertEarner(input.actor);
+    } else {
+      this.assertAssigner(input.actor);
+    }
     const amount = validatePositivePointAmount(input.points);
     const entryId = validateEntryId(input.entryId, "Activity entry ID");
-    this.#balance += amount;
+    const questId = validateEntryId(input.questId, "Quest ID");
+    this.#applyBalanceDelta(amount);
     this.#version += 1;
     this.#updatedAt = input.nowMs;
 
@@ -454,7 +487,7 @@ export class Household {
       delta: amount,
       balanceAfter: this.#balance,
       actorSlot: input.actor,
-      refId: input.questId,
+      refId: questId,
       encryptedMeta: input.encryptedMeta,
       createdAt: input.nowMs,
     };
@@ -471,10 +504,11 @@ export class Household {
     this.assertEarner(input.actor);
     const cost = validatePositivePointAmount(input.cost);
     const entryId = validateEntryId(input.entryId, "Activity entry ID");
+    const redemptionId = validateEntryId(input.redemptionId, "Redemption ID");
     if (this.#balance < cost) {
       throw new DomainError("INSUFFICIENT_POINTS", "Insufficient points to redeem this reward.");
     }
-    this.#balance -= cost;
+    this.#applyBalanceDelta(-cost);
     this.#version += 1;
     this.#updatedAt = input.nowMs;
 
@@ -484,7 +518,7 @@ export class Household {
       delta: -cost,
       balanceAfter: this.#balance,
       actorSlot: input.actor,
-      refId: input.redemptionId,
+      refId: redemptionId,
       encryptedMeta: input.encryptedMeta,
       createdAt: input.nowMs,
     };
@@ -501,7 +535,8 @@ export class Household {
     this.assertAssigner(input.actor);
     const cost = validatePositivePointAmount(input.cost);
     const entryId = validateEntryId(input.entryId, "Activity entry ID");
-    this.#balance += cost;
+    const redemptionId = validateEntryId(input.redemptionId, "Redemption ID");
+    this.#applyBalanceDelta(cost);
     this.#version += 1;
     this.#updatedAt = input.nowMs;
 
@@ -511,7 +546,7 @@ export class Household {
       delta: cost,
       balanceAfter: this.#balance,
       actorSlot: input.actor,
-      refId: input.redemptionId,
+      refId: redemptionId,
       encryptedMeta: input.encryptedMeta,
       createdAt: input.nowMs,
     };
@@ -537,7 +572,8 @@ export class Household {
       );
     }
     const entryId = validateEntryId(input.entryId, "Activity entry ID");
-    this.#balance += input.pointsRestored;
+    const makeupId = validateEntryId(input.makeupId, "Make-up ID");
+    this.#applyBalanceDelta(input.pointsRestored);
     this.#version += 1;
     this.#updatedAt = input.nowMs;
 
@@ -547,7 +583,7 @@ export class Household {
       delta: input.pointsRestored,
       balanceAfter: this.#balance,
       actorSlot: input.actor,
-      refId: input.makeupId,
+      refId: makeupId,
       encryptedMeta: input.encryptedMeta,
       createdAt: input.nowMs,
     };

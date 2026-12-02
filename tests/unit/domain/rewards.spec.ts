@@ -144,4 +144,34 @@ describe("Reward, Redemption & Household redemption invariants", () => {
       redemption.refund(null, 3000);
     }).toThrow(DomainError);
   });
+
+  it("clears cooldown when refunding the redemption that triggered it and caps restored stock at 10,000", () => {
+    const startMs = Date.UTC(2026, 10, 30, 12, 0, 0);
+    const reward = Reward.create({
+      id: "rew-cooldown-refund",
+      encryptedPayload: SAMPLE_ENV,
+      cost: 25,
+      stockRemaining: 10_000,
+      cooldownHours: 24,
+      sortOrder: 1,
+      nowMs: startMs,
+    });
+
+    const redeemedAt = startMs + 1000;
+    reward.recordRedemption(redeemedAt);
+    expect(reward.toSnapshot().lastRedeemedAt).toBe(redeemedAt);
+    expect(reward.toSnapshot().stockRemaining).toBe(9_999);
+
+    reward.restoreStockOnRefund(startMs + 2000, redeemedAt);
+    expect(reward.toSnapshot().lastRedeemedAt).toBeNull();
+    expect(reward.toSnapshot().stockRemaining).toBe(10_000);
+
+    // Extra refund call cannot overflow past 10_000
+    reward.restoreStockOnRefund(startMs + 3000);
+    expect(reward.toSnapshot().stockRemaining).toBe(10_000);
+
+    // Re-redeeming immediately succeeds because cooldown was cleared by the refund
+    reward.recordRedemption(startMs + 4000);
+    expect(reward.toSnapshot().stockRemaining).toBe(9_999);
+  });
 });

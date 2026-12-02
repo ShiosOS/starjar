@@ -60,7 +60,21 @@ export interface PushSubscriptionListDto {
 
 function validateHttpsEndpoint(raw: string): string {
   const trimmed = raw.trim();
-  if (!trimmed.startsWith("https://") || trimmed.length > 2048) {
+  if (trimmed.length === 0 || trimmed.length > 2048) {
+    throw new DomainError("INVALID_INPUT", "Push subscription endpoint must be a valid HTTPS URL.");
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:" || parsed.hostname.length === 0) {
+      throw new DomainError(
+        "INVALID_INPUT",
+        "Push subscription endpoint must be a valid HTTPS URL.",
+      );
+    }
+  } catch (error) {
+    if (error instanceof DomainError) {
+      throw error;
+    }
     throw new DomainError("INVALID_INPUT", "Push subscription endpoint must be a valid HTTPS URL.");
   }
   return trimmed;
@@ -113,11 +127,12 @@ export function registerPushSubscription(
     lastSeenAt: nowMs,
   };
 
-  uow.run((repo) => {
+  return uow.run((repo) => {
     repo.upsertPushSubscription(record);
+    return (
+      repo.listPushSubscriptions(memberId).find((item) => item.endpoint === endpoint) ?? record
+    );
   });
-
-  return record;
 }
 
 export function unregisterPushSubscription(

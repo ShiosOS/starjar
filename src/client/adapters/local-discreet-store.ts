@@ -18,6 +18,7 @@ const discreetConfigSchema = v.object({
 export function createLocalDiscreetStore(): DiscreetPreferencesPort {
   const store = createStore("starjar-device-prefs", "prefs");
   let memoryFallback: DiscreetModeConfig = DEFAULT_DISCREET_CONFIG;
+  let hasMemoryFallback = false;
 
   return {
     async load(): Promise<DiscreetModeConfig> {
@@ -25,9 +26,12 @@ export function createLocalDiscreetStore(): DiscreetPreferencesPort {
         const stored = await get<unknown>(DISCREET_STORAGE_KEY, store);
         const parsed = v.safeParse(discreetConfigSchema, stored);
         if (parsed.success) {
-          return validateDiscreetConfig(parsed.output);
+          const validated = validateDiscreetConfig(parsed.output);
+          memoryFallback = validated;
+          hasMemoryFallback = true;
+          return validated;
         }
-        return DEFAULT_DISCREET_CONFIG;
+        return stored === undefined && hasMemoryFallback ? memoryFallback : DEFAULT_DISCREET_CONFIG;
       } catch (_error) {
         return memoryFallback;
       }
@@ -38,8 +42,10 @@ export function createLocalDiscreetStore(): DiscreetPreferencesPort {
       try {
         await set(DISCREET_STORAGE_KEY, validated, store);
         memoryFallback = validated;
+        hasMemoryFallback = true;
       } catch (_error) {
         memoryFallback = validated;
+        hasMemoryFallback = true;
       }
     },
   };

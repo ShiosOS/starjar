@@ -333,4 +333,76 @@ describe("Quest domain aggregate & RecurrenceSchedule", () => {
     expect(brokenQuest.toSnapshot().streakCount).toBe(0);
     expect(brokenQuest.toSnapshot().status).toBe("open");
   });
+
+  it("preserves pending_approval across midnight rollover and resumeFromPause, guards westward timezone moves, preserves pause-mode completions, and reconciles recurrence updates", () => {
+    const day1 = Date.UTC(2026, 10, 28, 18, 0, 0);
+    const day2 = Date.UTC(2026, 10, 29, 18, 0, 0);
+
+    const pendingQuest = Quest.create({
+      id: "quest-pending-rollover",
+      encryptedPayload: SAMPLE_PAYLOAD,
+      points: 15,
+      requiresApproval: true,
+      recurrence: { type: "daily" },
+      sortOrder: 1,
+      timezone: "UTC",
+      nowMs: day1,
+    });
+    pendingQuest.submitForApproval({
+      submissionId: "sub-midnight",
+      pendingNoteEnc: SAMPLE_PAYLOAD,
+      nowMs: day1 + 1000,
+    });
+    expect(pendingQuest.syncCycle(day2, "UTC")).toBe(false);
+    expect(pendingQuest.toSnapshot().status).toBe("pending_approval");
+    expect(pendingQuest.toSnapshot().pendingSubmissionId).toBe("sub-midnight");
+    expect(pendingQuest.resumeFromPause(day1 + 2000, day2, "UTC")).toBe(false);
+    expect(pendingQuest.toSnapshot().status).toBe("pending_approval");
+
+    // Westward timezone move (2026-11-29 02:00 UTC -> 2026-11-28 in America/Los_Angeles) must not reopen completed cycle
+    const tzQuest = Quest.create({
+      id: "quest-tz-guard",
+      encryptedPayload: SAMPLE_PAYLOAD,
+      points: 10,
+      requiresApproval: false,
+      recurrence: { type: "daily" },
+      sortOrder: 2,
+      timezone: "UTC",
+      nowMs: Date.UTC(2026, 10, 29, 2, 0, 0),
+    });
+    tzQuest.completeDirect(Date.UTC(2026, 10, 29, 2, 0, 0));
+    expect(tzQuest.syncCycle(Date.UTC(2026, 10, 29, 2, 5, 0), "America/Los_Angeles")).toBe(false);
+    expect(tzQuest.toSnapshot().status).toBe("completed");
+    expect(tzQuest.toSnapshot().streakCount).toBe(1);
+
+    // Completing during Pause Mode must not reset streak on resume
+    const pauseDoneQuest = Quest.create({
+      id: "quest-pause-done",
+      encryptedPayload: SAMPLE_PAYLOAD,
+      points: 10,
+      requiresApproval: false,
+      recurrence: { type: "daily" },
+      sortOrder: 3,
+      timezone: "UTC",
+      nowMs: day1,
+    });
+    const pauseAt = Date.UTC(2026, 10, 28, 12, 0, 0);
+    pauseDoneQuest.completeDirect(Date.UTC(2026, 10, 28, 20, 0, 0));
+    expect(pauseDoneQuest.toSnapshot().streakCount).toBe(1);
+    expect(pauseDoneQuest.resumeFromPause(pauseAt, Date.UTC(2026, 11, 2, 12, 0, 0), "UTC")).toBe(
+      true,
+    );
+    expect(pauseDoneQuest.toSnapshot().streakCount).toBe(1);
+
+    // Recurrence change reconciles currentCycleKey
+    tzQuest.update({
+      encryptedPayload: UPDATED_PAYLOAD,
+      points: 20,
+      requiresApproval: false,
+      recurrence: { type: "weekly", dayOfWeek: 1 },
+      timezone: "UTC",
+      nowMs: Date.UTC(2026, 10, 30, 12, 0, 0),
+    });
+    expect(tzQuest.toSnapshot().currentCycleKey).toBe("2026-11-30");
+  });
 });

@@ -12,6 +12,12 @@ export function createIndexedDbKeyStore(): KeyStorePort {
         if (stored instanceof Uint8Array && stored.length === 32) {
           return new Uint8Array(stored);
         }
+        if (stored === undefined) {
+          const cached = memoryFallback.get(scope);
+          if (cached !== undefined) {
+            return new Uint8Array(cached);
+          }
+        }
         return null;
       } catch (_error) {
         const cached = memoryFallback.get(scope);

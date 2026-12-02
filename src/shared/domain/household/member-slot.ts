@@ -35,13 +35,39 @@ function normalizeEmail(raw: string): string {
   return raw.trim().toLowerCase();
 }
 
+const DOMAIN_LABEL_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+function hasControlOrWhitespace(value: string): boolean {
+  if (/\s/.test(value)) {
+    return true;
+  }
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function isPlausibleEmail(email: string): boolean {
+  if (email.length === 0 || email.length > 254 || hasControlOrWhitespace(email)) {
+    return false;
+  }
   const atIndex = email.indexOf("@");
-  if (atIndex <= 0 || atIndex !== email.lastIndexOf("@")) {
+  if (atIndex <= 0 || atIndex > 64 || atIndex !== email.lastIndexOf("@")) {
     return false;
   }
   const domain = email.slice(atIndex + 1);
-  return domain.length >= 3 && domain.includes(".") && !email.includes(" ");
+  if (
+    domain.length < 3 ||
+    !domain.includes(".") ||
+    domain.startsWith(".") ||
+    domain.endsWith(".")
+  ) {
+    return false;
+  }
+  return domain.split(".").every((label) => DOMAIN_LABEL_PATTERN.test(label));
 }
 
 export class MemberEmailDirectory {

@@ -257,4 +257,66 @@ describe("Story 2.1: Points Balance, Bonus/Deduction & Activity Invariants", () 
     expect(clamped.starsEarned).toBe(0);
     expect(clamped.hasActivity).toBe(false);
   });
+
+  it("excludes one-off tasks from active streaks, refunded redemptions by refId, and out-of-window bonus reversals in weekly recap", () => {
+    const nowMs = Date.UTC(2026, 11, 1, 18, 0, 0);
+    const recap = computeWeeklyRecap({
+      entries: [
+        makeEntry({
+          id: "red-entry-1",
+          entryType: "reward_redeemed",
+          delta: -30,
+          refId: "red-1",
+          createdAt: nowMs - 10_000,
+        }),
+        makeEntry({
+          id: "red-refund-1",
+          entryType: "reward_refunded",
+          delta: 30,
+          refId: "red-1",
+          createdAt: nowMs - 5_000,
+        }),
+        makeEntry({
+          id: "red-entry-2",
+          entryType: "reward_redeemed",
+          delta: -15,
+          refId: "red-2",
+          createdAt: nowMs - 4_000,
+        }),
+        makeEntry({
+          id: "in-window-bonus",
+          entryType: "bonus_awarded",
+          delta: 20,
+          createdAt: nowMs - 3_000,
+        }),
+        makeEntry({
+          id: "old-bonus-reversal",
+          entryType: "points_deducted",
+          delta: -50,
+          refId: "bonus-from-last-month",
+          createdAt: nowMs - 2_000,
+        }),
+      ],
+      quests: [
+        makeQuest({
+          id: "q-one-off",
+          recurrence: { type: "none" },
+          status: "completed",
+          streakCount: 1,
+        }),
+        makeQuest({
+          id: "q-daily",
+          recurrence: { type: "daily" },
+          status: "completed",
+          streakCount: 4,
+        }),
+      ],
+      nowMs,
+    });
+
+    expect(recap.rewardsEnjoyed).toBe(1);
+    expect(recap.starsEarned).toBe(20);
+    expect(recap.activeStreaks).toBe(1);
+    expect(recap.longestStreak).toBe(4);
+  });
 });

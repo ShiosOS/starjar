@@ -66,12 +66,13 @@ export function createMakeup(
   return uow.run((repo) => {
     const household = requireInitializedHousehold(repo);
     household.assertAssigner(command.actor);
-    if (repo.getMakeup(command.id) !== null) {
+    const makeupId = command.id.trim();
+    if (repo.getMakeup(makeupId) !== null) {
       throw new DomainError("INVALID_STATE_TRANSITION", "A make-up with this ID already exists.");
     }
 
     const makeup = Makeup.create({
-      id: command.id,
+      id: makeupId,
       ruleId: command.ruleId,
       encryptedPayload: command.encryptedPayload,
       pointsRestored: command.pointsRestored,

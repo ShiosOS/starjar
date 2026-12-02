@@ -102,7 +102,7 @@ export function createLocalOfflineCache(cipher: CipherPort): OfflineCachePort {
     ): Promise<void> {
       const envelope = await cipher.encryptJson(
         rawKey,
-        { entity: "household", id: scope, field: "offline_cache" },
+        { entity: "household", id: encodeURIComponent(scope), field: "offline_cache" },
         snapshot,
       );
       try {
@@ -120,6 +120,8 @@ export function createLocalOfflineCache(cipher: CipherPort): OfflineCachePort {
         const parsed = v.safeParse(cipherEnvelopeSchema, stored);
         if (parsed.success) {
           envelope = parsed.output;
+        } else if (stored === undefined) {
+          envelope = memoryFallback.get(scope) ?? null;
         }
       } catch (_error) {
         envelope = memoryFallback.get(scope) ?? null;
@@ -132,7 +134,7 @@ export function createLocalOfflineCache(cipher: CipherPort): OfflineCachePort {
       try {
         const decrypted = await cipher.decryptJson(
           rawKey,
-          { entity: "household", id: scope, field: "offline_cache" },
+          { entity: "household", id: encodeURIComponent(scope), field: "offline_cache" },
           envelope,
         );
         return isOfflineSnapshot(decrypted) ? decrypted : null;

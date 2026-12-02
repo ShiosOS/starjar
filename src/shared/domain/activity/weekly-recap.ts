@@ -22,14 +22,27 @@ export interface WeeklyRecapInput {
 
 export function computeWeeklyRecap(input: WeeklyRecapInput): WeeklyRecapSummary {
   const windowStart = input.nowMs - WEEKLY_RECAP_WINDOW_MS;
+  const inWindowEntries = input.entries.filter(
+    (entry) => entry.createdAt >= windowStart && entry.createdAt <= input.nowMs,
+  );
+  const inWindowBonusIds = new Set<string>();
+  const refundedRedemptionIds = new Set<string>();
+  for (const entry of input.entries) {
+    if (entry.entryType === "reward_refunded" && entry.refId !== null) {
+      refundedRedemptionIds.add(entry.refId);
+    }
+  }
+  for (const entry of inWindowEntries) {
+    if (entry.entryType === "bonus_awarded" && entry.refId === null && entry.delta > 0) {
+      inWindowBonusIds.add(entry.id);
+    }
+  }
+
   let rawStarsEarned = 0;
   let tasksCompleted = 0;
   let rewardsEnjoyed = 0;
 
-  for (const entry of input.entries) {
-    if (entry.createdAt < windowStart || entry.createdAt > input.nowMs) {
-      continue;
-    }
+  for (const entry of inWindowEntries) {
     switch (entry.entryType) {
       case "quest_completed":
       case "quest_approved":
@@ -49,12 +62,14 @@ export function computeWeeklyRecap(input: WeeklyRecapInput): WeeklyRecapSummary 
         }
         break;
       case "points_deducted":
-        if (entry.refId !== null && entry.delta < 0) {
+        if (entry.refId !== null && entry.delta < 0 && inWindowBonusIds.has(entry.refId)) {
           rawStarsEarned += entry.delta;
         }
         break;
       case "reward_redeemed":
-        rewardsEnjoyed += 1;
+        if (entry.refId === null || !refundedRedemptionIds.has(entry.refId)) {
+          rewardsEnjoyed += 1;
+        }
         break;
       case "reward_refunded":
       case "role_swapped":
@@ -70,7 +85,7 @@ export function computeWeeklyRecap(input: WeeklyRecapInput): WeeklyRecapSummary 
   let longestStreak = 0;
 
   for (const quest of input.quests) {
-    if (quest.status === "archived") {
+    if (quest.status === "archived" || quest.recurrence.type === "none") {
       continue;
     }
     if (quest.streakCount > 0) {

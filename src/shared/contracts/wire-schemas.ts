@@ -539,6 +539,7 @@ export const jarSnapshotSchema: v.GenericSchema<JarSnapshot> = v.object({
   id: v.string(),
   ownerMemberId: v.string(),
   earnerMemberId: v.string(),
+  assignerSlot: v.exactOptional(memberSlotSchema),
   balance: v.number(),
   keyFingerprint: v.string(),
   encryptedProfile: cipherEnvelopeSchema,

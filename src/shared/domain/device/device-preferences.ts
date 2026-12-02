@@ -441,7 +441,7 @@ const SURFACE_MOOD_BASES: Readonly<
       surfaceMuted: "#ece2d4",
       ink: "#2f241f",
       inkMuted: "#5c4a40",
-      inkSubtle: "#766256",
+      inkSubtle: "#746054",
       border: "#dfd1bf",
     },
     dark: {
@@ -481,7 +481,7 @@ const SURFACE_MOOD_BASES: Readonly<
       surfaceMuted: "#e5ecf4",
       ink: "#152030",
       inkMuted: "#415269",
-      inkSubtle: "#5d6f87",
+      inkSubtle: "#576980",
       border: "#d1dce9",
     },
     dark: {

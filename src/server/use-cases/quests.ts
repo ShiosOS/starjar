@@ -103,12 +103,13 @@ export function createQuest(
   return uow.run((repo) => {
     const household = requireInitializedHousehold(repo);
     household.assertAssigner(command.actor);
-    if (repo.getQuest(command.id) !== null) {
+    const questId = command.id.trim();
+    if (repo.getQuest(questId) !== null) {
       throw new DomainError("INVALID_STATE_TRANSITION", "A quest with this ID already exists.");
     }
 
     const quest = Quest.create({
-      id: command.id,
+      id: questId,
       encryptedPayload: command.encryptedPayload,
       points: command.points,
       requiresApproval: command.requiresApproval,
@@ -147,6 +148,7 @@ export function updateQuest(
       points: command.points,
       requiresApproval: command.requiresApproval,
       recurrence: command.recurrence,
+      timezone: household.toSnapshot().timezone,
       nowMs,
     });
     repo.saveQuest(quest);

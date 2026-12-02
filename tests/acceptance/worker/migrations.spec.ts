@@ -72,7 +72,7 @@ describe("Durable Object SQLite schema_migrations", () => {
     expect(result.beforeTableCount).toBe(0);
     expect(result.afterFirst).toBe(LATEST_SCHEMA_VERSION);
     expect(result.afterSecond).toBe(LATEST_SCHEMA_VERSION);
-    expect(result.appliedCount).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(result.appliedCount).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
     expect(result.tables).toEqual(
       expect.arrayContaining([
         "activity_entries",
@@ -695,5 +695,112 @@ describe("Durable Object SQLite schema_migrations", () => {
         lastSeenAt: 3400,
       },
     ]);
+  });
+
+  it("migrates a v7 database to v8 adding jars.assigner_slot and composite jar-scoped primary keys without losing rows", async () => {
+    const stub = env.HOUSEHOLD_DO.get(env.HOUSEHOLD_DO.idFromName("migration-v7-to-v8"));
+
+    const result = await runInDurableObject(stub, (_instance, state) => {
+      state.storage.sql.exec(`
+        CREATE TABLE schema_migrations (
+          version INTEGER PRIMARY KEY,
+          applied_at INTEGER NOT NULL
+        );
+        INSERT INTO schema_migrations (version, applied_at)
+        VALUES (1, 1000), (2, 1500), (3, 2000), (4, 2500), (5, 3000), (6, 3500), (7, 4000);
+
+        CREATE TABLE jars (
+          id TEXT PRIMARY KEY,
+          owner_member_id TEXT NOT NULL,
+          earner_member_id TEXT NOT NULL,
+          balance INTEGER NOT NULL DEFAULT 0,
+          key_fingerprint TEXT NOT NULL,
+          encrypted_profile TEXT NOT NULL,
+          timezone TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'active',
+          paused_at INTEGER,
+          pinned_reward_id TEXT,
+          version INTEGER NOT NULL DEFAULT 1,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+        INSERT INTO jars (
+          id, owner_member_id, earner_member_id, balance, key_fingerprint, encrypted_profile,
+          timezone, status, paused_at, pinned_reward_id, version, created_at, updated_at
+        ) VALUES (
+          'jar-primary', 'member_b', 'member_a', 15, '0123456789abcdef0123456789abcdef',
+          '{"v":1,"iv":"aXZfMTIzNDU2","ct":"Y3RfcHJvZmlsZQ"}',
+          'UTC', 'active', NULL, NULL, 3, 1000, 4000
+        ), (
+          'jar-second', 'member_c', 'member_d', 5, 'abcdef0123456789abcdef0123456789',
+          '{"v":1,"iv":"aXZfMTIzNDU2","ct":"Y3RfcHJvZmlsZQ"}',
+          'UTC', 'active', NULL, NULL, 1, 2000, 4000
+        );
+
+        CREATE TABLE quests (
+          id TEXT PRIMARY KEY,
+          jar_id TEXT NOT NULL DEFAULT 'jar-primary',
+          encrypted_payload TEXT NOT NULL,
+          points INTEGER NOT NULL CHECK (points > 0),
+          requires_approval INTEGER NOT NULL DEFAULT 0,
+          recurrence_type TEXT NOT NULL,
+          recurrence_config TEXT NOT NULL,
+          status TEXT NOT NULL,
+          current_cycle_key TEXT NOT NULL,
+          streak_count INTEGER NOT NULL DEFAULT 0,
+          last_completed_cycle TEXT,
+          pending_submission_id TEXT,
+          pending_note_enc TEXT,
+          last_rejection_note_enc TEXT,
+          last_approval_note_enc TEXT,
+          sort_order INTEGER NOT NULL DEFAULT 0,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+        INSERT INTO quests (
+          id, jar_id, encrypted_payload, points, requires_approval, recurrence_type,
+          recurrence_config, status, current_cycle_key, streak_count, sort_order, created_at, updated_at
+        ) VALUES (
+          'q-same', 'jar-primary', '{"v":1,"iv":"aXZfMTIzNDU2","ct":"Y3RfcXVlc3Q"}',
+          10, 0, 'daily', '{}', 'open', '2026-12-01', 2, 1, 1000, 4000
+        );
+      `);
+
+      const uow = new SqliteHouseholdUnitOfWork(state.storage);
+      return uow.runMultiJar((repo) => {
+        const version = state.storage.sql
+          .exec<SchemaVersionRow>(
+            "SELECT COALESCE(MAX(version), 0) AS version FROM schema_migrations",
+          )
+          .one().version;
+        const primaryJar = repo.getJar("jar-primary");
+        const secondJar = repo.getJar("jar-second");
+
+        // Verify composite PK allows inserting the same quest id into jar-second
+        state.storage.sql.exec(
+          `INSERT INTO quests (
+             id, jar_id, encrypted_payload, points, requires_approval, recurrence_type,
+             recurrence_config, status, current_cycle_key, streak_count, sort_order, created_at, updated_at
+           ) VALUES (
+             'q-same', 'jar-second', '{"v":1,"iv":"aXZfMTIzNDU2","ct":"Y3RfcXVlc3Qy"}',
+             20, 0, 'daily', '{}', 'open', '2026-12-01', 0, 1, 2000, 4000
+           )`,
+        );
+        const questCount = state.storage.sql
+          .exec<{ count: number }>("SELECT COUNT(*) AS count FROM quests WHERE id = 'q-same'")
+          .one().count;
+        return {
+          version,
+          primaryAssignerSlot: primaryJar?.assignerSlot ?? null,
+          secondAssignerSlot: secondJar?.assignerSlot ?? null,
+          questCount,
+        };
+      });
+    });
+
+    expect(result.version).toBe(LATEST_SCHEMA_VERSION);
+    expect(result.primaryAssignerSlot).toBe("member_b");
+    expect(result.secondAssignerSlot).toBe("member_a");
+    expect(result.questCount).toBe(2);
   });
 });

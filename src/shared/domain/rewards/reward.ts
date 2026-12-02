@@ -168,9 +168,21 @@ export class Reward {
     this.#updatedAt = nowMs;
   }
 
-  public restoreStockOnRefund(nowMs: number): void {
+  public restoreStockOnRefund(nowMs: number, refundedRedemptionCreatedAt?: number): void {
+    let changed = false;
     if (this.#stockRemaining !== null) {
-      this.#stockRemaining += 1;
+      this.#stockRemaining = Math.min(10_000, this.#stockRemaining + 1);
+      changed = true;
+    }
+    if (
+      refundedRedemptionCreatedAt !== undefined &&
+      this.#lastRedeemedAt !== null &&
+      this.#lastRedeemedAt === refundedRedemptionCreatedAt
+    ) {
+      this.#lastRedeemedAt = null;
+      changed = true;
+    }
+    if (changed) {
       this.#updatedAt = nowMs;
     }
   }

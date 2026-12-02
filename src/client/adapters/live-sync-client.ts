@@ -63,6 +63,9 @@ export function createWebSocketLiveSync(getDevMember: () => MemberSlot): LiveSyn
             callbacks.onStatusChange(true);
           });
           ws.addEventListener("message", (event) => {
+            if (disposed || revoked) {
+              return;
+            }
             if (typeof event.data !== "string" || event.data === "pong") {
               return;
             }
@@ -75,6 +78,9 @@ export function createWebSocketLiveSync(getDevMember: () => MemberSlot): LiveSyn
             if (socket === ws) {
               socket = null;
             }
+            if (disposed) {
+              return;
+            }
             callbacks.onStatusChange(false);
             if (event.code === WS_CLOSE_MEMBERSHIP_REVOKED) {
               revoked = true;
@@ -85,6 +91,9 @@ export function createWebSocketLiveSync(getDevMember: () => MemberSlot): LiveSyn
             scheduleReconnect();
           });
           ws.addEventListener("error", () => {
+            if (disposed) {
+              return;
+            }
             ws.close();
           });
         } catch (_error) {
@@ -112,7 +121,6 @@ export function createWebSocketLiveSync(getDevMember: () => MemberSlot): LiveSyn
         clearReconnect();
         backoffMs = INITIAL_BACKOFF_MS;
         openSocket();
-        callbacks.onResume();
       }
 
       document.addEventListener("visibilitychange", handleResume);

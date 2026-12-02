@@ -878,4 +878,249 @@ describe("Issue #64: Zero-Maintenance Access Auth, Member Invites, & Multi-Jar B
     );
     expect(allMembers.members.length).toBeGreaterThanOrEqual(4);
   });
+
+  it("isolates legacy /api/* routes, isolates entity IDs across Jars, blocks redemption resurrection, replays role swaps, and enforces invite permission on addJarMember", async () => {
+    const app = createWorkerApp();
+    const devEnv: WorkerEnv = {
+      HOUSEHOLD_DO: env.HOUSEHOLD_DO,
+      DEV_AUTH_BYPASS: "true",
+    };
+
+    async function req(
+      path: string,
+      email: string | null,
+      init: { method?: string; body?: unknown; idempotencyKey?: string } = {},
+    ): Promise<Response> {
+      const headers: Record<string, string> = {};
+      if (email !== null) {
+        headers["X-Dev-Member-Email"] = email;
+      }
+      if (init.body !== undefined) {
+        headers["Content-Type"] = "application/json";
+      }
+      if (init.idempotencyKey !== undefined) {
+        headers["Idempotency-Key"] = init.idempotencyKey;
+      }
+      return app.request(
+        `http://example.com${path}`,
+        {
+          method: init.method ?? "GET",
+          headers,
+          ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+        },
+        devEnv,
+      );
+    }
+
+    const adminMe = v.parse(authenticatedMemberSchema, await (await req("/api/me", null)).json());
+    const adminEmail = adminMe.email ?? "member-a@dev.local";
+
+    // Initialize primary Jar (member_a + member_b)
+    expect(
+      (
+        await req("/api/household/init", adminEmail, {
+          method: "POST",
+          body: {
+            assignerSlot: "member_a",
+            keyFingerprint: FINGERPRINT_A,
+            encryptedProfile: SAMPLE_ENVELOPE,
+            timezone: "UTC",
+          },
+        })
+      ).status,
+    ).toBe(201);
+
+    // Invite Carol (canCreateJars: false) and Dave (canCreateJars: true)
+    const carol = v.parse(
+      memberMutationSchema,
+      await (
+        await req("/api/members", adminEmail, {
+          method: "POST",
+          body: { email: "carol@home.test", canCreateJars: false },
+        })
+      ).json(),
+    ).member;
+    const dave = v.parse(
+      memberMutationSchema,
+      await (
+        await req("/api/members", adminEmail, {
+          method: "POST",
+          body: { email: "dave@home.test", canCreateJars: true },
+        })
+      ).json(),
+    ).member;
+
+    // Dave creates a second Jar for Carol (neither Dave nor Carol is in jar-primary)
+    const createRes = await req("/api/jars", "dave@home.test", {
+      method: "POST",
+      body: {
+        id: "jar-isolated",
+        earnerMemberId: carol.id,
+        keyFingerprint: FINGERPRINT_B,
+        encryptedProfile: UPDATED_ENVELOPE,
+        timezone: "UTC",
+      },
+    });
+    expect(createRes.status).toBe(201);
+
+    // 1. Legacy /api/* routes MUST fail closed with 404 for members not in jar-primary
+    expect((await req("/api/household", "dave@home.test")).status).toBe(404);
+    expect((await req("/api/sync", "dave@home.test")).status).toBe(404);
+    expect((await req("/api/quests", "dave@home.test")).status).toBe(404);
+    expect((await req("/api/rules", "dave@home.test")).status).toBe(404);
+    expect((await req("/api/makeups", "dave@home.test")).status).toBe(404);
+    expect((await req("/api/shop", "dave@home.test")).status).toBe(404);
+    expect((await req("/api/activity", "dave@home.test")).status).toBe(404);
+    expect((await req("/api/themes", "dave@home.test")).status).toBe(404);
+    expect(
+      (
+        await req("/api/points/adjust", "dave@home.test", {
+          method: "POST",
+          idempotencyKey: "dave-legacy-bypass",
+          body: { kind: "bonus", amount: 99, entryId: "e-bypass", encryptedMeta: null },
+        })
+      ).status,
+    ).toBe(404);
+
+    // 2. Cross-Jar entity ID reuse succeeds without colliding on PRIMARY KEY
+    expect(
+      (
+        await req("/api/quests", adminEmail, {
+          method: "POST",
+          body: {
+            id: "shared-quest-id",
+            encryptedPayload: SAMPLE_ENVELOPE,
+            points: 10,
+            requiresApproval: false,
+            recurrence: { type: "daily" },
+          },
+        })
+      ).status,
+    ).toBe(201);
+    expect(
+      (
+        await req("/api/jars/jar-isolated/quests", "dave@home.test", {
+          method: "POST",
+          body: {
+            id: "shared-quest-id",
+            encryptedPayload: UPDATED_ENVELOPE,
+            points: 20,
+            requiresApproval: false,
+            recurrence: { type: "daily" },
+          },
+        })
+      ).status,
+    ).toBe(201);
+
+    // 3. Same-Jar redemption resurrection / duplicate redemptionId is blocked
+    expect(
+      (
+        await req("/api/jars/jar-isolated/points/adjust", "dave@home.test", {
+          method: "POST",
+          idempotencyKey: "seed-carol-pts",
+          body: { kind: "bonus", amount: 100, entryId: "e-seed-carol", encryptedMeta: null },
+        })
+      ).status,
+    ).toBe(201);
+    expect(
+      (
+        await req("/api/jars/jar-isolated/rewards", "dave@home.test", {
+          method: "POST",
+          body: {
+            id: "rew-shared",
+            encryptedPayload: UPDATED_ENVELOPE,
+            cost: 20,
+            stockRemaining: null,
+            cooldownHours: null,
+          },
+        })
+      ).status,
+    ).toBe(201);
+    expect(
+      (
+        await req("/api/jars/jar-isolated/rewards/rew-shared/redeem", "carol@home.test", {
+          method: "POST",
+          idempotencyKey: "redeem-once",
+          body: {
+            redemptionId: "red-dup-check",
+            entryId: "e-red-1",
+            encryptedSnapshot: UPDATED_ENVELOPE,
+            encryptedActivityMeta: null,
+          },
+        })
+      ).status,
+    ).toBe(201);
+    expect(
+      (
+        await req("/api/jars/jar-isolated/redemptions/red-dup-check/fulfill", "dave@home.test", {
+          method: "POST",
+          idempotencyKey: "fulfill-once",
+          body: { encryptedResolvedNote: null },
+        })
+      ).status,
+    ).toBe(200);
+    // Attempting to reuse redemptionId with a new Idempotency-Key must be rejected (409)
+    expect(
+      (
+        await req("/api/jars/jar-isolated/rewards/rew-shared/redeem", "carol@home.test", {
+          method: "POST",
+          idempotencyKey: "redeem-twice-resurrect",
+          body: {
+            redemptionId: "red-dup-check",
+            entryId: "e-red-2",
+            encryptedSnapshot: UPDATED_ENVELOPE,
+            encryptedActivityMeta: null,
+          },
+        })
+      ).status,
+    ).toBe(409);
+
+    // 4. Non-primary Jar role swap: idempotent retry succeeds AND second swap back persists assignerSlot
+    const swap1Init = {
+      method: "POST",
+      idempotencyKey: "swap-iso-1",
+      body: {
+        balanceMode: "keep",
+        resetEntryId: "e-reset-iso-1",
+        swapEntryId: "e-swap-iso-1",
+      },
+    };
+    const swap1Res = await req("/api/jars/jar-isolated/swap-roles", "dave@home.test", swap1Init);
+    expect(swap1Res.status).toBe(200);
+    const swap1 = v.parse(jarSwapResponseSchema, await swap1Res.json());
+    expect(swap1.jar.ownerMemberId).toBe(carol.id);
+    expect(swap1.jar.earnerMemberId).toBe(dave.id);
+    expect(swap1.household.assignerSlot).toBe("member_b");
+
+    // Retrying with the exact same Idempotency-Key replays cleanly even though Dave is now Earner
+    const swap1Retry = await req("/api/jars/jar-isolated/swap-roles", "dave@home.test", swap1Init);
+    expect(swap1Retry.status).toBe(200);
+    expect(v.parse(jarSwapResponseSchema, await swap1Retry.json())).toEqual(swap1);
+
+    // 5. Carol (now Owner of jar-isolated, but canCreateJars === false) CANNOT invite a brand-new unknown email
+    expect(
+      (
+        await req("/api/jars/jar-isolated/members", "carol@home.test", {
+          method: "POST",
+          body: { email: "unauthorized-stranger@home.test" },
+        })
+      ).status,
+    ).toBe(403);
+
+    // Carol swaps roles back to Dave -> assignerSlot flips back to member_a cleanly
+    const swap2Res = await req("/api/jars/jar-isolated/swap-roles", "carol@home.test", {
+      method: "POST",
+      idempotencyKey: "swap-iso-2",
+      body: {
+        balanceMode: "keep",
+        resetEntryId: "e-reset-iso-2",
+        swapEntryId: "e-swap-iso-2",
+      },
+    });
+    expect(swap2Res.status).toBe(200);
+    const swap2 = v.parse(jarSwapResponseSchema, await swap2Res.json());
+    expect(swap2.jar.ownerMemberId).toBe(dave.id);
+    expect(swap2.jar.earnerMemberId).toBe(carol.id);
+    expect(swap2.household.assignerSlot).toBe("member_a");
+  });
 });

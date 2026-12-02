@@ -54,12 +54,13 @@ export function createHouseRule(
   return uow.run((repo) => {
     const household = requireInitializedHousehold(repo);
     household.assertAssigner(command.actor);
-    if (repo.getHouseRule(command.id) !== null) {
+    const ruleId = command.id.trim();
+    if (repo.getHouseRule(ruleId) !== null) {
       throw new DomainError("INVALID_STATE_TRANSITION", "A rule with this ID already exists.");
     }
 
     const rule = HouseRule.create({
-      id: command.id,
+      id: ruleId,
       encryptedPayload: command.encryptedPayload,
       defaultBonusPoints: command.defaultBonusPoints,
       defaultDeductionPoints: command.defaultDeductionPoints,

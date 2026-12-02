@@ -1,11 +1,13 @@
-import type { JarSyncStateDto } from "../../shared/contracts/wire-schemas";
+import * as v from "valibot";
+import { swapRolesResponseSchema, type JarSyncStateDto } from "../../shared/contracts/wire-schemas";
 import type { ActivityEntry } from "../../shared/domain/activity/activity-entry";
 import type {
   HouseholdSnapshot,
   RoleSwapBalanceMode,
 } from "../../shared/domain/household/household";
-import type { MemberSlot } from "../../shared/domain/household/member-slot";
+import { otherMemberSlot, type MemberSlot } from "../../shared/domain/household/member-slot";
 import {
+  PRIMARY_JAR_ID,
   actorSlotForJarRole,
   assertCanSwapJarRoles,
   assertJarActive,
@@ -162,6 +164,7 @@ function resolveOrInviteMember(
       }
       return existing;
     }
+    assertMemberCanInvite(actor);
     const created: InstanceMember = {
       id: validateMemberId(options.newMemberId),
       email: normalizedEmail,
@@ -187,9 +190,22 @@ export function withJarAccess<T>(
 ): T {
   const normalizedJarId = validateJarId(jarId);
   return uow.runMultiJar((repo) => {
+    const actorRecord = repo.getMemberById(actorMemberId);
+    if (actorRecord !== null && actorRecord.revokedAt !== null) {
+      throw new DomainError("NOT_FOUND", "Not Found");
+    }
     const jar = repo.getJar(normalizedJarId);
+    if (jar === null) {
+      if (
+        normalizedJarId === PRIMARY_JAR_ID &&
+        repo.listJarsForMember(actorMemberId).length === 0
+      ) {
+        throw new DomainError("INVALID_STATE_TRANSITION", "Household has not been initialized.");
+      }
+      throw new DomainError("NOT_FOUND", "Not Found");
+    }
     const membership = repo.getJarMember(normalizedJarId, actorMemberId);
-    if (jar === null || membership === null) {
+    if (membership === null) {
       throw new DomainError("NOT_FOUND", "Not Found");
     }
     if (policy.requireActive === true) {
@@ -466,9 +482,42 @@ export function swapJarRoles(
     uow,
     command.jarId,
     command.actorMemberId,
-    { requireActive: true, requireRole: "organizer" },
-    ({ jar, members, actorSlot, jarUow, repo }) => {
+    { requireActive: true },
+    ({ jar, role, members, actorSlot, jarUow, repo }) => {
+      // Check idempotent replay first: after a swap succeeds, the caller's role has already
+      // flipped from owner -> earner, so retrying with the same Idempotency-Key must replay
+      // the cached response instead of failing with UNAUTHORIZED_ROLE.
+      const replayed = jarUow.run((jarRepo) => {
+        const prevActorSlot = otherMemberSlot(actorSlot);
+        const cached =
+          jarRepo.getIdempotentResult(command.idempotencyKey, actorSlot) ??
+          jarRepo.getIdempotentResult(command.idempotencyKey, prevActorSlot);
+        if (cached === null) {
+          return null;
+        }
+        return v.parse(swapRolesResponseSchema, JSON.parse(cached.responseJson));
+      });
+      if (replayed !== null) {
+        return {
+          household: replayed.household,
+          jar,
+          entries: replayed.entries,
+          replayed: true,
+        };
+      }
+
+      assertJarOrganizer(role);
       assertCanSwapJarRoles(members);
+      for (const member of members) {
+        const record = repo.getMemberById(member.memberId);
+        if (record !== null && record.revokedAt !== null) {
+          throw new DomainError(
+            "INVALID_STATE_TRANSITION",
+            "Cannot swap roles with a revoked member.",
+          );
+        }
+      }
+
       const result = swapRoles(
         jarUow,
         {

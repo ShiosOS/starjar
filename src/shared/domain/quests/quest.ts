@@ -72,6 +72,7 @@ export interface UpdateQuestInput {
   readonly points: number;
   readonly requiresApproval: boolean;
   readonly recurrence: RecurrenceSchedule;
+  readonly timezone?: string;
   readonly nowMs: number;
 }
 
@@ -162,11 +163,16 @@ export class Quest {
   }
 
   public syncCycle(nowMs: number, timezone: string, paused = false): boolean {
-    if (paused || this.#status === "archived" || this.#recurrence.type === "none") {
+    if (
+      paused ||
+      this.#status === "archived" ||
+      this.#status === "pending_approval" ||
+      this.#recurrence.type === "none"
+    ) {
       return false;
     }
     const nextCycleKey = computeActiveCycleKey(this.#recurrence, nowMs, timezone);
-    if (nextCycleKey === this.#currentCycleKey) {
+    if (nextCycleKey <= this.#currentCycleKey) {
       return false;
     }
     const prevCycleKey = computePreviousCycleKey(this.#recurrence, nextCycleKey);
@@ -178,18 +184,23 @@ export class Quest {
   }
 
   public resumeFromPause(pausedAtMs: number, nowMs: number, timezone: string): boolean {
-    if (this.#status === "archived" || this.#recurrence.type === "none") {
+    if (
+      this.#status === "archived" ||
+      this.#status === "pending_approval" ||
+      this.#recurrence.type === "none"
+    ) {
       return false;
     }
     const nextCycleKey = computeActiveCycleKey(this.#recurrence, nowMs, timezone);
-    if (nextCycleKey === this.#currentCycleKey) {
+    if (nextCycleKey <= this.#currentCycleKey) {
       return false;
     }
     const cycleAtPause = computeActiveCycleKey(this.#recurrence, pausedAtMs, timezone);
     const prevAtPause = computePreviousCycleKey(this.#recurrence, cycleAtPause);
     const streakAliveAtPause =
       this.#streakCount > 0 &&
-      (this.#lastCompletedCycle === cycleAtPause ||
+      this.#lastCompletedCycle !== null &&
+      (this.#lastCompletedCycle >= cycleAtPause ||
         (prevAtPause !== null && this.#lastCompletedCycle === prevAtPause));
 
     const prevCycleKey = computePreviousCycleKey(this.#recurrence, nextCycleKey);
@@ -218,8 +229,17 @@ export class Quest {
     if (this.#status === "archived") {
       throw new DomainError("INVALID_STATE_TRANSITION", "Archived quests cannot be edited.");
     }
+    const nextRecurrence = validateRecurrenceSchedule(input.recurrence);
+    const recurrenceChanged = JSON.stringify(nextRecurrence) !== JSON.stringify(this.#recurrence);
     this.#points = validatePositivePointAmount(input.points);
-    this.#recurrence = validateRecurrenceSchedule(input.recurrence);
+    this.#recurrence = nextRecurrence;
+    if (recurrenceChanged && input.timezone !== undefined && this.#status !== "pending_approval") {
+      const nextCycleKey = computeActiveCycleKey(nextRecurrence, input.nowMs, input.timezone);
+      if (this.#status === "completed" && this.#lastCompletedCycle === this.#currentCycleKey) {
+        this.#lastCompletedCycle = nextCycleKey;
+      }
+      this.#currentCycleKey = nextCycleKey;
+    }
     this.#encryptedPayload = input.encryptedPayload;
     this.#requiresApproval = input.requiresApproval;
     this.#updatedAt = input.nowMs;

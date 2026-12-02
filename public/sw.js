@@ -27,17 +27,33 @@ function openStore(dbName, storeName) {
 
 async function readIdbValue(dbName, storeName, key) {
   const db = await openStore(dbName, storeName);
-  if (!db || !db.objectStoreNames.contains(storeName)) {
+  if (!db) {
+    return null;
+  }
+  if (!db.objectStoreNames.contains(storeName)) {
+    db.close();
     return null;
   }
   return new Promise((resolve) => {
+    let settled = false;
+    const finish = (value) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      try {
+        db.close();
+      } catch {}
+      resolve(value);
+    };
     try {
       const tx = db.transaction(storeName, "readonly");
       const req = tx.objectStore(storeName).get(key);
-      req.onsuccess = () => resolve(req.result ?? null);
-      req.onerror = () => resolve(null);
+      req.onsuccess = () => finish(req.result ?? null);
+      req.onerror = () => finish(null);
+      tx.onabort = () => finish(null);
     } catch {
-      resolve(null);
+      finish(null);
     }
   });
 }
@@ -103,20 +119,21 @@ function buildJarUrl(baseUrl, jarId) {
   return `${resolved.pathname}${resolved.search}${resolved.hash}`;
 }
 
-async function loadJarKey(jarId) {
+async function loadJarKeyCandidates(jarId) {
   const scopes = [
     `jar:${jarId}`,
     `dev:member_a:jar:${jarId}`,
     `dev:member_b:jar:${jarId}`,
     ...(jarId === PRIMARY_JAR_ID ? ["household-key", "dev:member_a", "dev:member_b"] : []),
   ];
+  const keys = [];
   for (const scope of scopes) {
     const candidate = await readIdbValue(KEYSTORE_DB, KEYSTORE_STORE, scope);
     if (candidate instanceof Uint8Array && candidate.length === 32) {
-      return candidate;
+      keys.push(candidate);
     }
   }
-  return null;
+  return keys;
 }
 
 async function tryDecryptPushPayload(rawKey, jarId, eventId, envelope) {
@@ -234,17 +251,20 @@ self.addEventListener("push", (event) => {
 
       if (!discreet.enabled && payload !== null) {
         try {
-          const rawKey = await loadJarKey(jarId);
-          const decrypted = await tryDecryptPushPayload(
-            rawKey,
-            jarId,
-            payload?.eventId,
-            payload?.envelope,
-          );
-          if (decrypted !== null) {
-            displayTitle = decrypted.title;
-            displayBody = decrypted.body;
-            targetUrl = decrypted.url;
+          const keyCandidates = await loadJarKeyCandidates(jarId);
+          for (const rawKey of keyCandidates) {
+            const decrypted = await tryDecryptPushPayload(
+              rawKey,
+              jarId,
+              payload?.eventId,
+              payload?.envelope,
+            );
+            if (decrypted !== null) {
+              displayTitle = decrypted.title;
+              displayBody = decrypted.body;
+              targetUrl = decrypted.url;
+              break;
+            }
           }
         } catch {
           // Fall back cleanly to discreet cover text; iOS requires showNotification() on every push.
