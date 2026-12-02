@@ -34,6 +34,7 @@ const props = defineProps<{
   makeups: readonly DecryptedMakeupItem[];
   loading: boolean;
   busy: boolean;
+  offline: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -137,7 +138,7 @@ const completedItems = computed(() =>
                 size="sm"
                 class="flex-1"
                 data-testid="makeup-sign-off-button"
-                :disabled="busy"
+                :disabled="busy || offline"
                 @click="emit('signOffMakeup', item)"
               >
                 <Check class="mr-1 h-3.5 w-3.5" />
@@ -151,7 +152,7 @@ const completedItems = computed(() =>
                 variant="secondary"
                 size="sm"
                 data-testid="makeup-send-back-button"
-                :disabled="busy"
+                :disabled="busy || offline"
                 @click="emit('openSendBackMakeup', item)"
               >
                 <RotateCcw class="mr-1 h-3.5 w-3.5" />
@@ -171,7 +172,7 @@ const completedItems = computed(() =>
                 class="flex-1"
                 data-testid="makeup-done-button"
                 :aria-label="`Mark ${item.payload.title} done`"
-                :disabled="busy"
+                :disabled="busy || offline"
                 @click="emit('submitMakeupDone', item)"
               >
                 <Check class="mr-1 h-3.5 w-3.5" />
@@ -182,7 +183,7 @@ const completedItems = computed(() =>
                 size="sm"
                 data-testid="makeup-done-note-button"
                 :aria-label="`Add note for ${item.payload.title}`"
-                :disabled="busy"
+                :disabled="busy || offline"
                 @click="emit('openMakeupDoneNote', item)"
               >
                 <MessageSquare class="mr-1 h-3.5 w-3.5" />
@@ -260,7 +261,7 @@ const completedItems = computed(() =>
             <AppButton
               variant="secondary"
               size="sm"
-              :disabled="busy"
+              :disabled="busy || offline"
               @click="emit('openReject', item)"
             >
               <RotateCcw class="mr-1 h-3.5 w-3.5" />
@@ -288,13 +289,18 @@ const completedItems = computed(() =>
             variant="secondary"
             size="sm"
             data-testid="new-makeup-button"
-            :disabled="busy"
+            :disabled="busy || offline"
             @click="emit('openCreateMakeup')"
           >
             <ListChecks class="mr-1 h-3.5 w-3.5" />
             Make-Up
           </AppButton>
-          <AppButton variant="primary" size="sm" :disabled="busy" @click="emit('openCreate')">
+          <AppButton
+            variant="primary"
+            size="sm"
+            :disabled="busy || offline"
+            @click="emit('openCreate')"
+          >
             <Plus class="mr-1 h-3.5 w-3.5" />
             New Task
           </AppButton>
@@ -372,7 +378,7 @@ const completedItems = computed(() =>
                 variant="ghost"
                 size="sm"
                 :aria-label="`Edit ${item.payload.title}`"
-                :disabled="busy"
+                :disabled="busy || offline"
                 @click="emit('openEdit', item)"
               >
                 <Pencil class="h-3.5 w-3.5" />
@@ -381,7 +387,7 @@ const completedItems = computed(() =>
                 variant="ghost"
                 size="sm"
                 :aria-label="`Archive ${item.payload.title}`"
-                :disabled="busy"
+                :disabled="busy || offline"
                 @click="emit('archive', item.quest.id)"
               >
                 <Archive class="h-3.5 w-3.5 text-danger" />

@@ -19,6 +19,7 @@ const props = defineProps<{
   redemptions: readonly DecryptedRedemptionItem[];
   loading: boolean;
   busy: boolean;
+  offline: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -93,7 +94,7 @@ function redeemBlockReason(item: DecryptedRewardItem): string | null {
             <AppButton
               variant="primary"
               size="sm"
-              :disabled="busy"
+              :disabled="busy || offline"
               @click="emit('openResolveRedemption', { mode: 'fulfill', item })"
             >
               <Check class="mr-1 h-3.5 w-3.5" />
@@ -102,7 +103,7 @@ function redeemBlockReason(item: DecryptedRewardItem): string | null {
             <AppButton
               variant="secondary"
               size="sm"
-              :disabled="busy"
+              :disabled="busy || offline"
               @click="emit('openResolveRedemption', { mode: 'refund', item })"
             >
               <RotateCcw class="mr-1 h-3.5 w-3.5" />
@@ -129,7 +130,7 @@ function redeemBlockReason(item: DecryptedRewardItem): string | null {
           v-if="isAssigner"
           variant="primary"
           size="sm"
-          :disabled="busy"
+          :disabled="busy || offline"
           @click="emit('openCreateReward')"
         >
           <Plus class="mr-1 h-3.5 w-3.5" />
@@ -207,7 +208,7 @@ function redeemBlockReason(item: DecryptedRewardItem): string | null {
               variant="ghost"
               size="sm"
               :aria-label="`Edit ${item.payload.title}`"
-              :disabled="busy"
+              :disabled="busy || offline"
               @click="emit('openEditReward', item)"
             >
               <Pencil class="h-3.5 w-3.5" />

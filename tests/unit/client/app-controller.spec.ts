@@ -4,23 +4,27 @@ import {
   createAppController,
   type AppController,
 } from "../../../src/client/application/app-controller";
-import type {
-  ActivityPageDto,
-  ClientApiPort,
-  DiscreetPreferencesPort,
-  HouseholdStateDto,
-  KeyStorePort,
-  LiveSyncCallbacks,
-  LiveSyncPort,
-  OfflineCachePort,
-  OfflineWorkspaceSnapshot,
-  OnlineStatusPort,
-  PlatformInfoPort,
-  PrivacyLockPort,
-  QrCodeGeneratorPort,
-  SyncStateDto,
-  SyncWorkspaceOptions,
-  ThemePreferencesPort,
+import {
+  ApiHttpError,
+  type ActivityPageDto,
+  type CacheMaintenancePort,
+  type ClientApiPort,
+  type DiscreetPreferencesPort,
+  type HouseholdStateDto,
+  type KeyStorePort,
+  type LiveSyncCallbacks,
+  type LiveSyncPort,
+  type OfflineCachePort,
+  type OfflineQueuePort,
+  type OfflineWorkspaceSnapshot,
+  type OnlineStatusPort,
+  type PlatformInfoPort,
+  type PrivacyLockPort,
+  type QrCodeGeneratorPort,
+  type QueuedOfflineMutation,
+  type SyncStateDto,
+  type SyncWorkspaceOptions,
+  type ThemePreferencesPort,
 } from "../../../src/client/application/ports";
 import { createPrivacyLockService } from "../../../src/client/application/privacy-lock-service";
 import type { ActivityEntry } from "../../../src/shared/domain/activity/activity-entry";
@@ -68,12 +72,20 @@ interface FakeBackend {
   listMakeupsCalls: number;
   listShopCalls: number;
   syncWorkspaceDelay: (() => Promise<void>) | null;
+  adjustPointsHook: ((idempotencyKey: string) => Promise<void> | void) | null;
+  completeQuestHook: ((questId: string, idempotencyKey: string) => Promise<void> | void) | null;
+  approveQuestHook: ((questId: string, idempotencyKey: string) => Promise<void> | void) | null;
+  redeemRewardHook: ((rewardId: string, idempotencyKey: string) => Promise<void> | void) | null;
+  replayedIdempotencyKeys: string[];
+  seenIdempotencyKeys: Set<string>;
 }
 
 function createTestHarness() {
   const cipher = createWebCryptoCipher();
   const keys = new Map<string, Uint8Array>();
   const offlineSnapshots = new Map<string, OfflineWorkspaceSnapshot>();
+  const queuedMutations = new Map<string, readonly QueuedOfflineMutation[]>();
+  const clearedCacheScopes: string[] = [];
   let lastMember: AuthenticatedMember | null = null;
   let online = true;
   let onlineListener: ((nextOnline: boolean) => void) | null = null;
@@ -103,6 +115,12 @@ function createTestHarness() {
     listMakeupsCalls: 0,
     listShopCalls: 0,
     syncWorkspaceDelay: null,
+    adjustPointsHook: null,
+    completeQuestHook: null,
+    approveQuestHook: null,
+    redeemRewardHook: null,
+    replayedIdempotencyKeys: [],
+    seenIdempotencyKeys: new Set<string>(),
   };
 
   function nextId(): string {
@@ -237,10 +255,19 @@ function createTestHarness() {
       }));
       return Promise.resolve({ household: next, entries });
     },
-    adjustPoints(req) {
+    async adjustPoints(req) {
+      if (backend.adjustPointsHook !== null) {
+        await backend.adjustPointsHook(req.idempotencyKey);
+      }
+      backend.replayedIdempotencyKeys.push(req.idempotencyKey);
       if (backend.household === null) {
         throw new Error("Household not initialized");
       }
+      const existingEntry = backend.activity.find((item) => item.id === req.entryId);
+      if (backend.seenIdempotencyKeys.has(req.idempotencyKey) && existingEntry !== undefined) {
+        return { household: backend.household, entry: existingEntry };
+      }
+      backend.seenIdempotencyKeys.add(req.idempotencyKey);
       const delta = req.kind === "bonus" ? req.amount : -req.amount;
       const nextBalance = backend.household.balance + delta;
       seqCounter += 1;
@@ -257,7 +284,7 @@ function createTestHarness() {
       };
       backend.activity.unshift(entry);
       const next = bumpHousehold(() => ({ balance: nextBalance }));
-      return Promise.resolve({ household: next, entry });
+      return { household: next, entry };
     },
     listActivity(limit = 30, beforeSeq?: number): Promise<ActivityPageDto> {
       backend.listActivityCalls += 1;
@@ -334,7 +361,11 @@ function createTestHarness() {
       backend.quests[idx] = archived;
       return Promise.resolve({ quest: archived, version: next.version });
     },
-    completeQuest(questId, req) {
+    async completeQuest(questId, req) {
+      if (backend.completeQuestHook !== null) {
+        await backend.completeQuestHook(questId, req.idempotencyKey);
+      }
+      backend.replayedIdempotencyKeys.push(req.idempotencyKey);
       const idx = backend.quests.findIndex((q) => q.id === questId);
       const existing = backend.quests[idx];
       if (existing === undefined || backend.household === null) {
@@ -351,7 +382,7 @@ function createTestHarness() {
         };
         backend.quests[idx] = pending;
         const next = bumpHousehold(() => ({}));
-        return Promise.resolve({ household: next, quest: pending, entry: null });
+        return { household: next, quest: pending, entry: null };
       }
       const nextBalance = backend.household.balance + existing.points;
       seqCounter += 1;
@@ -377,9 +408,13 @@ function createTestHarness() {
       };
       backend.quests[idx] = done;
       const next = bumpHousehold(() => ({ balance: nextBalance }));
-      return Promise.resolve({ household: next, quest: done, entry });
+      return { household: next, quest: done, entry };
     },
-    approveQuest(questId, req) {
+    async approveQuest(questId, req) {
+      if (backend.approveQuestHook !== null) {
+        await backend.approveQuestHook(questId, req.idempotencyKey);
+      }
+      backend.replayedIdempotencyKeys.push(req.idempotencyKey);
       const idx = backend.quests.findIndex((q) => q.id === questId);
       const existing = backend.quests[idx];
       if (existing === undefined || backend.household === null) {
@@ -410,7 +445,7 @@ function createTestHarness() {
       };
       backend.quests[idx] = done;
       const next = bumpHousehold(() => ({ balance: nextBalance }));
-      return Promise.resolve({ household: next, quest: done, entry });
+      return { household: next, quest: done, entry };
     },
     rejectQuest(questId, req) {
       const idx = backend.quests.findIndex((q) => q.id === questId);
@@ -602,11 +637,22 @@ function createTestHarness() {
       backend.rewards[idx] = updated;
       return Promise.resolve({ reward: updated, version: next.version });
     },
-    redeemReward(rewardId, req) {
+    async redeemReward(rewardId, req) {
+      if (backend.redeemRewardHook !== null) {
+        await backend.redeemRewardHook(rewardId, req.idempotencyKey);
+      }
+      backend.replayedIdempotencyKeys.push(req.idempotencyKey);
       const idx = backend.rewards.findIndex((r) => r.id === rewardId);
       const existing = backend.rewards[idx];
       if (existing === undefined || backend.household === null) {
         throw new Error("Reward not found");
+      }
+      if (backend.household.balance < existing.cost) {
+        throw new ApiHttpError(
+          "Not enough stars to redeem this reward.",
+          409,
+          "INSUFFICIENT_BALANCE",
+        );
       }
       const nextBalance = backend.household.balance - existing.cost;
       seqCounter += 1;
@@ -642,7 +688,7 @@ function createTestHarness() {
       };
       backend.redemptions.unshift(redemption);
       const next = bumpHousehold(() => ({ balance: nextBalance }));
-      return Promise.resolve({ household: next, reward: updatedReward, redemption, entry });
+      return { household: next, reward: updatedReward, redemption, entry };
     },
     fulfillRedemption(redemptionId, req) {
       const idx = backend.redemptions.findIndex((r) => r.id === redemptionId);
@@ -806,9 +852,35 @@ function createTestHarness() {
     toDataUrl: (payload) => Promise.resolve(`data:image/png;base64,${payload}`),
   };
 
+  const offlineQueue: OfflineQueuePort = {
+    load(scope) {
+      return Promise.resolve(queuedMutations.get(scope) ?? []);
+    },
+    save(scope, _rawKey, items) {
+      if (items.length === 0) {
+        queuedMutations.delete(scope);
+      } else {
+        queuedMutations.set(scope, [...items]);
+      }
+      return Promise.resolve();
+    },
+    clear(scope) {
+      queuedMutations.delete(scope);
+      return Promise.resolve();
+    },
+  };
+
+  const cacheMaintenance: CacheMaintenancePort = {
+    async clearAppCachesAndReload(scope) {
+      clearedCacheScopes.push(scope);
+      await offlineCache.clear(scope);
+    },
+  };
+
   const platform: PlatformInfoPort = {
     isIosNonStandalone: () => false,
     detectTimezone: () => "America/Los_Angeles",
+    getAppVersion: () => "1.0.0",
   };
 
   const controller: AppController = createAppController({
@@ -817,6 +889,8 @@ function createTestHarness() {
     keyStore,
     liveSync,
     offlineCache,
+    offlineQueue,
+    cacheMaintenance,
     onlineStatus,
     themeStore,
     privacyLockService: createPrivacyLockService(privacyLockPort),
@@ -831,12 +905,18 @@ function createTestHarness() {
     controller,
     backend,
     keys,
+    offlineSnapshots,
+    queuedMutations,
+    clearedCacheScopes,
     setOnline(next: boolean) {
       online = next;
       onlineListener?.(next);
     },
     emitLiveVersion(version: number) {
       liveCallbacks?.onVersionChanged(version);
+    },
+    emitLiveResume() {
+      liveCallbacks?.onResume();
     },
   };
 }
@@ -1538,6 +1618,334 @@ describe("AppController headless client workflows", () => {
       "Active Reward",
       "Paused Reward",
     ]);
+
+    h.controller.dispose();
+  });
+
+  it("applies online optimistic updates immediately before server resolves and rolls back cleanly on 4xx rejection", async () => {
+    const h = createTestHarness();
+    await h.controller.start();
+    await h.controller.initializeHousehold("member_a");
+    expect(h.controller.getState().appVersion).toBe("1.0.0");
+
+    const deferred: { reject: ((err: Error) => void) | null } = { reject: null };
+    h.backend.adjustPointsHook = () =>
+      new Promise<void>((_resolve, reject) => {
+        deferred.reject = reject;
+      });
+
+    const pendingAdjust = h.controller.adjustPoints({
+      kind: "bonus",
+      amount: 25,
+      note: "Optimistic bonus",
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const midSession = h.controller.getState().session;
+    expect(midSession?.kind).toBe("ready");
+    if (midSession?.kind === "ready") {
+      expect(midSession.household.balance).toBe(25);
+    }
+    expect(h.controller.getState().activityItems[0]?.note).toBe("Optimistic bonus");
+    expect(h.controller.getState().pendingQueueCount).toBe(0);
+
+    expect(deferred.reject).not.toBeNull();
+    deferred.reject?.(
+      new ApiHttpError("Only the Organizer can award points.", 403, "UNAUTHORIZED_ROLE"),
+    );
+    expect(await pendingAdjust).toBe(false);
+
+    const rolledBack = h.controller.getState().session;
+    expect(rolledBack?.kind).toBe("ready");
+    if (rolledBack?.kind === "ready") {
+      expect(rolledBack.household.balance).toBe(0);
+    }
+    expect(h.controller.getState().activityItems).toHaveLength(0);
+    expect(h.controller.getState().errorMessage).toBe("Only the Organizer can award points.");
+    expect(h.controller.getState().pendingQueueCount).toBe(0);
+    expect(h.controller.getState().syncConflicts).toHaveLength(0);
+
+    h.controller.dispose();
+  });
+
+  it("enqueues offline mutations with Idempotency-Key, updates local state immediately, and replays FIFO on reconnect without duplicates", async () => {
+    const h = createTestHarness();
+    await h.controller.start();
+    await h.controller.initializeHousehold("member_a");
+    const recoveryKey = h.controller.getRecoveryKey() ?? "";
+
+    expect(
+      await h.controller.saveQuest(null, {
+        title: "Make Bed",
+        description: "Tidy sheets",
+        points: 10,
+        requiresApproval: false,
+        recurrence: { type: "daily" },
+      }),
+    ).toBe(true);
+    expect(
+      await h.controller.saveQuest(null, {
+        title: "Clean Desk",
+        description: "Wipe surface",
+        points: 15,
+        requiresApproval: true,
+        recurrence: { type: "daily" },
+      }),
+    ).toBe(true);
+    expect(
+      await h.controller.saveHouseRule(null, {
+        title: "Shoes on mat",
+        detail: "",
+        defaultBonusPoints: 8,
+        defaultDeductionPoints: 3,
+      }),
+    ).toBe(true);
+    expect(
+      await h.controller.saveReward(null, {
+        title: "Ice Cream",
+        description: "One scoop",
+        cost: 12,
+        stockRemaining: 2,
+        cooldownHours: null,
+        active: true,
+      }),
+    ).toBe(true);
+
+    await h.controller.switchDevMember("member_b");
+    expect(await h.controller.pairWithKeyInput(recoveryKey)).toBe(true);
+    const approvalQuest = h.controller
+      .getState()
+      .questItems.find((q) => q.payload.title === "Clean Desk");
+    expect(approvalQuest).toBeDefined();
+    if (approvalQuest !== undefined) {
+      expect(await h.controller.completeQuest(approvalQuest, "All clean")).toBe(true);
+    }
+
+    await h.controller.switchDevMember("member_a");
+    h.backend.replayedIdempotencyKeys = [];
+    h.setOnline(false);
+
+    const rule = h.controller.getState().ruleItems[0];
+    const pendingApprove = h.controller
+      .getState()
+      .questItems.find((q) => q.payload.title === "Clean Desk");
+    expect(rule).toBeDefined();
+    expect(pendingApprove).toBeDefined();
+
+    expect(
+      await h.controller.adjustPoints({ kind: "bonus", amount: 20, note: "Offline bonus" }),
+    ).toBe(true);
+    if (rule !== undefined) {
+      expect(await h.controller.recordRuleBonus(rule)).toBe(true);
+      expect(
+        await h.controller.recordRuleSlip(rule, {
+          amount: 3,
+          note: "Forgot mat",
+          createMakeup: false,
+          makeupTitle: "",
+          makeupDetail: "",
+          makeupPointsRestored: 0,
+        }),
+      ).toBe(true);
+      expect(
+        await h.controller.recordRuleSlip(rule, {
+          amount: 5,
+          note: "Needs makeup",
+          createMakeup: true,
+          makeupTitle: "Sweep",
+          makeupDetail: "",
+          makeupPointsRestored: 5,
+        }),
+      ).toBe(false);
+    }
+    if (pendingApprove !== undefined) {
+      expect(await h.controller.approveQuest(pendingApprove, "Looks spotless!")).toBe(true);
+    }
+
+    const offlineState = h.controller.getState();
+    expect(offlineState.isOffline).toBe(true);
+    expect(offlineState.pendingQueueCount).toBe(4);
+    expect(offlineState.session?.kind).toBe("ready");
+    if (offlineState.session?.kind === "ready") {
+      expect(offlineState.session.household.balance).toBe(40);
+    }
+    expect(
+      offlineState.questItems.find((q) => q.payload.title === "Clean Desk")?.quest.status,
+    ).toBe("completed");
+    expect(
+      offlineState.questItems.find((q) => q.payload.title === "Clean Desk")?.lastApprovalNote,
+    ).toBe("Looks spotless!");
+
+    const storedQueue = h.queuedMutations.get("dev:member_a") ?? [];
+    expect(storedQueue).toHaveLength(4);
+    const expectedKeys = storedQueue.map((item) => item.payload.idempotencyKey);
+    expect(expectedKeys.every((key) => key.length > 0)).toBe(true);
+
+    h.setOnline(true);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    expect(h.backend.replayedIdempotencyKeys).toEqual(expectedKeys);
+    expect(h.controller.getState().isOffline).toBe(false);
+    expect(h.controller.getState().pendingQueueCount).toBe(0);
+    expect(h.controller.getState().syncConflicts).toHaveLength(0);
+    const syncedSession = h.controller.getState().session;
+    expect(syncedSession?.kind).toBe("ready");
+    if (syncedSession?.kind === "ready") {
+      expect(syncedSession.household.balance).toBe(40);
+    }
+    expect(h.backend.activity).toHaveLength(4);
+
+    await h.controller.switchDevMember("member_b");
+    h.backend.replayedIdempotencyKeys = [];
+    h.setOnline(false);
+
+    const directQuest = h.controller
+      .getState()
+      .questItems.find((q) => q.payload.title === "Make Bed");
+    const reward = h.controller.getState().rewardItems[0];
+    expect(directQuest).toBeDefined();
+    expect(reward).toBeDefined();
+    if (directQuest !== undefined && reward !== undefined) {
+      expect(await h.controller.completeQuest(directQuest, "")).toBe(true);
+      expect(await h.controller.redeemReward(reward)).toBe(true);
+    }
+
+    const earnerOffline = h.controller.getState();
+    expect(earnerOffline.pendingQueueCount).toBe(2);
+    if (earnerOffline.session?.kind === "ready") {
+      expect(earnerOffline.session.household.balance).toBe(38);
+    }
+    expect(earnerOffline.rewardItems[0]?.reward.stockRemaining).toBe(1);
+    expect(earnerOffline.redemptionItems[0]?.redemption.status).toBe("pending");
+
+    const earnerKeys = (h.queuedMutations.get("dev:member_b") ?? []).map(
+      (item) => item.payload.idempotencyKey,
+    );
+
+    h.setOnline(true);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    expect(h.backend.replayedIdempotencyKeys).toEqual(earnerKeys);
+    expect(h.controller.getState().pendingQueueCount).toBe(0);
+    const earnerReconciled = h.controller.getState().session;
+    if (earnerReconciled?.kind === "ready") {
+      expect(earnerReconciled.household.balance).toBe(38);
+    }
+    expect(h.backend.redemptions).toHaveLength(1);
+
+    h.controller.dispose();
+  });
+
+  it("enqueues mutation on transient online network failure and surfaces 4xx replay conflicts with retry and dismiss", async () => {
+    const h = createTestHarness();
+    await h.controller.start();
+    await h.controller.initializeHousehold("member_a");
+    const recoveryKey = h.controller.getRecoveryKey() ?? "";
+
+    expect(
+      await h.controller.saveReward(null, {
+        title: "Late Bedtime",
+        description: "30 extra minutes",
+        cost: 20,
+        stockRemaining: 1,
+        cooldownHours: null,
+        active: true,
+      }),
+    ).toBe(true);
+    expect(await h.controller.adjustPoints({ kind: "bonus", amount: 25, note: "Seed" })).toBe(true);
+
+    await h.controller.switchDevMember("member_b");
+    expect(await h.controller.pairWithKeyInput(recoveryKey)).toBe(true);
+
+    h.backend.redeemRewardHook = () => Promise.reject(new TypeError("Failed to fetch"));
+    const reward = h.controller.getState().rewardItems[0];
+    expect(reward).toBeDefined();
+    if (reward !== undefined) {
+      expect(await h.controller.redeemReward(reward)).toBe(true);
+    }
+    expect(h.controller.getState().isOffline).toBe(true);
+    expect(h.controller.getState().pendingQueueCount).toBe(1);
+    const afterDrop = h.controller.getState().session;
+    if (afterDrop?.kind === "ready") {
+      expect(afterDrop.household.balance).toBe(5);
+    }
+
+    h.backend.redeemRewardHook = null;
+    if (h.backend.household !== null) {
+      h.backend.household = {
+        ...h.backend.household,
+        balance: 5,
+        version: h.backend.household.version + 1,
+      };
+    }
+
+    h.setOnline(true);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    const conflictState = h.controller.getState();
+    expect(conflictState.pendingQueueCount).toBe(0);
+    expect(conflictState.syncConflicts).toHaveLength(1);
+    expect(conflictState.syncConflicts[0]?.summary).toContain("Late Bedtime");
+    expect(conflictState.syncConflicts[0]?.errorMessage).toContain("Not enough stars");
+
+    const conflictId = conflictState.syncConflicts[0]?.id ?? "";
+
+    await h.controller.retrySyncConflict(conflictId);
+    expect(h.controller.getState().syncConflicts).toHaveLength(1);
+
+    if (h.backend.household !== null) {
+      h.backend.household = {
+        ...h.backend.household,
+        balance: 25,
+        version: h.backend.household.version + 1,
+      };
+    }
+    await h.controller.retrySyncConflict(conflictId);
+    expect(h.controller.getState().syncConflicts).toHaveLength(0);
+    expect(h.controller.getState().pendingQueueCount).toBe(0);
+    const postRetrySession = h.controller.getState().session;
+    if (postRetrySession?.kind === "ready") {
+      expect(postRetrySession.household.balance).toBe(5);
+    }
+
+    h.setOnline(false);
+    h.backend.redeemRewardHook = () =>
+      Promise.reject(new ApiHttpError("Reward is out of stock.", 409, "OUT_OF_STOCK"));
+    const updatedReward = h.controller.getState().rewardItems[0];
+    if (updatedReward !== undefined) {
+      expect(await h.controller.redeemReward(updatedReward)).toBe(true);
+    }
+    h.setOnline(true);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(h.controller.getState().syncConflicts).toHaveLength(1);
+
+    const dismissId = h.controller.getState().syncConflicts[0]?.id ?? "";
+    await h.controller.dismissSyncConflict(dismissId);
+    expect(h.controller.getState().syncConflicts).toHaveLength(0);
+    expect(h.queuedMutations.get("dev:member_b")).toBeUndefined();
+
+    h.controller.dispose();
+  });
+
+  it("clears cached offline snapshots via clearCacheAndReload without touching pairing keys or queued mutations", async () => {
+    const h = createTestHarness();
+    await h.controller.start();
+    await h.controller.initializeHousehold("member_a");
+    await h.controller.adjustPoints({ kind: "bonus", amount: 10, note: "Cached" });
+
+    h.setOnline(false);
+    await h.controller.adjustPoints({ kind: "bonus", amount: 5, note: "Queued offline" });
+
+    expect(h.keys.has("dev:member_a")).toBe(true);
+    expect(h.offlineSnapshots.has("dev:member_a")).toBe(true);
+    expect(h.queuedMutations.get("dev:member_a")).toHaveLength(1);
+
+    await h.controller.clearCacheAndReload();
+
+    expect(h.clearedCacheScopes).toEqual(["dev:member_a"]);
+    expect(h.offlineSnapshots.has("dev:member_a")).toBe(false);
+    expect(h.keys.has("dev:member_a")).toBe(true);
+    expect(h.queuedMutations.get("dev:member_a")).toHaveLength(1);
 
     h.controller.dispose();
   });

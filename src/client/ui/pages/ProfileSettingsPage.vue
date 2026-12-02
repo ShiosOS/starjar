@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowLeftRight, Download, KeyRound, SlidersHorizontal } from "@lucide/vue";
+import { ArrowLeftRight, Download, KeyRound, SlidersHorizontal, Wrench } from "@lucide/vue";
 import { computed, ref } from "vue";
 import type {
   PrivacyLockConfig,
@@ -42,6 +42,7 @@ const emit = defineEmits<{
   disablePin: [];
   toggleBlur: [enabled: boolean];
   lockNow: [];
+  openDiagnostics: [];
 }>();
 
 const showPairing = ref(props.initiallyShowPairing);
@@ -152,5 +153,17 @@ function submitProfile(): void {
         </AppButton>
       </form>
     </AppCard>
+
+    <div class="flex justify-center pt-1 pb-2">
+      <AppButton
+        variant="ghost"
+        size="sm"
+        data-testid="open-diagnostics-button"
+        @click="emit('openDiagnostics')"
+      >
+        <Wrench class="mr-1.5 h-3.5 w-3.5" />
+        Troubleshooting
+      </AppButton>
+    </div>
   </div>
 </template>

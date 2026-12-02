@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Settings, Sparkles } from "@lucide/vue";
+import { AlertTriangle, Settings, Sparkles } from "@lucide/vue";
 import { onMounted, onUnmounted, ref } from "vue";
 import type { PointAdjustmentKind } from "../../../shared/domain/activity/activity-entry";
 import type {
@@ -25,6 +25,7 @@ import type {
 import BalanceHeader from "../components/BalanceHeader.vue";
 import BottomTabBar from "../components/BottomTabBar.vue";
 import DevMemberSwitcher from "../components/DevMemberSwitcher.vue";
+import DiagnosticsSheet from "../components/DiagnosticsSheet.vue";
 import MakeupActionSheet from "../components/MakeupActionSheet.vue";
 import MakeupFormSheet from "../components/MakeupFormSheet.vue";
 import type { AppTab } from "../components/navigation";
@@ -38,6 +39,7 @@ import RewardFormSheet from "../components/RewardFormSheet.vue";
 import RoleSwapSheet from "../components/RoleSwapSheet.vue";
 import RuleFormSheet from "../components/RuleFormSheet.vue";
 import RuleSlipSheet from "../components/RuleSlipSheet.vue";
+import AppButton from "../components/ui/AppButton.vue";
 import AppCard from "../components/ui/AppCard.vue";
 import ActivityPage from "../pages/ActivityPage.vue";
 import OnboardingPage from "../pages/OnboardingPage.vue";
@@ -62,6 +64,7 @@ const { controller, state } = provideAppController({
 type ActiveSheetInput =
   | { readonly kind: "adjust"; readonly initialKind: PointAdjustmentKind }
   | { readonly kind: "role_swap" }
+  | { readonly kind: "diagnostics" }
   | { readonly kind: "quest_form"; readonly editing: DecryptedQuestItem | null }
   | {
       readonly kind: "quest_action";
@@ -348,7 +351,59 @@ onUnmounted(() => {
           @select="handleSwitchDevMember"
         />
 
-        <OfflineBanner v-if="state.isOffline" :cached-at="state.cachedAt" />
+        <OfflineBanner
+          v-if="state.isOffline"
+          :cached-at="state.cachedAt"
+          :pending-queue-count="state.pendingQueueCount"
+        />
+
+        <div
+          v-if="state.syncConflicts.length > 0"
+          data-testid="sync-conflict-banner"
+          role="alert"
+          class="space-y-2.5 rounded-2xl border border-danger/40 bg-danger-soft px-3.5 py-3 text-xs text-ink"
+        >
+          <div class="flex items-center gap-2 font-semibold text-danger">
+            <AlertTriangle class="h-4 w-4 shrink-0" />
+            <span>
+              Couldn't sync {{ state.syncConflicts.length }} offline
+              {{ state.syncConflicts.length === 1 ? "change" : "changes" }}
+            </span>
+          </div>
+          <ul class="space-y-2">
+            <li
+              v-for="conflict in state.syncConflicts"
+              :key="conflict.id"
+              data-testid="sync-conflict-item"
+              class="space-y-2 rounded-xl border border-danger/25 bg-surface-card p-2.5"
+            >
+              <div class="space-y-0.5">
+                <p class="font-semibold text-ink">{{ conflict.summary }}</p>
+                <p class="text-[11px] text-danger">{{ conflict.errorMessage }}</p>
+              </div>
+              <div class="flex items-center gap-2">
+                <AppButton
+                  variant="secondary"
+                  size="sm"
+                  data-testid="sync-conflict-retry"
+                  :disabled="state.replayingQueue || state.isOffline"
+                  @click="controller.retrySyncConflict(conflict.id)"
+                >
+                  Retry
+                </AppButton>
+                <AppButton
+                  variant="ghost"
+                  size="sm"
+                  data-testid="sync-conflict-dismiss"
+                  :disabled="state.replayingQueue"
+                  @click="controller.dismissSyncConflict(conflict.id)"
+                >
+                  Dismiss
+                </AppButton>
+              </div>
+            </li>
+          </ul>
+        </div>
 
         <div
           v-if="updateAvailable"
@@ -418,7 +473,8 @@ onUnmounted(() => {
           :items="state.questItems"
           :makeups="state.makeupItems"
           :loading="state.loadingQuests || state.loadingMakeups"
-          :busy="state.busy || state.isOffline"
+          :busy="state.busy"
+          :offline="state.isOffline"
           @open-create="openSheet({ kind: 'quest_form', editing: null })"
           @open-edit="openSheet({ kind: 'quest_form', editing: $event })"
           @archive="handleArchiveQuest"
@@ -442,7 +498,8 @@ onUnmounted(() => {
           :profile="state.session.profile"
           :items="state.ruleItems"
           :loading="state.loadingRules"
-          :busy="state.busy || state.isOffline"
+          :busy="state.busy"
+          :offline="state.isOffline"
           @open-create="openSheet({ kind: 'rule_form', editing: null })"
           @open-edit="openSheet({ kind: 'rule_form', editing: $event })"
           @delete="handleDeleteRule"
@@ -458,7 +515,8 @@ onUnmounted(() => {
           :rewards="state.rewardItems"
           :redemptions="state.redemptionItems"
           :loading="state.loadingShop"
-          :busy="state.busy || state.isOffline"
+          :busy="state.busy"
+          :offline="state.isOffline"
           @open-create-reward="openSheet({ kind: 'reward_form', editing: null })"
           @open-edit-reward="openSheet({ kind: 'reward_form', editing: $event })"
           @redeem-reward="controller.redeemReward($event)"
@@ -498,6 +556,7 @@ onUnmounted(() => {
           @disable-pin="controller.disablePin()"
           @toggle-blur="controller.setBlurOnBackground($event)"
           @lock-now="controller.lockNow()"
+          @open-diagnostics="openSheet({ kind: 'diagnostics' })"
         />
 
         <QuickAdjustSheet
@@ -508,6 +567,7 @@ onUnmounted(() => {
           :current-balance="state.session.household.balance"
           :profile="state.session.profile"
           :busy="state.busy"
+          :offline="state.isOffline"
           :error-message="state.errorMessage"
           @update:open="handleSheetOpenChange('adjust', $event)"
           @submit="handleAdjustPoints"
@@ -524,6 +584,21 @@ onUnmounted(() => {
           :error-message="state.errorMessage"
           @update:open="handleSheetOpenChange('role_swap', $event)"
           @confirm="handleSwapRoles"
+        />
+
+        <DiagnosticsSheet
+          v-else-if="activeSheet?.kind === 'diagnostics'"
+          :key="activeSheet.key"
+          :open="true"
+          :app-version="state.appVersion"
+          :live-connected="state.liveConnected"
+          :is-offline="state.isOffline"
+          :pending-queue-count="state.pendingQueueCount"
+          :conflict-count="state.syncConflicts.length"
+          :cached-at="state.cachedAt"
+          :busy="state.busy || state.replayingQueue"
+          @update:open="handleSheetOpenChange('diagnostics', $event)"
+          @clear-cache-and-reload="controller.clearCacheAndReload()"
         />
 
         <QuestFormSheet
@@ -573,6 +648,7 @@ onUnmounted(() => {
           :item="activeSheet.item"
           :profile="state.session.profile"
           :busy="state.busy"
+          :offline="state.isOffline"
           :error-message="state.errorMessage"
           @update:open="handleSheetOpenChange('rule_slip', $event)"
           @submit="handleRecordRuleSlip"

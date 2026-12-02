@@ -92,7 +92,8 @@ describe("Unified runIdempotentCommand", () => {
     entry: activityEntrySchema,
   });
 
-  it("replays valid cached results, prunes expired keys, and rejects corrupted cached entryType values", () => {
+  it("replays valid cached results, prunes expired keys after 7 days, and rejects corrupted cached entryType values", () => {
+    expect(IDEMPOTENCY_TTL_MS).toBe(7 * 24 * 60 * 60 * 1000);
     const { uow, records } = createInMemoryUow(sampleHousehold);
     let executions = 0;
 

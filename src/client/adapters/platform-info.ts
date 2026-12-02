@@ -41,5 +41,11 @@ export function createBrowserPlatformInfo(): PlatformInfoPort {
         return "UTC";
       }
     },
+
+    getAppVersion(): string {
+      return typeof __APP_VERSION__ === "string" && __APP_VERSION__.length > 0
+        ? __APP_VERSION__
+        : "1.0.0";
+    },
   };
 }

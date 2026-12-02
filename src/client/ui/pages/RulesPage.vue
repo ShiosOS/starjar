@@ -17,6 +17,7 @@ const props = defineProps<{
   items: readonly DecryptedHouseRuleItem[];
   loading: boolean;
   busy: boolean;
+  offline: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -46,7 +47,7 @@ const isAssigner = computed(() => props.currentSlot === props.household.assigner
         v-if="isAssigner"
         variant="primary"
         size="sm"
-        :disabled="busy"
+        :disabled="busy || offline"
         @click="emit('openCreate')"
       >
         <Plus class="mr-1 h-3.5 w-3.5" />
@@ -134,7 +135,7 @@ const isAssigner = computed(() => props.currentSlot === props.household.assigner
               variant="ghost"
               size="sm"
               :aria-label="`Edit ${item.payload.title}`"
-              :disabled="busy"
+              :disabled="busy || offline"
               @click="emit('openEdit', item)"
             >
               <Pencil class="h-3.5 w-3.5" />
@@ -143,7 +144,7 @@ const isAssigner = computed(() => props.currentSlot === props.household.assigner
               variant="ghost"
               size="sm"
               :aria-label="`Remove ${item.payload.title}`"
-              :disabled="busy"
+              :disabled="busy || offline"
               @click="emit('delete', item.rule.id)"
             >
               <Trash2 class="h-3.5 w-3.5 text-danger" />

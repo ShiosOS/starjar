@@ -12,6 +12,7 @@ const props = defineProps<{
   item: DecryptedHouseRuleItem | null;
   profile: HouseholdProfile;
   busy: boolean;
+  offline: boolean;
   errorMessage: string | null;
 }>();
 
@@ -26,6 +27,8 @@ const createMakeup = ref(false);
 const makeupTitle = ref("");
 const makeupDetail = ref("");
 const makeupPointsRestoredText = ref("0");
+
+const effectiveCreateMakeup = computed(() => !props.offline && createMakeup.value);
 
 const parsedAmount = computed(() => {
   const num = Number(amountText.value.trim());
@@ -45,7 +48,7 @@ const canSubmit = computed(() => {
   if (props.busy || props.item === null || parsedAmount.value === null) {
     return false;
   }
-  if (!createMakeup.value) {
+  if (!effectiveCreateMakeup.value) {
     return true;
   }
   return makeupTitle.value.trim().length > 0 && parsedRestored.value !== null;
@@ -70,6 +73,13 @@ function handleRestoredInput(event: Event): void {
   }
 }
 
+function toggleCreateMakeup(): void {
+  if (props.busy || props.offline) {
+    return;
+  }
+  createMakeup.value = !createMakeup.value;
+}
+
 function submitForm(): void {
   if (!canSubmit.value || props.item === null || parsedAmount.value === null) {
     return;
@@ -79,7 +89,7 @@ function submitForm(): void {
     input: {
       amount: parsedAmount.value,
       note: note.value,
-      createMakeup: createMakeup.value,
+      createMakeup: effectiveCreateMakeup.value,
       makeupTitle: makeupTitle.value,
       makeupDetail: makeupDetail.value,
       makeupPointsRestored: parsedRestored.value ?? 0,
@@ -129,12 +139,13 @@ function submitForm(): void {
       <button
         type="button"
         data-testid="toggle-slip-makeup"
-        :aria-pressed="createMakeup"
+        :aria-pressed="effectiveCreateMakeup"
+        :disabled="busy || offline"
         :class="[
-          'flex w-full items-center justify-between rounded-2xl border px-3.5 py-3 text-left transition',
-          createMakeup ? 'border-accent bg-accent-soft' : 'border-border bg-surface',
+          'flex w-full items-center justify-between rounded-2xl border px-3.5 py-3 text-left transition disabled:opacity-60',
+          effectiveCreateMakeup ? 'border-accent bg-accent-soft' : 'border-border bg-surface',
         ]"
-        @click="createMakeup = !createMakeup"
+        @click="toggleCreateMakeup"
       >
         <span class="flex items-center gap-2 text-xs font-semibold text-ink">
           <ListChecks class="h-4 w-4 text-accent" />
@@ -143,15 +154,15 @@ function submitForm(): void {
         <span
           :class="[
             'rounded-full px-2 py-0.5 text-xs font-semibold',
-            createMakeup ? 'bg-accent text-accent-ink' : 'bg-surface-card text-ink-subtle',
+            effectiveCreateMakeup ? 'bg-accent text-accent-ink' : 'bg-surface-card text-ink-subtle',
           ]"
         >
-          {{ createMakeup ? "Yes" : "No" }}
+          {{ offline ? "Online only" : effectiveCreateMakeup ? "Yes" : "No" }}
         </span>
       </button>
 
       <div
-        v-if="createMakeup"
+        v-if="effectiveCreateMakeup"
         class="space-y-3 rounded-2xl border border-border bg-surface p-3.5"
         data-testid="slip-makeup-fields"
       >
@@ -203,7 +214,7 @@ function submitForm(): void {
         {{
           busy
             ? "Saving..."
-            : createMakeup
+            : effectiveCreateMakeup
               ? `Deduct -${parsedAmount ?? 0} & Assign Make-Up`
               : `Deduct -${parsedAmount ?? 0} ${profile.currencyName}`
         }}

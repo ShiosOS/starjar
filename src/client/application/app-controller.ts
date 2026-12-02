@@ -35,32 +35,44 @@ import { validateRecurrenceSchedule } from "../../shared/domain/quests/recurrenc
 import { validateRewardPayload } from "../../shared/domain/rewards/reward";
 import { validateHouseRulePayload } from "../../shared/domain/rules/house-rule";
 import { DomainError } from "../../shared/domain/shared/errors";
-import type {
-  CipherPort,
-  ClientApiPort,
-  DecryptedActivityItem,
-  DecryptedHouseRuleItem,
-  DecryptedMakeupItem,
-  DecryptedQuestItem,
-  DecryptedRedemptionItem,
-  DecryptedRewardItem,
-  DiscreetPreferencesPort,
-  HouseRuleDraftInput,
-  KeyStorePort,
-  LiveSyncPort,
-  MakeupDraftInput,
-  OfflineCachePort,
-  OnlineStatusPort,
-  PlatformInfoPort,
-  PushConfigDto,
-  PushDispatchResult,
-  QrCodeGeneratorPort,
-  QuestDraftInput,
-  RewardDraftInput,
-  RuleSlipInput,
-  SyncStateDto,
-  ThemePreferencesPort,
+import {
+  isNetworkError,
+  type CacheMaintenancePort,
+  type CipherPort,
+  type ClientApiPort,
+  type DecryptedActivityItem,
+  type DecryptedHouseRuleItem,
+  type DecryptedMakeupItem,
+  type DecryptedQuestItem,
+  type DecryptedRedemptionItem,
+  type DecryptedRewardItem,
+  type DiscreetPreferencesPort,
+  type HouseRuleDraftInput,
+  type KeyStorePort,
+  type LiveSyncPort,
+  type MakeupDraftInput,
+  type OfflineCachePort,
+  type OfflineMutationPayload,
+  type OfflineQueuePort,
+  type OnlineStatusPort,
+  type PlatformInfoPort,
+  type PushConfigDto,
+  type PushDispatchResult,
+  type QrCodeGeneratorPort,
+  type QuestDraftInput,
+  type QueuedOfflineMutation,
+  type RewardDraftInput,
+  type RuleSlipInput,
+  type SyncConflictItem,
+  type SyncStateDto,
+  type ThemePreferencesPort,
 } from "./ports";
+import {
+  applyOptimisticMutation,
+  applyPendingMutations,
+  formatMutationSummary,
+  type OptimisticWorkspaceState,
+} from "./optimistic-mutations";
 import type { PrivacyLockService } from "./privacy-lock-service";
 import { createPushDispatcher } from "./push-dispatcher";
 import {
@@ -105,6 +117,10 @@ export interface AppStateSnapshot {
   readonly liveConnected: boolean;
   readonly isOffline: boolean;
   readonly cachedAt: number | null;
+  readonly pendingQueueCount: number;
+  readonly syncConflicts: readonly SyncConflictItem[];
+  readonly replayingQueue: boolean;
+  readonly appVersion: string;
   readonly theme: ThemePreference;
   readonly privacyLockConfig: PrivacyLockConfig;
   readonly privacyLockBusy: boolean;
@@ -125,6 +141,9 @@ export interface AppController {
   start(): Promise<void>;
   dispose(): void;
   clearError(): void;
+  retrySyncConflict(id: string): Promise<void>;
+  dismissSyncConflict(id: string): Promise<void>;
+  clearCacheAndReload(): Promise<void>;
   getRecoveryKey(): string | null;
   generatePairingQr(): Promise<string | null>;
   exportHouseholdJson(): string | null;
@@ -186,6 +205,8 @@ export interface AppControllerDeps {
   readonly keyStore: KeyStorePort;
   readonly liveSync: LiveSyncPort;
   readonly offlineCache: OfflineCachePort;
+  readonly offlineQueue: OfflineQueuePort;
+  readonly cacheMaintenance: CacheMaintenancePort;
   readonly onlineStatus: OnlineStatusPort;
   readonly themeStore: ThemePreferencesPort;
   readonly privacyLockService: PrivacyLockService;
@@ -237,6 +258,8 @@ export function createAppController(deps: AppControllerDeps): AppController {
   let requestEpoch = 0;
   let disconnectLiveSync: (() => void) | null = null;
   let unsubscribeOnline: (() => void) | null = null;
+  let offlineMutations: readonly QueuedOfflineMutation[] = [];
+  let isReplaying = false;
 
   let state: AppStateSnapshot = {
     member: null,
@@ -250,6 +273,10 @@ export function createAppController(deps: AppControllerDeps): AppController {
     liveConnected: false,
     isOffline: !deps.onlineStatus.isOnline(),
     cachedAt: null,
+    pendingQueueCount: 0,
+    syncConflicts: [],
+    replayingQueue: false,
+    appVersion: deps.platform.getAppVersion(),
     theme: deps.themeStore.load(),
     privacyLockConfig: DEFAULT_PRIVACY_LOCK_CONFIG,
     privacyLockBusy: false,
@@ -268,6 +295,229 @@ export function createAppController(deps: AppControllerDeps): AppController {
     state = { ...state, ...patch };
     for (const listener of listeners) {
       listener(state);
+    }
+  }
+
+  function setQueueState(items: readonly QueuedOfflineMutation[]): void {
+    offlineMutations = items;
+    const pendingQueueCount = items.filter((item) => item.status === "pending").length;
+    const syncConflicts: SyncConflictItem[] = items
+      .filter((item) => item.status === "failed")
+      .map((item) => ({
+        id: item.id,
+        summary: item.summary,
+        errorMessage: item.errorMessage ?? "Could not sync this change.",
+        createdAt: item.createdAt,
+      }));
+    setState({ pendingQueueCount, syncConflicts });
+  }
+
+  async function persistQueue(
+    scope: string,
+    rawKey: Uint8Array,
+    items: readonly QueuedOfflineMutation[],
+  ): Promise<void> {
+    setQueueState(items);
+    await deps.offlineQueue.save(scope, rawKey, items);
+  }
+
+  async function dispatchQueuedPayload(payload: OfflineMutationPayload): Promise<void> {
+    switch (payload.kind) {
+      case "adjust_points":
+        await deps.api.adjustPoints({
+          kind: payload.adjustmentKind,
+          amount: payload.amount,
+          entryId: payload.entryId,
+          encryptedMeta: payload.encryptedMeta,
+          idempotencyKey: payload.idempotencyKey,
+        });
+        return;
+      case "complete_quest":
+        await deps.api.completeQuest(payload.questId, {
+          entryId: payload.entryId,
+          submissionId: payload.submissionId,
+          encryptedNote: payload.encryptedNote,
+          encryptedActivityMeta: payload.encryptedActivityMeta,
+          idempotencyKey: payload.idempotencyKey,
+        });
+        return;
+      case "approve_quest":
+        await deps.api.approveQuest(payload.questId, {
+          entryId: payload.entryId,
+          encryptedApprovalNote: payload.encryptedApprovalNote,
+          encryptedActivityMeta: payload.encryptedActivityMeta,
+          idempotencyKey: payload.idempotencyKey,
+        });
+        return;
+      case "redeem_reward":
+        await deps.api.redeemReward(payload.rewardId, {
+          redemptionId: payload.redemptionId,
+          entryId: payload.entryId,
+          encryptedSnapshot: payload.encryptedSnapshot,
+          encryptedActivityMeta: payload.encryptedActivityMeta,
+          idempotencyKey: payload.idempotencyKey,
+        });
+        return;
+    }
+  }
+
+  async function replayOfflineQueue(
+    member: AuthenticatedMember,
+    rawKey: Uint8Array,
+    epoch: number,
+  ): Promise<boolean> {
+    if (isReplaying) {
+      return false;
+    }
+    const scope = keyScopeFor(member);
+    const loaded = await deps.offlineQueue.load(scope, rawKey);
+    if (epoch !== requestEpoch) {
+      return false;
+    }
+    setQueueState(loaded);
+    if (!loaded.some((item) => item.status === "pending")) {
+      return false;
+    }
+    if (!deps.onlineStatus.isOnline()) {
+      return true;
+    }
+
+    isReplaying = true;
+    setState({ replayingQueue: true });
+    let wentOffline = false;
+    try {
+      let working: readonly QueuedOfflineMutation[] = loaded;
+      for (const item of loaded) {
+        if (item.status !== "pending") {
+          continue;
+        }
+        try {
+          await dispatchQueuedPayload(item.payload);
+          working = working.filter((entry) => entry.id !== item.id);
+          await persistQueue(scope, rawKey, working);
+        } catch (error) {
+          if (isNetworkError(error)) {
+            wentOffline = true;
+            break;
+          }
+          const failureMessage = errorText(error, "Could not sync this change.");
+          working = working.map((entry) =>
+            entry.id === item.id
+              ? { ...entry, status: "failed", errorMessage: failureMessage }
+              : entry,
+          );
+          await persistQueue(scope, rawKey, working);
+        }
+      }
+      return wentOffline;
+    } finally {
+      isReplaying = false;
+      if (epoch === requestEpoch) {
+        setState({ replayingQueue: false });
+      }
+    }
+  }
+
+  interface OptimisticRollbackSnapshot {
+    readonly session: SessionView;
+    readonly questItems: readonly DecryptedQuestItem[];
+    readonly rewardItems: readonly DecryptedRewardItem[];
+    readonly redemptionItems: readonly DecryptedRedemptionItem[];
+    readonly activityItems: readonly DecryptedActivityItem[];
+  }
+
+  async function executeOptimisticMutation<TResponse>(options: {
+    readonly payload: OfflineMutationPayload;
+    readonly summary: string;
+    readonly fallbackError: string;
+    readonly sendOnline: () => Promise<TResponse>;
+    readonly onOnlineSuccess: (
+      response: TResponse,
+      rollback: OptimisticRollbackSnapshot,
+      rawKey: Uint8Array,
+      profile: HouseholdProfile,
+      epoch: number,
+    ) => Promise<void>;
+  }): Promise<boolean> {
+    if (state.member === null || state.session?.kind !== "ready" || currentRawKey === null) {
+      return false;
+    }
+    const member = state.member;
+    const rawKey = currentRawKey;
+    const scope = keyScopeFor(member);
+    const profile = state.session.profile;
+    const now = nowFn();
+    const baseWorkspace: OptimisticWorkspaceState = {
+      household: state.session.household,
+      questItems: state.questItems,
+      rewardItems: state.rewardItems,
+      redemptionItems: state.redemptionItems,
+      activityItems: state.activityItems,
+    };
+    const optimistic = applyOptimisticMutation(baseWorkspace, options.payload, now);
+    const queuedItem: QueuedOfflineMutation = {
+      id: deps.createId(),
+      createdAt: now,
+      summary: options.summary,
+      payload: options.payload,
+      status: "pending",
+      errorMessage: null,
+    };
+
+    if (state.isOffline || !deps.onlineStatus.isOnline()) {
+      setState({
+        errorMessage: null,
+        isOffline: true,
+        session: { kind: "ready", household: optimistic.household, profile },
+        questItems: optimistic.questItems,
+        rewardItems: optimistic.rewardItems,
+        redemptionItems: optimistic.redemptionItems,
+        activityItems: optimistic.activityItems,
+      });
+      await persistQueue(scope, rawKey, [...offlineMutations, queuedItem]);
+      await persistOfflineCache();
+      return true;
+    }
+
+    const epoch = nextEpoch();
+    const rollback: OptimisticRollbackSnapshot = {
+      session: state.session,
+      questItems: state.questItems,
+      rewardItems: state.rewardItems,
+      redemptionItems: state.redemptionItems,
+      activityItems: state.activityItems,
+    };
+    setState({
+      busy: true,
+      errorMessage: null,
+      session: { kind: "ready", household: optimistic.household, profile },
+      questItems: optimistic.questItems,
+      rewardItems: optimistic.rewardItems,
+      redemptionItems: optimistic.redemptionItems,
+      activityItems: optimistic.activityItems,
+    });
+    try {
+      let response: TResponse;
+      try {
+        response = await options.sendOnline();
+      } catch (error) {
+        if (isNetworkError(error)) {
+          await persistQueue(scope, rawKey, [...offlineMutations, queuedItem]);
+          setState({ isOffline: true, liveConnected: false });
+          await persistOfflineCache();
+          return true;
+        }
+        setState({
+          ...rollback,
+          errorMessage: errorText(error, options.fallbackError),
+        });
+        return false;
+      }
+
+      await options.onOnlineSuccess(response, rollback, rawKey, profile, epoch);
+      return true;
+    } finally {
+      setState({ busy: false });
     }
   }
 
@@ -310,15 +560,18 @@ export function createAppController(deps: AppControllerDeps): AppController {
     if (lastMember === null) {
       return false;
     }
-    const rawKey = await deps.keyStore.loadKey(keyScopeFor(lastMember));
+    const scope = keyScopeFor(lastMember);
+    const rawKey = await deps.keyStore.loadKey(scope);
     if (rawKey === null) {
       return false;
     }
-    const snapshot = await deps.offlineCache.load(keyScopeFor(lastMember), rawKey);
+    const snapshot = await deps.offlineCache.load(scope, rawKey);
     if (snapshot === null) {
       return false;
     }
+    const queued = await deps.offlineQueue.load(scope, rawKey);
     currentRawKey = rawKey;
+    setQueueState(queued);
     setState({
       member: snapshot.member,
       session: {
@@ -391,6 +644,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
 
     if (!syncDto.initialized) {
       currentRawKey = null;
+      setQueueState([]);
       setState({
         member,
         session: { kind: "uninitialized" },
@@ -406,6 +660,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
     }
     if (storedKey === null) {
       currentRawKey = null;
+      setQueueState([]);
       setState({
         member,
         session: { kind: "needs_pairing", household: syncDto.household },
@@ -421,6 +676,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
     }
     if (fingerprint !== syncDto.household.keyFingerprint) {
       currentRawKey = null;
+      setQueueState([]);
       setState({
         member,
         session: { kind: "needs_pairing", household: syncDto.household },
@@ -428,6 +684,41 @@ export function createAppController(deps: AppControllerDeps): AppController {
         ...(options.clearCollectionsWhenNotReady ? EMPTY_COLLECTIONS : {}),
       });
       return;
+    }
+
+    const queued = await deps.offlineQueue.load(keyScopeFor(member), storedKey);
+    if (epoch !== requestEpoch) {
+      return;
+    }
+    setQueueState(queued);
+
+    let effectiveSyncDto = syncDto;
+    let wentOffline = false;
+    if (queued.some((item) => item.status === "pending")) {
+      wentOffline = await replayOfflineQueue(member, storedKey, epoch);
+      if (epoch !== requestEpoch) {
+        return;
+      }
+      if (!wentOffline) {
+        try {
+          const refreshed = await deps.api.syncWorkspace({
+            includeInactiveRewards: true,
+            activityLimit: DEFAULT_ACTIVITY_LIMIT,
+          });
+          if (epoch !== requestEpoch) {
+            return;
+          }
+          if (refreshed.initialized) {
+            effectiveSyncDto = refreshed;
+          }
+        } catch (error) {
+          if (isNetworkError(error)) {
+            wentOffline = true;
+          } else {
+            throw error;
+          }
+        }
+      }
     }
 
     setState({
@@ -439,22 +730,45 @@ export function createAppController(deps: AppControllerDeps): AppController {
     });
     try {
       const [profile, collections] = await Promise.all([
-        codec.decryptProfile(storedKey, syncDto.household.encryptedProfile),
-        decryptSyncCollections(storedKey, syncDto, member.slot === syncDto.household.assignerSlot),
+        codec.decryptProfile(storedKey, effectiveSyncDto.household.encryptedProfile),
+        decryptSyncCollections(
+          storedKey,
+          effectiveSyncDto,
+          member.slot === effectiveSyncDto.household.assignerSlot,
+        ),
       ]);
       if (epoch !== requestEpoch) {
         return;
       }
+      const baseWorkspace: OptimisticWorkspaceState = {
+        household: effectiveSyncDto.household,
+        questItems: collections.questItems,
+        rewardItems: collections.rewardItems,
+        redemptionItems: collections.redemptionItems,
+        activityItems: collections.activityItems,
+      };
+      const overlaid: OptimisticWorkspaceState =
+        wentOffline && offlineMutations.some((item) => item.status === "pending")
+          ? applyPendingMutations(baseWorkspace, offlineMutations)
+          : baseWorkspace;
+
       currentRawKey = storedKey;
       setState({
         member,
         session: {
           kind: "ready",
-          household: syncDto.household,
+          household: overlaid.household,
           profile,
         },
-        isOffline: false,
-        ...collections,
+        isOffline: wentOffline,
+        liveConnected: wentOffline ? false : state.liveConnected,
+        questItems: overlaid.questItems,
+        ruleItems: collections.ruleItems,
+        makeupItems: collections.makeupItems,
+        rewardItems: overlaid.rewardItems,
+        redemptionItems: overlaid.redemptionItems,
+        activityItems: overlaid.activityItems,
+        activityHasMore: collections.activityHasMore,
       });
       await persistOfflineCache();
     } finally {
@@ -467,6 +781,18 @@ export function createAppController(deps: AppControllerDeps): AppController {
           loadingActivity: false,
         });
       }
+    }
+  }
+
+  async function syncWorkspaceOrPersistCache(
+    rawKey: Uint8Array,
+    assignerSlot: MemberSlot,
+    epoch: number,
+  ): Promise<void> {
+    try {
+      await syncWorkspaceData(rawKey, currentMemberIsAssigner(assignerSlot), epoch);
+    } catch (_syncError) {
+      await persistOfflineCache();
     }
   }
 
@@ -649,6 +975,61 @@ export function createAppController(deps: AppControllerDeps): AppController {
 
     clearError(): void {
       setState({ errorMessage: null });
+    },
+
+    async retrySyncConflict(id: string): Promise<void> {
+      if (state.member === null || state.session?.kind !== "ready" || currentRawKey === null) {
+        return;
+      }
+      const target = offlineMutations.find((item) => item.id === id && item.status === "failed");
+      if (target === undefined) {
+        return;
+      }
+      const member = state.member;
+      const rawKey = currentRawKey;
+      const scope = keyScopeFor(member);
+      const updatedQueue: readonly QueuedOfflineMutation[] = offlineMutations.map((item) =>
+        item.id === id ? { ...item, status: "pending", errorMessage: null } : item,
+      );
+      await persistQueue(scope, rawKey, updatedQueue);
+      if (!deps.onlineStatus.isOnline()) {
+        setState({ isOffline: true, liveConnected: false });
+        return;
+      }
+      const epoch = nextEpoch();
+      const wentOffline = await replayOfflineQueue(member, rawKey, epoch);
+      if (epoch !== requestEpoch) {
+        return;
+      }
+      if (wentOffline) {
+        setState({ isOffline: true, liveConnected: false });
+        return;
+      }
+      try {
+        await syncWorkspaceData(
+          rawKey,
+          currentMemberIsAssigner(state.session.household.assignerSlot),
+          epoch,
+        );
+      } catch (_error) {
+        if (epoch === requestEpoch) {
+          setState({ isOffline: !deps.onlineStatus.isOnline() });
+        }
+      }
+    },
+
+    async dismissSyncConflict(id: string): Promise<void> {
+      if (state.member === null || currentRawKey === null) {
+        return;
+      }
+      const remaining = offlineMutations.filter((item) => item.id !== id);
+      await persistQueue(keyScopeFor(state.member), currentRawKey, remaining);
+    },
+
+    async clearCacheAndReload(): Promise<void> {
+      const targetMember = state.member ?? deps.offlineCache.loadLastMember();
+      const scope = targetMember !== null ? keyScopeFor(targetMember) : "household-key";
+      await deps.cacheMaintenance.clearAppCachesAndReload(scope);
     },
 
     getRecoveryKey(): string | null {
@@ -902,13 +1283,13 @@ export function createAppController(deps: AppControllerDeps): AppController {
       readonly amount: number;
       readonly note: string;
     }): Promise<boolean> {
-      if (state.session?.kind !== "ready" || currentRawKey === null) {
+      if (state.member === null || state.session?.kind !== "ready" || currentRawKey === null) {
         return false;
       }
-      nextEpoch();
       const rawKey = currentRawKey;
       const profile = state.session.profile;
-      setState({ busy: true, errorMessage: null });
+      const actorSlot = state.member.slot;
+      let payload: Extract<OfflineMutationPayload, { readonly kind: "adjust_points" }>;
       try {
         const amount = validatePositivePointAmount(input.amount);
         const entryId = deps.createId();
@@ -917,31 +1298,50 @@ export function createAppController(deps: AppControllerDeps): AppController {
           activityMetaAad(entryId),
           input.note,
         );
-        const response = await deps.api.adjustPoints({
-          kind: input.kind,
+        payload = {
+          kind: "adjust_points",
+          idempotencyKey: deps.createId(),
+          adjustmentKind: input.kind,
           amount,
           entryId,
           encryptedMeta: envelope,
-          idempotencyKey: deps.createId(),
-        });
-        setState({
-          session: { kind: "ready", household: response.household, profile },
-          activityItems: [{ entry: response.entry, note }, ...state.activityItems],
-        });
-        await persistOfflineCache();
-        const sign = input.kind === "bonus" ? "+" : "-";
-        push.sendBestEffort(rawKey, "points_adjusted", {
-          title: `${profile.currencyEmoji} ${sign}${amount} ${profile.currencyName}`,
-          body: note ?? "Balance updated",
-          url: "/",
-        });
-        return true;
+          note,
+          actorSlot,
+        };
       } catch (error) {
         setState({ errorMessage: errorText(error, "Failed to adjust points.") });
         return false;
-      } finally {
-        setState({ busy: false });
       }
+
+      return executeOptimisticMutation({
+        payload,
+        summary: formatMutationSummary(payload, profile.currencyName),
+        fallbackError: "Failed to adjust points.",
+        sendOnline: () =>
+          deps.api.adjustPoints({
+            kind: payload.adjustmentKind,
+            amount: payload.amount,
+            entryId: payload.entryId,
+            encryptedMeta: payload.encryptedMeta,
+            idempotencyKey: payload.idempotencyKey,
+          }),
+        async onOnlineSuccess(response, rollback, key, currentProfile): Promise<void> {
+          setState({
+            session: { kind: "ready", household: response.household, profile: currentProfile },
+            activityItems: [
+              { entry: response.entry, note: payload.note },
+              ...rollback.activityItems,
+            ],
+          });
+          await persistOfflineCache();
+          const sign = payload.adjustmentKind === "bonus" ? "+" : "-";
+          push.sendBestEffort(key, "points_adjusted", {
+            title: `${currentProfile.currencyEmoji} ${sign}${payload.amount} ${currentProfile.currencyName}`,
+            body: payload.note ?? "Balance updated",
+            url: "/",
+          });
+        },
+      });
     },
 
     async swapRoles(balanceMode: RoleSwapBalanceMode): Promise<boolean> {
@@ -1140,13 +1540,13 @@ export function createAppController(deps: AppControllerDeps): AppController {
     },
 
     async completeQuest(item: DecryptedQuestItem, rawNote: string): Promise<boolean> {
-      if (state.session?.kind !== "ready" || currentRawKey === null) {
+      if (state.member === null || state.session?.kind !== "ready" || currentRawKey === null) {
         return false;
       }
-      const epoch = nextEpoch();
       const rawKey = currentRawKey;
       const profile = state.session.profile;
-      setState({ busy: true, errorMessage: null });
+      const actorSlot = state.member.slot;
+      let payload: Extract<OfflineMutationPayload, { readonly kind: "complete_quest" }>;
       try {
         const entryId = deps.createId();
         const submissionId = deps.createId();
@@ -1163,45 +1563,62 @@ export function createAppController(deps: AppControllerDeps): AppController {
           activityMetaAad(entryId),
           { note: activityNote },
         );
-        const response = await deps.api.completeQuest(item.quest.id, {
+        payload = {
+          kind: "complete_quest",
+          idempotencyKey: deps.createId(),
+          questId: item.quest.id,
+          questTitle: item.payload.title,
+          points: item.quest.points,
+          requiresApproval: item.quest.requiresApproval,
           entryId,
           submissionId,
           encryptedNote,
           encryptedActivityMeta,
-          idempotencyKey: deps.createId(),
-        });
-        setState({
-          session: { kind: "ready", household: response.household, profile },
-        });
-        if (item.quest.requiresApproval) {
-          push.sendBestEffort(rawKey, "quest_submitted", {
-            title: "Quest Waiting for Approval",
-            body: `${item.payload.title} (+${item.quest.points} ${profile.currencyName})`,
-            url: "/",
-          });
-        }
-        await syncWorkspaceData(
-          rawKey,
-          currentMemberIsAssigner(response.household.assignerSlot),
-          epoch,
-        );
-        return true;
+          pendingNote: note,
+          activityNote,
+          actorSlot,
+        };
       } catch (error) {
         setState({ errorMessage: errorText(error, "Quest action failed.") });
         return false;
-      } finally {
-        setState({ busy: false });
       }
+
+      return executeOptimisticMutation({
+        payload,
+        summary: formatMutationSummary(payload, profile.currencyName),
+        fallbackError: "Quest action failed.",
+        sendOnline: () =>
+          deps.api.completeQuest(payload.questId, {
+            entryId: payload.entryId,
+            submissionId: payload.submissionId,
+            encryptedNote: payload.encryptedNote,
+            encryptedActivityMeta: payload.encryptedActivityMeta,
+            idempotencyKey: payload.idempotencyKey,
+          }),
+        async onOnlineSuccess(response, _rollback, key, currentProfile, epoch): Promise<void> {
+          setState({
+            session: { kind: "ready", household: response.household, profile: currentProfile },
+          });
+          if (payload.requiresApproval) {
+            push.sendBestEffort(key, "quest_submitted", {
+              title: "Quest Waiting for Approval",
+              body: `${payload.questTitle} (+${payload.points} ${currentProfile.currencyName})`,
+              url: "/",
+            });
+          }
+          await syncWorkspaceOrPersistCache(key, response.household.assignerSlot, epoch);
+        },
+      });
     },
 
     async approveQuest(item: DecryptedQuestItem, rawApprovalNote = ""): Promise<boolean> {
-      if (state.session?.kind !== "ready" || currentRawKey === null) {
+      if (state.member === null || state.session?.kind !== "ready" || currentRawKey === null) {
         return false;
       }
-      const epoch = nextEpoch();
       const rawKey = currentRawKey;
       const profile = state.session.profile;
-      setState({ busy: true, errorMessage: null });
+      const actorSlot = state.member.slot;
+      let payload: Extract<OfflineMutationPayload, { readonly kind: "approve_quest" }>;
       try {
         const entryId = deps.createId();
         const { note: approvalNote, envelope: encryptedApprovalNote } =
@@ -1221,32 +1638,47 @@ export function createAppController(deps: AppControllerDeps): AppController {
           activityMetaAad(entryId),
           { note: activityNote },
         );
-        const response = await deps.api.approveQuest(item.quest.id, {
+        payload = {
+          kind: "approve_quest",
+          idempotencyKey: deps.createId(),
+          questId: item.quest.id,
+          questTitle: item.payload.title,
+          points: item.quest.points,
           entryId,
           encryptedApprovalNote,
           encryptedActivityMeta,
-          idempotencyKey: deps.createId(),
-        });
-        setState({
-          session: { kind: "ready", household: response.household, profile },
-        });
-        push.sendBestEffort(rawKey, "quest_approved", {
-          title: `${profile.currencyEmoji} +${item.quest.points} ${profile.currencyName}`,
-          body: approvalNote ?? `Approved: ${item.payload.title}`,
-          url: "/",
-        });
-        await syncWorkspaceData(
-          rawKey,
-          currentMemberIsAssigner(response.household.assignerSlot),
-          epoch,
-        );
-        return true;
+          approvalNote,
+          activityNote,
+          actorSlot,
+        };
       } catch (error) {
         setState({ errorMessage: errorText(error, "Failed to approve quest.") });
         return false;
-      } finally {
-        setState({ busy: false });
       }
+
+      return executeOptimisticMutation({
+        payload,
+        summary: formatMutationSummary(payload, profile.currencyName),
+        fallbackError: "Failed to approve quest.",
+        sendOnline: () =>
+          deps.api.approveQuest(payload.questId, {
+            entryId: payload.entryId,
+            encryptedApprovalNote: payload.encryptedApprovalNote,
+            encryptedActivityMeta: payload.encryptedActivityMeta,
+            idempotencyKey: payload.idempotencyKey,
+          }),
+        async onOnlineSuccess(response, _rollback, key, currentProfile, epoch): Promise<void> {
+          setState({
+            session: { kind: "ready", household: response.household, profile: currentProfile },
+          });
+          push.sendBestEffort(key, "quest_approved", {
+            title: `${currentProfile.currencyEmoji} +${payload.points} ${currentProfile.currencyName}`,
+            body: payload.approvalNote ?? `Approved: ${payload.questTitle}`,
+            url: "/",
+          });
+          await syncWorkspaceOrPersistCache(key, response.household.assignerSlot, epoch);
+        },
+      });
     },
 
     async rejectQuest(item: DecryptedQuestItem, rawNote: string): Promise<boolean> {
@@ -1392,6 +1824,30 @@ export function createAppController(deps: AppControllerDeps): AppController {
       if (state.session?.kind !== "ready" || currentRawKey === null) {
         return false;
       }
+      if (!input.createMakeup) {
+        let combinedNote: string;
+        try {
+          const validatedNote = validateOptionalNote(input.note);
+          combinedNote =
+            validatedNote !== null
+              ? `${item.payload.title} — ${validatedNote}`
+              : item.payload.title;
+        } catch (error) {
+          setState({ errorMessage: errorText(error, "Failed to record rule slip.") });
+          return false;
+        }
+        return this.adjustPoints({
+          kind: "deduction",
+          amount: input.amount,
+          note: combinedNote,
+        });
+      }
+      if (state.isOffline || !deps.onlineStatus.isOnline()) {
+        setState({
+          errorMessage: "Assigning a Make-Up task requires an internet connection.",
+        });
+        return false;
+      }
       const epoch = nextEpoch();
       const rawKey = currentRawKey;
       const profile = state.session.profile;
@@ -1399,12 +1855,11 @@ export function createAppController(deps: AppControllerDeps): AppController {
       try {
         const amount = validatePositivePointAmount(input.amount);
         const validatedNote = validateOptionalNote(input.note);
-        const makeupPayload = input.createMakeup
-          ? validateMakeupPayload({ title: input.makeupTitle, detail: input.makeupDetail })
-          : null;
-        const makeupPointsRestored = input.createMakeup
-          ? validatePointsRestored(input.makeupPointsRestored)
-          : 0;
+        const makeupPayload = validateMakeupPayload({
+          title: input.makeupTitle,
+          detail: input.makeupDetail,
+        });
+        const makeupPointsRestored = validatePointsRestored(input.makeupPointsRestored);
 
         const entryId = deps.createId();
         const combinedNote =
@@ -1420,24 +1875,20 @@ export function createAppController(deps: AppControllerDeps): AppController {
           idempotencyKey: deps.createId(),
         });
 
-        let latestVersion = adjustResponse.household.version;
-        if (makeupPayload !== null) {
-          const makeupId = deps.createId();
-          const encryptedMakeupPayload = await deps.cipher.encryptJson(
-            rawKey,
-            makeupPayloadAad(makeupId),
-            makeupPayload,
-          );
-          const created = await deps.api.createMakeup({
-            id: makeupId,
-            ruleId: item.rule.id,
-            encryptedPayload: encryptedMakeupPayload,
-            pointsRestored: makeupPointsRestored,
-          });
-          latestVersion = created.version;
-        }
+        const makeupId = deps.createId();
+        const encryptedMakeupPayload = await deps.cipher.encryptJson(
+          rawKey,
+          makeupPayloadAad(makeupId),
+          makeupPayload,
+        );
+        const created = await deps.api.createMakeup({
+          id: makeupId,
+          ruleId: item.rule.id,
+          encryptedPayload: encryptedMakeupPayload,
+          pointsRestored: makeupPointsRestored,
+        });
 
-        const nextHousehold = { ...adjustResponse.household, version: latestVersion };
+        const nextHousehold = { ...adjustResponse.household, version: created.version };
         setState({
           session: { kind: "ready", household: nextHousehold, profile },
         });
@@ -1688,13 +2139,13 @@ export function createAppController(deps: AppControllerDeps): AppController {
     },
 
     async redeemReward(item: DecryptedRewardItem): Promise<boolean> {
-      if (state.session?.kind !== "ready" || currentRawKey === null) {
+      if (state.member === null || state.session?.kind !== "ready" || currentRawKey === null) {
         return false;
       }
-      const epoch = nextEpoch();
       const rawKey = currentRawKey;
       const profile = state.session.profile;
-      setState({ busy: true, errorMessage: null });
+      const actorSlot = state.member.slot;
+      let payload: Extract<OfflineMutationPayload, { readonly kind: "redeem_reward" }>;
       try {
         const redemptionId = deps.createId();
         const entryId = deps.createId();
@@ -1708,33 +2159,47 @@ export function createAppController(deps: AppControllerDeps): AppController {
           activityMetaAad(entryId),
           { note: item.payload.title },
         );
-        const response = await deps.api.redeemReward(item.reward.id, {
+        payload = {
+          kind: "redeem_reward",
+          idempotencyKey: deps.createId(),
+          rewardId: item.reward.id,
+          cost: item.reward.cost,
           redemptionId,
           entryId,
           encryptedSnapshot,
           encryptedActivityMeta,
-          idempotencyKey: deps.createId(),
-        });
-        setState({
-          session: { kind: "ready", household: response.household, profile },
-        });
-        push.sendBestEffort(rawKey, "reward_redeemed", {
-          title: "Reward Redeemed",
-          body: `${item.payload.title} (-${item.reward.cost} ${profile.currencyName})`,
-          url: "/",
-        });
-        await syncWorkspaceData(
-          rawKey,
-          currentMemberIsAssigner(response.household.assignerSlot),
-          epoch,
-        );
-        return true;
+          rewardSnapshot: item.payload,
+          actorSlot,
+        };
       } catch (error) {
         setState({ errorMessage: errorText(error, "Failed to redeem reward.") });
         return false;
-      } finally {
-        setState({ busy: false });
       }
+
+      return executeOptimisticMutation({
+        payload,
+        summary: formatMutationSummary(payload, profile.currencyName),
+        fallbackError: "Failed to redeem reward.",
+        sendOnline: () =>
+          deps.api.redeemReward(payload.rewardId, {
+            redemptionId: payload.redemptionId,
+            entryId: payload.entryId,
+            encryptedSnapshot: payload.encryptedSnapshot,
+            encryptedActivityMeta: payload.encryptedActivityMeta,
+            idempotencyKey: payload.idempotencyKey,
+          }),
+        async onOnlineSuccess(response, _rollback, key, currentProfile, epoch): Promise<void> {
+          setState({
+            session: { kind: "ready", household: response.household, profile: currentProfile },
+          });
+          push.sendBestEffort(key, "reward_redeemed", {
+            title: "Reward Redeemed",
+            body: `${payload.rewardSnapshot.title} (-${payload.cost} ${currentProfile.currencyName})`,
+            url: "/",
+          });
+          await syncWorkspaceOrPersistCache(key, response.household.assignerSlot, epoch);
+        },
+      });
     },
 
     async fulfillRedemption(item: DecryptedRedemptionItem, rawNote: string): Promise<boolean> {
