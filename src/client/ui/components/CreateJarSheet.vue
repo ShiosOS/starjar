@@ -134,11 +134,11 @@ function handleSubmit(): void {
 <template>
   <AppSheet
     :open="open"
-    :title="created ? 'Jar Ready to Link' : 'New Jar'"
+    :title="created ? 'Jar ready to link' : 'New Jar'"
     :description="
       created
-        ? 'Share this QR code or Backup Code with the other device to unlock this Jar.'
-        : 'Pick who earns points, customize labels, and start fresh or copy from another Jar.'
+        ? 'Share this QR code or backup code with the other device to unlock this Jar.'
+        : 'Choose who earns points, set labels, and start fresh or copy from another Jar.'
     "
     @update:open="emit('update:open', $event)"
   >
@@ -172,7 +172,7 @@ function handleSubmit(): void {
             ]"
             @click="earnerMode = 'existing'"
           >
-            Existing Person
+            Existing person
           </button>
           <button
             type="button"
@@ -184,7 +184,7 @@ function handleSubmit(): void {
             ]"
             @click="earnerMode = 'email'"
           >
-            Invite by Email
+            Invite by email
           </button>
         </div>
 
@@ -212,7 +212,7 @@ function handleSubmit(): void {
           id="create-jar-earner-email"
           v-model="earnerEmail"
           data-testid="create-jar-earner-email"
-          label="Earner Email"
+          label="Earner email"
           type="email"
           placeholder="alex@example.com"
           :maxlength="254"
@@ -244,7 +244,7 @@ function handleSubmit(): void {
       <div class="space-y-2 border-t border-border pt-3">
         <span class="flex items-center gap-1.5 text-xs font-semibold text-ink">
           <Sparkles class="h-3.5 w-3.5 text-warning" />
-          Names, Roles &amp; Points
+          Names, roles, and points
         </span>
         <HouseholdProfileFields v-model="profileDraft" id-prefix="create-jar" :disabled="busy" />
       </div>
@@ -256,7 +256,7 @@ function handleSubmit(): void {
       >
         <div class="flex items-center gap-1.5 text-xs font-semibold text-ink">
           <Copy class="h-3.5 w-3.5 text-accent" />
-          <span>Copy from Existing Jar</span>
+          <span>Copy from existing Jar</span>
         </div>
         <select
           id="copy-from-jar-select"
@@ -291,7 +291,7 @@ function handleSubmit(): void {
               :disabled="busy"
               class="h-4 w-4 accent-accent"
             />
-            <span>House Rules</span>
+            <span>House rules</span>
           </label>
           <label class="inline-flex items-center gap-1.5">
             <input

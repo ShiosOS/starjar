@@ -42,7 +42,7 @@ onMounted(() => {
     <div class="flex items-center justify-between gap-2">
       <div class="flex items-center gap-2">
         <KeyRound class="h-4 w-4 text-warning" />
-        <h2 class="text-sm font-semibold text-ink">Link Device &amp; Backup Code</h2>
+        <h2 class="text-sm font-semibold text-ink">Link device and backup code</h2>
       </div>
       <AppButton variant="ghost" size="sm" aria-label="Close backup code" @click="emit('close')">
         <X class="h-4 w-4" />
@@ -50,7 +50,7 @@ onMounted(() => {
     </div>
 
     <p class="text-xs leading-relaxed text-ink-subtle">
-      Scan this QR code on another device, or keep the Backup Code in a password manager. Your
+      Scan this QR code on another device, or store this backup code in a password manager. Your
       private key stays only on your devices.
     </p>
 
@@ -72,7 +72,7 @@ onMounted(() => {
     </div>
 
     <div class="rounded-2xl border border-border bg-surface p-3">
-      <p class="text-xs font-medium text-ink-subtle">Backup Code</p>
+      <p class="text-xs font-medium text-ink-subtle">Backup code</p>
       <p
         data-testid="recovery-key-value"
         class="mt-1.5 font-mono text-xs leading-relaxed break-all text-ink select-all"
@@ -84,7 +84,7 @@ onMounted(() => {
     <AppButton variant="secondary" block @click="copyRecoveryKey">
       <Check v-if="copied" class="mr-2 h-4 w-4" />
       <Copy v-else class="mr-2 h-4 w-4" />
-      {{ copied ? "Copied Backup Code" : "Copy Backup Code" }}
+      {{ copied ? "Backup code copied" : "Copy backup code" }}
     </AppButton>
   </AppCard>
 </template>

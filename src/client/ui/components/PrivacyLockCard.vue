@@ -45,13 +45,13 @@ function submitPin(): void {
     <div class="flex items-center justify-between gap-2">
       <div class="flex items-center gap-2">
         <Lock class="h-4 w-4 text-accent" />
-        <h3 class="text-sm font-semibold text-ink">On-Device Privacy Lock</h3>
+        <h3 class="text-sm font-semibold text-ink">On-device privacy lock</h3>
       </div>
       <span
         v-if="config.pinEnabled"
         class="rounded-full bg-positive-soft px-2.5 py-0.5 text-xs font-medium text-positive"
       >
-        PIN Active
+        PIN active
       </span>
       <span
         v-else
@@ -69,14 +69,14 @@ function submitPin(): void {
       <div class="flex items-center gap-2">
         <EyeOff class="h-4 w-4 text-warning" />
         <div>
-          <p class="text-xs font-semibold text-ink">Blur Screen on App Switch</p>
-          <p class="text-[11px] text-ink-subtle">Hides content when backgrounded</p>
+          <p class="text-xs font-semibold text-ink">Blur screen on app switch</p>
+          <p class="text-[11px] text-ink-subtle">Hides the screen when you switch apps</p>
         </div>
       </div>
       <button
         type="button"
         role="switch"
-        aria-label="Toggle Background Blur"
+        aria-label="Toggle background blur"
         :aria-checked="config.blurOnBackground"
         :disabled="busy"
         :class="[
@@ -101,7 +101,7 @@ function submitPin(): void {
         type="password"
         inputmode="numeric"
         autocomplete="off"
-        :label="config.pinEnabled ? 'Change 4-Digit PIN' : 'Set 4-Digit PIN'"
+        :label="config.pinEnabled ? 'Change 4-digit PIN' : 'Set 4-digit PIN'"
         placeholder="••••"
         :maxlength="4"
         :disabled="busy"
@@ -116,7 +116,7 @@ function submitPin(): void {
       <div class="flex flex-wrap gap-2">
         <AppButton type="submit" size="sm" :disabled="busy || pinDraft.length !== 4">
           <ShieldCheck class="mr-1.5 h-3.5 w-3.5" />
-          {{ config.pinEnabled ? "Update PIN" : "Enable 4-Digit PIN" }}
+          {{ config.pinEnabled ? "Update PIN" : "Enable 4-digit PIN" }}
         </AppButton>
 
         <AppButton
@@ -128,7 +128,7 @@ function submitPin(): void {
           @click="emit('lockNow')"
         >
           <Lock class="mr-1.5 h-3.5 w-3.5" />
-          Lock Now
+          Lock now
         </AppButton>
 
         <AppButton

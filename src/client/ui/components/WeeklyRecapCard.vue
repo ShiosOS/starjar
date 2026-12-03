@@ -15,7 +15,7 @@ defineProps<{
     <div class="flex items-center justify-between gap-2">
       <div class="flex items-center gap-2">
         <CalendarDays class="h-4 w-4 text-accent" />
-        <h2 class="text-sm font-semibold text-ink">This Week</h2>
+        <h2 class="text-sm font-semibold text-ink">This week</h2>
       </div>
       <span class="text-xs text-ink-subtle">Last {{ recap.windowDays }} days</span>
     </div>
@@ -57,7 +57,7 @@ defineProps<{
       <div class="rounded-2xl border border-border bg-surface px-3 py-2.5">
         <p class="flex items-center gap-1.5 text-xs text-ink-subtle">
           <Gift class="h-3.5 w-3.5 text-accent" />
-          <span>Rewards enjoyed</span>
+          <span>Rewards redeemed</span>
         </p>
         <p class="mt-1 text-lg font-bold text-ink tabular-nums">
           {{ recap.rewardsEnjoyed }}

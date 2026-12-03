@@ -70,7 +70,7 @@ onUnmounted(() => {
       data-testid="privacy-lock-overlay"
       role="dialog"
       aria-modal="true"
-      aria-label="Starjar Locked"
+      aria-label="Starjar locked"
       class="fixed inset-0 z-[60] flex flex-col items-center justify-center bg-surface/85 px-6 safe-top safe-bottom backdrop-blur-2xl"
     >
       <div
@@ -82,12 +82,12 @@ onUnmounted(() => {
           >
             <Lock class="h-5 w-5" />
           </div>
-          <h2 class="text-base font-semibold text-ink">Starjar Locked</h2>
+          <h2 class="text-base font-semibold text-ink">Starjar locked</h2>
           <p class="text-xs text-ink-subtle">
             {{
               pinRequired
-                ? "Enter your 4-digit on-device PIN to unlock."
-                : "Screen blurred while app was in background."
+                ? "Enter your 4-digit PIN to unlock."
+                : "Screen hidden while Starjar was in the background."
             }}
           </p>
         </div>
@@ -142,7 +142,7 @@ onUnmounted(() => {
 
         <AppButton v-else block @click="emit('dismissBlur')">
           <Eye class="mr-2 h-4 w-4" />
-          Tap to Reveal
+          Reveal
         </AppButton>
       </div>
     </div>

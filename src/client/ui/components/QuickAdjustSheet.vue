@@ -149,14 +149,14 @@ function modeButtonClass(target: PointAdjustmentKind): string {
 </script>
 
 <template>
-  <AppSheet :open="open" title="Bonus / Deduct" @update:open="emit('update:open', $event)">
+  <AppSheet :open="open" title="Bonus or deduct" @update:open="emit('update:open', $event)">
     <div class="space-y-4">
       <div class="space-y-2 rounded-2xl border border-border bg-surface p-3">
         <div class="flex items-center justify-between gap-2">
           <span class="inline-flex items-center gap-1.5 text-xs font-semibold text-ink">
             <Sparkles class="h-3.5 w-3.5 text-accent" />
-            <span>Quick Notes</span>
-            <span class="font-normal text-ink-subtle">&middot; 1-tap</span>
+            <span>Quick notes</span>
+            <span class="font-normal text-ink-subtle">&middot; Instant</span>
           </span>
           <button
             type="button"
@@ -204,7 +204,7 @@ function modeButtonClass(target: PointAdjustmentKind): string {
             </button>
           </div>
         </div>
-        <p v-else class="text-xs text-ink-subtle">No quick notes yet. Tap Edit to add shortcuts.</p>
+        <p v-else class="text-xs text-ink-subtle">No quick notes yet. Select Edit to add one.</p>
 
         <div
           v-if="effectiveEditingPresets"
@@ -251,7 +251,7 @@ function modeButtonClass(target: PointAdjustmentKind): string {
               v-model="newPresetLabel"
               aria-label="Quick note label"
               type="text"
-              placeholder="e.g. Unloaded dishwasher"
+              placeholder="Unloaded dishwasher"
               :maxlength="HOUSEHOLD_PROFILE_LIMITS.quickNoteLabel"
               :disabled="busy || offline"
               class="min-w-0 flex-1 rounded-xl border border-border bg-surface-card px-3 py-1.5 text-base text-ink outline-none placeholder:text-ink-subtle focus:border-accent sm:text-xs"
@@ -329,7 +329,7 @@ function modeButtonClass(target: PointAdjustmentKind): string {
           id="adjust-note"
           v-model="note"
           label="Note"
-          :placeholder="kind === 'bonus' ? 'Helped with dinner!' : 'Forgot chore'"
+          :placeholder="kind === 'bonus' ? 'Helped with dinner' : 'Forgot chore'"
           :maxlength="280"
           :disabled="busy"
         />

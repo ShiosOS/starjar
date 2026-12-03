@@ -36,16 +36,16 @@ export function formatMutationSummary(
     case "adjust_points": {
       const sign = payload.adjustmentKind === "bonus" ? "+" : "-";
       const base = `${sign}${payload.amount} ${currencyName}`;
-      return payload.note !== null ? `${base} — ${payload.note}` : base;
+      return payload.note !== null ? `${base}: ${payload.note}` : base;
     }
     case "complete_quest":
       return payload.requiresApproval
         ? `Submit task: ${payload.questTitle}`
-        : `Complete task: ${payload.questTitle} (+${payload.points} ${currencyName})`;
+        : `Complete task: ${payload.questTitle}, +${payload.points} ${currencyName}`;
     case "approve_quest":
-      return `Approve task: ${payload.questTitle} (+${payload.points} ${currencyName})`;
+      return `Approve task: ${payload.questTitle}, +${payload.points} ${currencyName}`;
     case "redeem_reward":
-      return `Redeem: ${payload.rewardSnapshot.title} (-${payload.cost} ${currencyName})`;
+      return `Redeem reward: ${payload.rewardSnapshot.title}, -${payload.cost} ${currencyName}`;
   }
 }
 

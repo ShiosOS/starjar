@@ -10,16 +10,16 @@ const props = defineProps<{
 const statusLabel = computed(() => {
   if (props.pendingQueueCount > 0) {
     const unit = props.pendingQueueCount === 1 ? "change" : "changes";
-    return `${props.pendingQueueCount} ${unit} queued · Syncs automatically when back online`;
+    return `${props.pendingQueueCount} ${unit} queued · Syncs when you reconnect`;
   }
   if (props.cachedAt !== null) {
     const time = new Date(props.cachedAt).toLocaleTimeString([], {
       hour: "numeric",
       minute: "2-digit",
     });
-    return `Saved at ${time} · Changes made offline will sync when back online`;
+    return `Saved at ${time} · Offline changes sync when you reconnect`;
   }
-  return "Changes made offline will sync when back online";
+  return "Offline changes sync when you reconnect";
 });
 </script>
 
@@ -31,7 +31,7 @@ const statusLabel = computed(() => {
   >
     <WifiOff class="h-4 w-4 shrink-0 text-warning" />
     <div class="min-w-0">
-      <p class="font-semibold">Offline Mode</p>
+      <p class="font-semibold">Offline mode</p>
       <p class="text-[11px] text-ink-muted">{{ statusLabel }}</p>
     </div>
   </div>

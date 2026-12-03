@@ -174,7 +174,7 @@ function submitProfile(): void {
             @click="emit('openRoleSwap')"
           >
             <ArrowLeftRight class="mr-1.5 h-3.5 w-3.5" />
-            Swap Roles
+            Swap roles
           </AppButton>
         </div>
       </AppCard>
@@ -187,7 +187,7 @@ function submitProfile(): void {
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-2">
             <Users class="h-4 w-4 text-accent" />
-            <h3 class="text-sm font-semibold text-ink">Jar Members &amp; Lifecycle</h3>
+            <h3 class="text-sm font-semibold text-ink">Jar members and status</h3>
           </div>
           <span
             v-if="jarSummary.jar.status === 'archived'"
@@ -198,11 +198,11 @@ function submitProfile(): void {
         </div>
         <p class="text-xs leading-relaxed text-ink-subtle">
           <template v-if="coOrganizerCount > 0">
-            {{ coOrganizerCount }} Co-Organizer{{ coOrganizerCount === 1 ? "" : "s" }} helping run
-            this Jar. Manage members, archive, or delete this Jar.
+            {{ coOrganizerCount }} Co-Organizer{{ coOrganizerCount === 1 ? "" : "s" }} in this Jar.
+            Manage members, archive as read-only, or delete it.
           </template>
           <template v-else>
-            Add Co-Organizers to help approve tasks, archive this Jar as read-only, or delete it.
+            Add Co-Organizers, archive this Jar as read-only, or delete it.
           </template>
         </p>
         <AppButton
@@ -220,12 +220,12 @@ function submitProfile(): void {
       <AppCard v-if="isAdmin === true" data-testid="admin-members-card" class="space-y-3">
         <div class="flex items-center gap-2">
           <Shield class="h-4 w-4 text-accent" />
-          <h3 class="text-sm font-semibold text-ink">Household People</h3>
+          <h3 class="text-sm font-semibold text-ink">Household people</h3>
         </div>
         <p class="text-xs leading-relaxed text-ink-subtle">
-          Invite family or household members by email, grant Jar creation access, or revoke access.
+          Invite people by email, manage who can create Jars, or revoke access.
           <span v-if="activeMembersCount !== undefined && activeMembersCount > 0">
-            ({{ activeMembersCount }} active)
+            {{ activeMembersCount }} active.
           </span>
         </p>
         <AppButton
@@ -236,7 +236,7 @@ function submitProfile(): void {
           @click="emit('openAdminMembers')"
         >
           <Shield class="mr-1.5 h-3.5 w-3.5" />
-          Manage People
+          Manage people
         </AppButton>
       </AppCard>
 
@@ -245,13 +245,9 @@ function submitProfile(): void {
           <div class="flex items-center gap-2">
             <Pause class="h-4 w-4 text-warning" />
             <div>
-              <h3 class="text-sm font-semibold text-ink">Pause Mode</h3>
+              <h3 class="text-sm font-semibold text-ink">Pause mode</h3>
               <p class="text-xs text-ink-subtle">
-                {{
-                  isPaused
-                    ? "Streaks are protected while paused"
-                    : "Protect streaks on trips or sick days"
-                }}
+                {{ isPaused ? "Streaks are protected" : "Off" }}
               </p>
             </div>
           </div>
@@ -259,7 +255,7 @@ function submitProfile(): void {
             type="button"
             role="switch"
             data-testid="pause-mode-toggle"
-            aria-label="Toggle Pause Mode"
+            aria-label="Toggle pause mode"
             :aria-checked="isPaused"
             :disabled="editDisabled"
             :class="[
@@ -277,24 +273,22 @@ function submitProfile(): void {
           </button>
         </div>
         <p class="text-xs leading-relaxed text-ink-subtle">
-          Turn Pause Mode on during trips, holidays, or sick days so recurring task streaks stay
-          safe until you are back.
+          Protects recurring task streaks during trips, holidays, or sick days.
         </p>
       </AppCard>
 
       <AppCard class="space-y-3">
         <div class="flex items-center gap-2">
           <KeyRound class="h-4 w-4 text-warning" />
-          <h3 class="text-sm font-semibold text-ink">Add Another Device</h3>
+          <h3 class="text-sm font-semibold text-ink">Add another device</h3>
         </div>
         <p class="text-xs leading-relaxed text-ink-subtle">
-          Show a QR code to link another phone, save your Backup Code, or download a local copy of
-          your household data.
+          Link another device with a QR code, copy your backup code, or export a local backup.
         </p>
         <div class="flex flex-wrap items-center gap-2">
           <AppButton variant="secondary" size="sm" @click="showPairing = !showPairing">
             <KeyRound class="mr-1.5 h-3.5 w-3.5" />
-            {{ showPairing ? "Hide Backup Code" : "Show Pairing QR & Backup Code" }}
+            {{ showPairing ? "Hide backup code" : "Show QR and backup code" }}
           </AppButton>
           <AppButton
             variant="secondary"
@@ -303,7 +297,7 @@ function submitProfile(): void {
             @click="emit('exportData')"
           >
             <Download class="mr-1.5 h-3.5 w-3.5" />
-            Export Data
+            Export data
           </AppButton>
         </div>
       </AppCard>
@@ -349,7 +343,7 @@ function submitProfile(): void {
       >
         <div class="flex items-center gap-2">
           <SlidersHorizontal class="h-4 w-4 text-accent" />
-          <h3 class="text-sm font-semibold text-ink">Household Labels</h3>
+          <h3 class="text-sm font-semibold text-ink">Household labels</h3>
         </div>
 
         <form class="space-y-3" @submit.prevent="submitProfile">
@@ -360,7 +354,7 @@ function submitProfile(): void {
           />
 
           <AppButton type="submit" block :disabled="editDisabled">
-            {{ busy ? "Saving..." : "Save Labels" }}
+            {{ busy ? "Saving..." : "Save labels" }}
           </AppButton>
         </form>
       </AppCard>

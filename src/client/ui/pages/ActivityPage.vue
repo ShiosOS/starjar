@@ -119,7 +119,7 @@ function actorName(entry: ActivityEntry): string {
     return props.currentMemberEmail;
   }
   if (jarMember?.role === "owner") {
-    return `${props.profile.assignerRoleLabel} (Owner)`;
+    return `${props.profile.assignerRoleLabel}, Owner`;
   }
   if (jarMember?.role === "organizer") {
     return `Co-${props.profile.assignerRoleLabel}`;
@@ -130,23 +130,23 @@ function actorName(entry: ActivityEntry): string {
 function titleForType(type: ActivityType): string {
   switch (type) {
     case "bonus_awarded":
-      return "Bonus Awarded";
+      return "Bonus awarded";
     case "points_deducted":
-      return "Points Deducted";
+      return "Points deducted";
     case "quest_completed":
-      return "Task Completed";
+      return "Task completed";
     case "quest_approved":
-      return "Task Approved";
+      return "Task approved";
     case "reward_redeemed":
-      return "Reward Redeemed";
+      return "Reward redeemed";
     case "reward_refunded":
-      return "Reward Refunded";
+      return "Reward refunded";
     case "role_swapped":
-      return "Roles Swapped";
+      return "Roles swapped";
     case "balance_reset":
-      return "Balance Reset";
+      return "Balance reset";
     case "makeup_cleared":
-      return "Make-Up Cleared";
+      return "Make-up cleared";
     default:
       return assertNever(type, "Unhandled activity entry type");
   }
@@ -265,7 +265,7 @@ function formatDelta(type: ActivityType, delta: number): string {
               <p :class="['text-sm font-bold', deltaClass(item.entry.entryType, item.entry.delta)]">
                 {{ formatDelta(item.entry.entryType, item.entry.delta) }}
               </p>
-              <p class="mt-0.5 text-xs text-ink-subtle">Bal {{ item.entry.balanceAfter }}</p>
+              <p class="mt-0.5 text-xs text-ink-subtle">Balance {{ item.entry.balanceAfter }}</p>
             </div>
           </div>
 
@@ -302,7 +302,7 @@ function formatDelta(type: ActivityType, delta: number): string {
         :disabled="loading"
         @click="emit('loadMore')"
       >
-        {{ loading ? "Loading..." : "Load older activity" }}
+        {{ loading ? "Loading..." : "Load older history" }}
       </AppButton>
     </AppCard>
   </div>

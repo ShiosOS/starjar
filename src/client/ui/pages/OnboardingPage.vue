@@ -78,10 +78,10 @@ function roleChoiceClass(slot: MemberSlot): string {
     <AppCard v-if="mode === 'uninitialized'" class="space-y-4">
       <div class="flex items-center gap-2">
         <Sparkles class="h-4 w-4 text-warning" />
-        <h2 class="text-base font-semibold text-ink">Set Up Your Household</h2>
+        <h2 class="text-base font-semibold text-ink">Set up your household</h2>
       </div>
       <p class="text-xs leading-relaxed text-ink-subtle">
-        Pick a preset or customize your names, roles, and points. Everything stays private to your
+        Choose a preset or set your own names, roles, and points. Your data stays private to your
         devices.
       </p>
 
@@ -121,7 +121,7 @@ function roleChoiceClass(slot: MemberSlot): string {
         </p>
 
         <AppButton type="submit" block :disabled="busy">
-          {{ busy ? "Setting Up..." : "Start Household" }}
+          {{ busy ? "Setting up..." : "Start household" }}
         </AppButton>
       </form>
     </AppCard>
@@ -137,10 +137,10 @@ function roleChoiceClass(slot: MemberSlot): string {
       <AppCard class="space-y-4">
         <div class="flex items-center gap-2">
           <KeyRound class="h-4 w-4 text-warning" />
-          <h2 class="text-base font-semibold text-ink">Join Your Household</h2>
+          <h2 class="text-base font-semibold text-ink">Join your household</h2>
         </div>
         <p class="text-xs leading-relaxed text-ink-subtle">
-          Scan the QR code from the other device or paste your Backup Code below.
+          Scan the QR code from the other device or paste your backup code below.
         </p>
 
         <AppButton
@@ -151,14 +151,14 @@ function roleChoiceClass(slot: MemberSlot): string {
           @click="scannerOpen = true"
         >
           <QrCode class="mr-2 h-4 w-4" />
-          Scan QR Code
+          Scan QR code
         </AppButton>
 
         <form class="space-y-3" @submit.prevent="submitPair">
           <AppInput
             id="pair-recovery-key"
             v-model="recoveryInput"
-            label="Backup Code"
+            label="Backup code"
             placeholder="XXXXX-XXXXX-XXXXX-..."
             :maxlength="120"
             :disabled="busy"
@@ -170,7 +170,7 @@ function roleChoiceClass(slot: MemberSlot): string {
           </p>
 
           <AppButton type="submit" block :disabled="busy || recoveryInput.trim().length === 0">
-            {{ busy ? "Unlocking..." : "Join Household" }}
+            {{ busy ? "Joining..." : "Join household" }}
           </AppButton>
         </form>
       </AppCard>

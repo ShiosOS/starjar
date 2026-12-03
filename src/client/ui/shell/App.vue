@@ -663,7 +663,7 @@ onUnmounted(() => {
         >
           <span class="flex items-center gap-2 font-semibold text-warning">
             <Archive class="h-4 w-4 shrink-0" />
-            <span>This Jar is archived &middot; Read-only</span>
+            <span>This Jar is archived and read-only</span>
           </span>
           <AppButton
             v-if="state.activeJarSummary?.role === 'owner' && !state.previewAsEarner"
@@ -708,7 +708,7 @@ onUnmounted(() => {
           <div class="flex items-center gap-2 font-semibold text-danger">
             <AlertTriangle class="h-4 w-4 shrink-0" />
             <span>
-              Couldn't sync {{ state.syncConflicts.length }} offline
+              Could not sync {{ state.syncConflicts.length }} offline
               {{ state.syncConflicts.length === 1 ? "change" : "changes" }}
             </span>
           </div>
@@ -766,7 +766,7 @@ onUnmounted(() => {
 
       <div v-if="state.loading" class="mx-auto w-full max-w-md py-4 md:py-8">
         <AppCard>
-          <p class="text-sm text-ink-muted">Loading your household...</p>
+          <p class="text-sm text-ink-muted">Loading household...</p>
         </AppCard>
       </div>
 
@@ -776,7 +776,7 @@ onUnmounted(() => {
       >
         <AppCard>
           <p class="text-sm text-danger">
-            {{ state.errorMessage ?? "Unable to reach household." }}
+            {{ state.errorMessage ?? "Could not load household." }}
           </p>
         </AppCard>
       </div>
@@ -804,13 +804,13 @@ onUnmounted(() => {
       >
         <AppCard class="space-y-4">
           <div class="space-y-1">
-            <h2 class="text-base font-semibold text-ink">No Jars Yet</h2>
+            <h2 class="text-base font-semibold text-ink">No Jars yet</h2>
             <p class="text-xs leading-relaxed text-ink-subtle">
               <template v-if="canCreateJars">
-                Start your first Jar to begin tracking tasks, rules, and rewards.
+                Create a Jar to track tasks, rules, and rewards.
               </template>
               <template v-else>
-                Ask an Organizer to add you to a Jar and share its QR code or Backup Code.
+                Ask an Organizer to add you to a Jar and share its QR code or backup code.
               </template>
             </p>
           </div>
@@ -833,7 +833,7 @@ onUnmounted(() => {
               :disabled="state.busy || state.isOffline"
               @click="openAdminMembersSheet"
             >
-              Manage People
+              Manage people
             </AppButton>
           </div>
         </AppCard>
@@ -1294,7 +1294,7 @@ onUnmounted(() => {
     </div>
 
     <footer v-if="state.session?.kind !== 'ready'" class="py-4 text-center text-xs text-ink-subtle">
-      Private household points &amp; rewards
+      Private household tasks, rules, and rewards
     </footer>
   </main>
 

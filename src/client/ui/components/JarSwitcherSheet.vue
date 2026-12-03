@@ -119,7 +119,12 @@ function handleSelect(jarId: string): void {
         >
           <span class="flex items-center gap-1.5">
             <Archive class="h-3.5 w-3.5" />
-            Archived ({{ archivedJars.length }})
+            <span>Archived</span>
+            <span
+              class="rounded-full bg-surface px-2 py-0.5 text-[11px] font-semibold tabular-nums"
+            >
+              {{ archivedJars.length }}
+            </span>
           </span>
           <ChevronDown v-if="showArchived" class="h-4 w-4" />
           <ChevronRight v-else class="h-4 w-4" />

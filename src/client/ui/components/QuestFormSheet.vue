@@ -167,14 +167,14 @@ function submitForm(): void {
 <template>
   <AppSheet
     :open="open"
-    :title="editingItem === null ? 'New Task' : 'Edit Task'"
+    :title="editingItem === null ? 'New task' : 'Edit task'"
     @update:open="emit('update:open', $event)"
   >
     <form class="space-y-4" @submit.prevent="submitForm">
       <AppInput
         id="quest-title"
         v-model="title"
-        label="Task Title"
+        label="Task title"
         placeholder="Unload the dishwasher"
         :maxlength="80"
         :disabled="busy"
@@ -215,7 +215,7 @@ function submitForm(): void {
         </div>
         <input
           id="quest-points"
-          aria-label="Task Points"
+          aria-label="Task points"
           type="text"
           inputmode="numeric"
           :value="pointsText"
@@ -285,7 +285,7 @@ function submitForm(): void {
           for="quest-interval-days"
           class="flex items-center justify-between gap-3 rounded-2xl border border-border bg-surface px-3.5 py-2.5 text-xs"
         >
-          <span class="text-ink-muted">Repeat every (days)</span>
+          <span class="text-ink-muted">Repeat interval in days</span>
           <input
             id="quest-interval-days"
             type="text"
@@ -329,7 +329,7 @@ function submitForm(): void {
 
       <div class="space-y-2">
         <AppButton type="submit" variant="primary" block :disabled="!canSubmit">
-          {{ busy ? "Saving..." : editingItem === null ? "Create Task" : "Save Task" }}
+          {{ busy ? "Saving..." : editingItem === null ? "Create task" : "Save task" }}
         </AppButton>
 
         <AppButton
@@ -342,7 +342,7 @@ function submitForm(): void {
           @click="emit('archive', editingItem.quest.id)"
         >
           <Archive class="mr-1.5 h-3.5 w-3.5 text-danger" />
-          <span class="text-danger">Archive Task</span>
+          <span class="text-danger">Archive task</span>
         </AppButton>
       </div>
     </form>

@@ -57,13 +57,13 @@ function submitForm(): void {
 </script>
 
 <template>
-  <AppSheet :open="open" title="New Make-Up Task" @update:open="emit('update:open', $event)">
+  <AppSheet :open="open" title="New make-up task" @update:open="emit('update:open', $event)">
     <form class="space-y-4" @submit.prevent="submitForm">
       <AppInput
         id="makeup-title"
         v-model="title"
-        label="Make-Up task"
-        placeholder="e.g. Wipe down the dining table"
+        label="Make-up task"
+        placeholder="Wipe down the dining table"
         :maxlength="80"
         :disabled="busy"
         required
@@ -92,7 +92,7 @@ function submitForm(): void {
           @input="handleNumeric"
         />
         <span class="block text-xs text-ink-subtle">
-          Defaults to 0. Set a number to work off negative balance once signed off.
+          Leave at 0 for a follow-up, or enter points to restore on sign-off.
         </span>
       </label>
 
@@ -101,7 +101,7 @@ function submitForm(): void {
       </p>
 
       <AppButton type="submit" variant="primary" block :disabled="!canSubmit">
-        {{ busy ? "Saving..." : "Assign Make-Up" }}
+        {{ busy ? "Saving..." : "Assign make-up" }}
       </AppButton>
     </form>
   </AppSheet>

@@ -106,7 +106,7 @@ function submitForm(): void {
 <template>
   <AppSheet
     :open="open && item !== null"
-    title="Record Rule Slip"
+    title="Record rule slip"
     @update:open="emit('update:open', $event)"
   >
     <form v-if="item !== null" class="space-y-4" @submit.prevent="submitForm">
@@ -154,7 +154,7 @@ function submitForm(): void {
       >
         <span class="flex items-center gap-2 text-xs font-semibold text-ink">
           <ListChecks class="h-4 w-4 text-accent" />
-          Assign a Make-Up task
+          Assign a make-up task
         </span>
         <span
           :class="[
@@ -174,8 +174,8 @@ function submitForm(): void {
         <AppInput
           id="slip-makeup-title"
           v-model="makeupTitle"
-          label="Make-Up task"
-          placeholder="e.g. Put shoes away neatly"
+          label="Make-up task"
+          placeholder="Put shoes away neatly"
           :maxlength="80"
           :disabled="busy"
           required
@@ -204,8 +204,8 @@ function submitForm(): void {
             @input="handleRestoredInput"
           />
           <span class="block text-xs text-ink-subtle">
-            Leave at 0 for a simple follow-up, or restore {{ profile.currencyName.toLowerCase() }}
-            when completed.
+            Leave at 0 for a follow-up, or enter {{ profile.currencyName.toLowerCase() }} to restore
+            on sign-off.
           </span>
         </label>
       </div>
@@ -220,7 +220,7 @@ function submitForm(): void {
           busy
             ? "Saving..."
             : effectiveCreateMakeup
-              ? `Deduct -${parsedAmount ?? 0} & Assign Make-Up`
+              ? `Deduct -${parsedAmount ?? 0} and assign make-up`
               : `Deduct -${parsedAmount ?? 0} ${profile.currencyName}`
         }}
       </AppButton>

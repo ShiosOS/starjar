@@ -76,15 +76,15 @@ const ADVANCED_TOKEN_FIELDS: readonly {
   readonly label: string;
 }[] = [
   { key: "surface", label: "Background" },
-  { key: "surfaceCard", label: "Card Surface" },
-  { key: "surfaceMuted", label: "Muted Surface" },
-  { key: "ink", label: "Primary Text" },
-  { key: "inkMuted", label: "Secondary Text" },
-  { key: "inkSubtle", label: "Subtle Text" },
+  { key: "surfaceCard", label: "Card surface" },
+  { key: "surfaceMuted", label: "Muted surface" },
+  { key: "ink", label: "Primary text" },
+  { key: "inkMuted", label: "Secondary text" },
+  { key: "inkSubtle", label: "Subtle text" },
   { key: "border", label: "Border" },
   { key: "accent", label: "Accent" },
-  { key: "accentInk", label: "Accent Text" },
-  { key: "accentSoft", label: "Soft Accent" },
+  { key: "accentInk", label: "Accent text" },
+  { key: "accentSoft", label: "Soft accent" },
   { key: "positive", label: "Positive" },
   { key: "danger", label: "Danger" },
   { key: "warning", label: "Warning" },
@@ -101,21 +101,21 @@ const SURFACE_MOOD_OPTIONS: readonly {
   readonly label: string;
 }[] = [
   { mood: "crisp", label: "Crisp" },
-  { mood: "warm_linen", label: "Warm Linen" },
+  { mood: "warm_linen", label: "Warm linen" },
   { mood: "parchment", label: "Parchment" },
   { mood: "velvet", label: "Velvet" },
   { mood: "midnight", label: "Midnight" },
 ];
 
 const FONT_STYLE_OPTIONS: readonly { readonly style: ThemeFontStyle; readonly label: string }[] = [
-  { style: "sans", label: "Clean Sans" },
-  { style: "serif", label: "Storybook Serif" },
-  { style: "rounded", label: "Soft Rounded" },
+  { style: "sans", label: "Clean sans" },
+  { style: "serif", label: "Storybook serif" },
+  { style: "rounded", label: "Soft rounded" },
 ];
 
 const CARD_STYLE_OPTIONS: readonly { readonly style: ThemeCardStyle; readonly label: string }[] = [
   { style: "clean", label: "Clean" },
-  { style: "porcelain", label: "BJD Seam" },
+  { style: "porcelain", label: "Framed" },
   { style: "soft", label: "Soft" },
 ];
 
@@ -124,13 +124,13 @@ const BACKDROP_OPTIONS: readonly {
   readonly label: string;
 }[] = [
   { pattern: "none", label: "None" },
-  { pattern: "fawn_spots", label: "Fawn Spots" },
-  { pattern: "starlight", label: "Polka Dots" },
+  { pattern: "fawn_spots", label: "Fawn spots" },
+  { pattern: "starlight", label: "Polka dots" },
 ];
 
 const EMBLEM_OPTIONS: readonly { readonly emblem: ThemeHeaderEmblem; readonly label: string }[] = [
   { emblem: "star", label: "Star" },
-  { emblem: "antler_star", label: "Spotted Deer" },
+  { emblem: "antler_star", label: "Spotted deer" },
   { emblem: "heart", label: "Heart" },
   { emblem: "leaf", label: "Leaf" },
 ];
@@ -192,12 +192,12 @@ const showAdvanced = ref<boolean>(false);
 
 const sheetTitle = computed<string>(() => {
   if (props.editingTheme !== null) {
-    return "Edit Custom Theme";
+    return "Edit custom theme";
   }
   if (props.remixingTheme !== null) {
-    return "Remix Custom Theme";
+    return "Remix custom theme";
   }
-  return "New Custom Theme";
+  return "New custom theme";
 });
 
 const hasInvalidHexInput = computed<boolean>(() =>
@@ -216,8 +216,8 @@ const contrastSummary = computed<{
   const detail = passes
     ? `${lowest.toFixed(1)}:1 AA`
     : textRatio < buttonRatio
-      ? `Text contrast ${textRatio.toFixed(1)}:1 (AA is 4.5:1)`
-      : `Button contrast ${buttonRatio.toFixed(1)}:1 (AA is 4.5:1)`;
+      ? `Text contrast ${textRatio.toFixed(1)}:1, minimum 4.5:1 for AA`
+      : `Button contrast ${buttonRatio.toFixed(1)}:1, minimum 4.5:1 for AA`;
   return { passes, detail };
 });
 
@@ -462,7 +462,7 @@ function submitForm(): void {
                 color: definition.tokens.accentInk,
               }"
             >
-              Award Bonus
+              Award bonus
             </span>
             <span
               class="rounded-full px-2 py-0.5 text-[11px] font-medium"
@@ -480,15 +480,15 @@ function submitForm(): void {
       <AppInput
         id="theme-name"
         v-model="name"
-        label="Theme Name"
-        placeholder="e.g. Cozy Cabin"
+        label="Theme name"
+        placeholder="Cozy Cabin"
         :maxlength="MAX_CUSTOM_THEME_NAME_LENGTH"
         :disabled="busy"
         required
       />
 
       <div class="space-y-2">
-        <p class="text-xs font-medium text-ink">Start From</p>
+        <p class="text-xs font-medium text-ink">Start from</p>
         <div class="grid grid-cols-3 gap-2">
           <button
             v-for="item in START_PRESETS"
@@ -504,7 +504,7 @@ function submitForm(): void {
       </div>
 
       <div class="space-y-2">
-        <p class="text-xs font-medium text-ink">Color Mode</p>
+        <p class="text-xs font-medium text-ink">Color mode</p>
         <div class="grid grid-cols-2 gap-2">
           <button
             type="button"
@@ -541,7 +541,7 @@ function submitForm(): void {
 
       <div class="space-y-2">
         <div class="flex items-center justify-between gap-2">
-          <p class="text-xs font-medium text-ink">Accent Color</p>
+          <p class="text-xs font-medium text-ink">Accent color</p>
           <label
             for="theme-accent-picker"
             class="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-surface px-2.5 py-1 font-mono text-xs text-ink-muted"
@@ -579,7 +579,7 @@ function submitForm(): void {
       </div>
 
       <div class="space-y-2">
-        <p class="text-xs font-medium text-ink">Surface Mood</p>
+        <p class="text-xs font-medium text-ink">Surface mood</p>
         <div class="flex flex-wrap gap-1.5">
           <button
             v-for="option in SURFACE_MOOD_OPTIONS"
@@ -624,7 +624,7 @@ function submitForm(): void {
         </div>
 
         <div class="space-y-1.5">
-          <p class="text-xs font-medium text-ink">Card Frame</p>
+          <p class="text-xs font-medium text-ink">Card frame</p>
           <div class="grid grid-cols-3 gap-1.5">
             <button
               v-for="option in CARD_STYLE_OPTIONS"
@@ -646,7 +646,7 @@ function submitForm(): void {
         </div>
 
         <div class="space-y-1.5">
-          <p class="text-xs font-medium text-ink">Backdrop Pattern</p>
+          <p class="text-xs font-medium text-ink">Backdrop pattern</p>
           <div class="grid grid-cols-3 gap-1.5">
             <button
               v-for="option in BACKDROP_OPTIONS"
@@ -668,7 +668,7 @@ function submitForm(): void {
         </div>
 
         <div class="space-y-1.5">
-          <p class="text-xs font-medium text-ink">Header Emblem</p>
+          <p class="text-xs font-medium text-ink">Header emblem</p>
           <div class="grid grid-cols-2 gap-1.5">
             <button
               v-for="option in EMBLEM_OPTIONS"
@@ -692,7 +692,7 @@ function submitForm(): void {
       </div>
 
       <div class="space-y-2">
-        <p class="text-xs font-medium text-ink">Save To</p>
+        <p class="text-xs font-medium text-ink">Save to</p>
         <div class="grid grid-cols-2 gap-2">
           <button
             type="button"
@@ -708,7 +708,7 @@ function submitForm(): void {
             @click="scope = 'local'"
           >
             <Smartphone class="h-3.5 w-3.5" />
-            This Device
+            This device
           </button>
           <button
             type="button"
@@ -743,7 +743,7 @@ function submitForm(): void {
           class="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-xs font-semibold text-ink"
           @click="showAdvanced = !showAdvanced"
         >
-          <span>Advanced Color Tokens</span>
+          <span>Advanced color tokens</span>
           <ChevronUp v-if="showAdvanced" class="h-4 w-4 text-ink-subtle" />
           <ChevronDown v-else class="h-4 w-4 text-ink-subtle" />
         </button>
@@ -820,7 +820,7 @@ function submitForm(): void {
           data-testid="save-theme-button"
           :disabled="!canSubmit"
         >
-          {{ busy ? "Saving..." : editingTheme !== null ? "Save Changes" : "Save Theme" }}
+          {{ busy ? "Saving..." : editingTheme !== null ? "Save changes" : "Save theme" }}
         </AppButton>
         <AppButton
           v-if="editingTheme !== null"
@@ -832,7 +832,7 @@ function submitForm(): void {
           @click="emit('delete', { scope: editingTheme.scope, themeId: editingTheme.id })"
         >
           <Trash2 class="mr-1.5 h-3.5 w-3.5 text-danger" />
-          <span class="text-danger">Delete Theme</span>
+          <span class="text-danger">Delete theme</span>
         </AppButton>
       </div>
     </form>

@@ -154,7 +154,7 @@ const goalProgressPercent = computed(() => {
         >
           <Pin :class="['h-3.5 w-3.5 shrink-0', goalReady ? 'text-positive' : 'text-accent']" />
           <span class="truncate">
-            <template v-if="goalReady"> Ready to redeem {{ pinnedGoal.payload.title }}! </template>
+            <template v-if="goalReady"> Ready to redeem {{ pinnedGoal.payload.title }} </template>
             <template v-else>
               {{ goalClampedBalance }} / {{ pinnedGoal.reward.cost }}
               {{ profile.currencyEmoji }} toward {{ pinnedGoal.payload.title }}

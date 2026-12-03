@@ -55,25 +55,25 @@ const lastCachedLabel = computed(() => {
     <div class="space-y-4">
       <dl class="divide-y divide-border rounded-2xl border border-border bg-surface px-3.5 text-xs">
         <div class="flex items-center justify-between py-2.5">
-          <dt class="text-ink-subtle">App Version</dt>
+          <dt class="text-ink-subtle">App version</dt>
           <dd data-testid="diagnostics-app-version" class="font-semibold text-ink tabular-nums">
             v{{ appVersion }}
           </dd>
         </div>
         <div class="flex items-center justify-between py-2.5">
-          <dt class="text-ink-subtle">Live Sync</dt>
+          <dt class="text-ink-subtle">Live sync</dt>
           <dd data-testid="diagnostics-live-sync" :class="['font-semibold', liveSyncToneClass]">
             {{ liveSyncLabel }}
           </dd>
         </div>
         <div class="flex items-center justify-between py-2.5">
-          <dt class="text-ink-subtle">Pending Offline Queue</dt>
+          <dt class="text-ink-subtle">Pending offline queue</dt>
           <dd data-testid="diagnostics-queue-count" class="font-semibold text-ink tabular-nums">
             {{ pendingQueueCount }}
           </dd>
         </div>
         <div class="flex items-center justify-between py-2.5">
-          <dt class="text-ink-subtle">Sync Conflicts</dt>
+          <dt class="text-ink-subtle">Sync conflicts</dt>
           <dd
             data-testid="diagnostics-conflict-count"
             :class="['font-semibold tabular-nums', conflictCount > 0 ? 'text-danger' : 'text-ink']"
@@ -82,7 +82,7 @@ const lastCachedLabel = computed(() => {
           </dd>
         </div>
         <div class="flex items-center justify-between py-2.5">
-          <dt class="text-ink-subtle">Last Cached</dt>
+          <dt class="text-ink-subtle">Last cached</dt>
           <dd data-testid="diagnostics-cached-at" class="font-semibold text-ink tabular-nums">
             {{ lastCachedLabel }}
           </dd>
@@ -91,8 +91,8 @@ const lastCachedLabel = computed(() => {
 
       <div class="space-y-2.5 rounded-2xl border border-border bg-surface p-3.5">
         <p class="text-xs leading-relaxed text-ink-muted">
-          If the screen looks stuck or out of date, clear cached data to reload a fresh copy from
-          your household. Your pairing key and queued offline changes stay safe on this device.
+          Clear cached data to reload a fresh copy from your household. Your backup code and queued
+          offline changes remain on this device.
         </p>
         <AppButton
           variant="secondary"
@@ -102,7 +102,7 @@ const lastCachedLabel = computed(() => {
           @click="emit('clearCacheAndReload')"
         >
           <RefreshCw class="mr-1.5 h-4 w-4" />
-          Clear cache &amp; reload
+          Clear cache and reload
         </AppButton>
       </div>
     </div>

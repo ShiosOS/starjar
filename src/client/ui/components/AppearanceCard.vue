@@ -120,12 +120,10 @@ function isHouseholdActionDisabled(item: SavedCustomTheme): boolean {
       <Palette class="h-4 w-4 text-accent" />
       <h3 class="text-sm font-semibold text-ink">Appearance</h3>
     </div>
-    <p class="text-xs leading-relaxed text-ink-subtle">
-      Saved per device and synced with your mobile browser bar color.
-    </p>
+    <p class="text-xs leading-relaxed text-ink-subtle">Saved on this device.</p>
 
     <div class="space-y-2">
-      <p class="text-xs font-medium text-ink">Theme Preset</p>
+      <p class="text-xs font-medium text-ink">Theme preset</p>
       <div class="grid grid-cols-3 gap-2">
         <button
           v-for="option in presetOptions"
@@ -157,7 +155,7 @@ function isHouseholdActionDisabled(item: SavedCustomTheme): boolean {
     </div>
 
     <div class="space-y-2">
-      <p class="text-xs font-medium text-ink">Color Mode</p>
+      <p class="text-xs font-medium text-ink">Color mode</p>
       <div class="grid grid-cols-2 gap-2">
         <button
           type="button"
@@ -192,7 +190,7 @@ function isHouseholdActionDisabled(item: SavedCustomTheme): boolean {
 
     <div data-testid="custom-themes-section" class="space-y-2.5 border-t border-border pt-3.5">
       <div class="flex items-center justify-between gap-2">
-        <p class="text-xs font-medium text-ink">Custom Themes</p>
+        <p class="text-xs font-medium text-ink">Custom themes</p>
         <AppButton
           variant="secondary"
           size="sm"
@@ -201,12 +199,12 @@ function isHouseholdActionDisabled(item: SavedCustomTheme): boolean {
           @click="emit('openNewTheme')"
         >
           <Plus class="mr-1 h-3.5 w-3.5" />
-          New Theme
+          New theme
         </AppButton>
       </div>
 
       <p v-if="allCustomThemes.length === 0" class="text-xs leading-relaxed text-ink-subtle">
-        Create your own colors, font, and style for this device or share with your household.
+        Save custom colors, fonts, and cards for this device or share them with your household.
       </p>
 
       <ul v-else class="space-y-2">
@@ -250,7 +248,7 @@ function isHouseholdActionDisabled(item: SavedCustomTheme): boolean {
               >
                 <Users v-if="item.scope === 'household'" class="h-2.5 w-2.5" />
                 <Smartphone v-else class="h-2.5 w-2.5" />
-                {{ item.scope === "household" ? "Household" : "This Device" }}
+                {{ item.scope === "household" ? "Household" : "This device" }}
               </span>
             </span>
           </button>

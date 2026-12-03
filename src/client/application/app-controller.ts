@@ -640,7 +640,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
     }
   }
 
-  const PREVIEW_ONLY_NOTICE = "Preview only — exit to make changes.";
+  const PREVIEW_ONLY_NOTICE = "Preview mode is read-only. Exit preview to make changes.";
 
   function guardNotPreviewing(): boolean {
     if (state.previewAsEarner) {
@@ -1817,7 +1817,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         }
         if (!restored) {
           setState({
-            errorMessage: "You are offline and no local encrypted cache is stored yet.",
+            errorMessage: "You are offline and no local copy is saved on this device yet.",
           });
         }
         return;
@@ -2462,7 +2462,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         });
         if (epoch === requestEpoch) {
           setState({
-            savedNotice: archived ? "Jar archived (read-only)." : "Jar restored.",
+            savedNotice: archived ? "Jar archived as read-only." : "Jar restored.",
           });
         }
         return true;
@@ -2755,7 +2755,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         return true;
       } catch (error) {
         if (epoch === requestEpoch) {
-          setState({ errorMessage: errorText(error, "Initialization failed.") });
+          setState({ errorMessage: errorText(error, "Could not create household.") });
         }
         return false;
       } finally {
@@ -2778,7 +2778,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         if (fingerprint !== expectedHousehold.keyFingerprint) {
           throw new DomainError(
             "INVALID_INPUT",
-            "This recovery key does not match your household. Please verify the key and try again.",
+            "This backup code does not match this household. Check the code and try again.",
           );
         }
         const decryptedProfile = await codec.decryptProfile(
@@ -2805,7 +2805,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         return true;
       } catch (error) {
         if (epoch === requestEpoch) {
-          setState({ errorMessage: errorText(error, "Pairing failed.") });
+          setState({ errorMessage: errorText(error, "Could not link device.") });
         }
         return false;
       } finally {
@@ -2880,8 +2880,8 @@ export function createAppController(deps: AppControllerDeps): AppController {
         setState({
           session: { kind: "ready", household: dto.household, profile },
           savedNotice: paused
-            ? "Pause Mode enabled — streaks are protected."
-            : "Pause Mode turned off.",
+            ? "Pause mode is on. Recurring streaks are protected."
+            : "Pause mode is off.",
         });
         if (!paused) {
           const questsDto = await deps.api.listQuests(false, jarId);
@@ -3267,11 +3267,11 @@ export function createAppController(deps: AppControllerDeps): AppController {
           rawKey,
           "role_swapped",
           {
-            title: "Roles Swapped",
+            title: "Roles swapped",
             body:
               balanceMode === "reset"
-                ? "Your roles swapped and the balance was reset to 0."
-                : "Your roles swapped with the current balance kept.",
+                ? "Roles swapped and balance reset to 0."
+                : "Roles swapped with the current balance kept.",
             url: "/",
           },
           jarId,
@@ -3412,7 +3412,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         return true;
       } catch (error) {
         if (epoch === requestEpoch) {
-          setState({ errorMessage: errorText(error, "Failed to save quest.") });
+          setState({ errorMessage: errorText(error, "Failed to save task.") });
         }
         return false;
       } finally {
@@ -3448,7 +3448,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         return true;
       } catch (error) {
         if (epoch === requestEpoch) {
-          setState({ errorMessage: errorText(error, "Failed to archive quest.") });
+          setState({ errorMessage: errorText(error, "Failed to archive task.") });
         }
         return false;
       } finally {
@@ -3482,7 +3482,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
                   note,
                 },
               );
-        const activityNote = note !== null ? `${item.payload.title} — ${note}` : item.payload.title;
+        const activityNote = note !== null ? `${item.payload.title}: ${note}` : item.payload.title;
         const encryptedActivityMeta = await deps.cipher.encryptJson(
           rawKey,
           activityMetaAad(entryId, jarId),
@@ -3504,14 +3504,14 @@ export function createAppController(deps: AppControllerDeps): AppController {
           actorSlot,
         };
       } catch (error) {
-        setState({ errorMessage: errorText(error, "Quest action failed.") });
+        setState({ errorMessage: errorText(error, "Task update failed.") });
         return false;
       }
 
       return executeOptimisticMutation({
         payload,
         summary: formatMutationSummary(payload, profile.currencyName),
-        fallbackError: "Quest action failed.",
+        fallbackError: "Task update failed.",
         sendOnline: () =>
           deps.api.completeQuest(
             payload.questId,
@@ -3533,8 +3533,8 @@ export function createAppController(deps: AppControllerDeps): AppController {
               key,
               "quest_submitted",
               {
-                title: "Quest Waiting for Approval",
-                body: `${payload.questTitle} (+${payload.points} ${currentProfile.currencyName})`,
+                title: "Task waiting for approval",
+                body: `${payload.questTitle}, +${payload.points} ${currentProfile.currencyName}`,
                 url: "/",
               },
               jarId,
@@ -3567,9 +3567,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
           );
         const activityNote =
           approvalNote !== null
-            ? `${item.payload.title} — ${approvalNote}`
+            ? `${item.payload.title}: ${approvalNote}`
             : item.pendingNote !== null
-              ? `${item.payload.title} — ${item.pendingNote}`
+              ? `${item.payload.title}: ${item.pendingNote}`
               : item.payload.title;
         const encryptedActivityMeta = await deps.cipher.encryptJson(
           rawKey,
@@ -3590,14 +3590,14 @@ export function createAppController(deps: AppControllerDeps): AppController {
           actorSlot,
         };
       } catch (error) {
-        setState({ errorMessage: errorText(error, "Failed to approve quest.") });
+        setState({ errorMessage: errorText(error, "Failed to approve task.") });
         return false;
       }
 
       return executeOptimisticMutation({
         payload,
         summary: formatMutationSummary(payload, profile.currencyName),
-        fallbackError: "Failed to approve quest.",
+        fallbackError: "Failed to approve task.",
         sendOnline: () =>
           deps.api.approveQuest(
             payload.questId,
@@ -3663,7 +3663,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
           rawKey,
           "quest_rejected",
           {
-            title: "Quest Sent Back",
+            title: "Task sent back",
             body: note ?? item.payload.title,
             url: "/",
           },
@@ -3678,7 +3678,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         return true;
       } catch (error) {
         if (epoch === requestEpoch) {
-          setState({ errorMessage: errorText(error, "Failed to send quest back.") });
+          setState({ errorMessage: errorText(error, "Failed to send task back.") });
         }
         return false;
       } finally {
@@ -3822,7 +3822,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         try {
           const validatedNote = validateOptionalNote(input.note);
           combinedNote = (
-            validatedNote !== null ? `${item.payload.title} — ${validatedNote}` : item.payload.title
+            validatedNote !== null ? `${item.payload.title}: ${validatedNote}` : item.payload.title
           ).slice(0, 280);
         } catch (error) {
           setState({ errorMessage: errorText(error, "Failed to record rule slip.") });
@@ -3836,7 +3836,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       }
       if (state.isOffline || !deps.onlineStatus.isOnline()) {
         setState({
-          errorMessage: "Assigning a Make-Up task requires an internet connection.",
+          errorMessage: "Assigning a make-up task requires an internet connection.",
         });
         return false;
       }
@@ -3856,7 +3856,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
 
         const entryId = deps.createId();
         const combinedNote = (
-          validatedNote !== null ? `${item.payload.title} — ${validatedNote}` : item.payload.title
+          validatedNote !== null ? `${item.payload.title}: ${validatedNote}` : item.payload.title
         ).slice(0, 280);
         const encryptedMeta = await deps.cipher.encryptJson(
           rawKey,
@@ -4019,8 +4019,8 @@ export function createAppController(deps: AppControllerDeps): AppController {
           rawKey,
           "quest_submitted",
           {
-            title: "Make-Up Ready for Sign-Off",
-            body: note !== null ? `${item.payload.title} — ${note}` : item.payload.title,
+            title: "Make-up ready for sign-off",
+            body: note !== null ? `${item.payload.title}: ${note}` : item.payload.title,
             url: "/",
           },
           jarId,
@@ -4082,8 +4082,8 @@ export function createAppController(deps: AppControllerDeps): AppController {
           {
             title:
               item.makeup.pointsRestored > 0
-                ? `Make-Up Cleared (+${item.makeup.pointsRestored} ${profile.currencyEmoji})`
-                : "Make-Up Cleared",
+                ? `Make-up cleared +${item.makeup.pointsRestored} ${profile.currencyEmoji}`
+                : "Make-up cleared",
             body: item.payload.title,
             url: "/",
           },
@@ -4141,7 +4141,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
           rawKey,
           "quest_rejected",
           {
-            title: "Make-Up Sent Back",
+            title: "Make-up sent back",
             body: note ?? item.payload.title,
             url: "/",
           },
@@ -4311,8 +4311,8 @@ export function createAppController(deps: AppControllerDeps): AppController {
             key,
             "reward_redeemed",
             {
-              title: "Reward Redeemed",
-              body: `${payload.rewardSnapshot.title} (-${payload.cost} ${currentProfile.currencyName})`,
+              title: "Reward redeemed",
+              body: `${payload.rewardSnapshot.title}, -${payload.cost} ${currentProfile.currencyName}`,
               url: "/",
             },
             jarId,
@@ -4358,7 +4358,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
           rawKey,
           "reward_fulfilled",
           {
-            title: "Reward Fulfilled",
+            title: "Reward delivered",
             body: note ?? item.snapshot.title,
             url: "/",
           },
@@ -4373,7 +4373,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         return true;
       } catch (error) {
         if (epoch === requestEpoch) {
-          setState({ errorMessage: errorText(error, "Failed to fulfill redemption.") });
+          setState({ errorMessage: errorText(error, "Failed to mark reward delivered.") });
         }
         return false;
       } finally {
@@ -4402,7 +4402,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         );
         const activityNote =
           note !== null
-            ? `Refund: ${item.snapshot.title} — ${note}`
+            ? `Refund for ${item.snapshot.title}: ${note}`
             : `Refund: ${item.snapshot.title}`;
         const encryptedActivityMeta = await deps.cipher.encryptJson(
           rawKey,
@@ -4912,7 +4912,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         const cfg = await deps.privacyLockService.enablePin(pin, blurOnBackground);
         setState({
           privacyLockConfig: cfg,
-          savedNotice: "4-digit on-device PIN lock enabled.",
+          savedNotice: "4-digit PIN lock enabled on this device.",
         });
       } catch (error) {
         setState({ errorMessage: errorText(error, "Failed to enable PIN lock.") });
@@ -4932,7 +4932,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
           privacyLockConfig: cfg,
           isLocked: false,
           lockError: null,
-          savedNotice: "On-device PIN lock removed.",
+          savedNotice: "PIN lock removed from this device.",
         });
       } catch (error) {
         setState({ errorMessage: errorText(error, "Failed to disable PIN lock.") });
@@ -4950,7 +4950,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         const cfg = await deps.privacyLockService.setBlurOnBackground(enabled);
         setState({ privacyLockConfig: cfg });
       } catch (error) {
-        setState({ errorMessage: errorText(error, "Failed to update blur shield.") });
+        setState({ errorMessage: errorText(error, "Failed to update screen blur setting.") });
       } finally {
         setState({ privacyLockBusy: false });
       }

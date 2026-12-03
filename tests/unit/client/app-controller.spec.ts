@@ -1692,7 +1692,7 @@ describe("AppController headless client workflows", () => {
       "Great job cleaning up!",
     );
     expect(h.controller.getState().activityItems[0]?.note).toBe(
-      "Tidy playroom — Great job cleaning up!",
+      "Tidy playroom: Great job cleaning up!",
     );
 
     h.controller.dispose();
@@ -2288,7 +2288,7 @@ describe("AppController headless client workflows", () => {
     expect(await h.controller.setPauseMode(true)).toBe(true);
 
     const pausedState = h.controller.getState();
-    expect(pausedState.savedNotice).toBe("Pause Mode enabled — streaks are protected.");
+    expect(pausedState.savedNotice).toBe("Pause mode is on. Recurring streaks are protected.");
     expect(pausedState.session?.kind).toBe("ready");
     if (pausedState.session?.kind === "ready") {
       expect(pausedState.session.household.pausedAt).not.toBeNull();
@@ -2302,7 +2302,7 @@ describe("AppController headless client workflows", () => {
     expect(await h.controller.setPauseMode(false)).toBe(true);
 
     const resumedState = h.controller.getState();
-    expect(resumedState.savedNotice).toBe("Pause Mode turned off.");
+    expect(resumedState.savedNotice).toBe("Pause mode is off.");
     if (resumedState.session?.kind === "ready") {
       expect(resumedState.session.household.pausedAt).toBeNull();
     }
@@ -4503,14 +4503,18 @@ describe("Per-Jar live sync, push scoping, deep-links, and per-Jar mute (#66)", 
     const activityCountBefore = h.backend.activity.length;
 
     expect(await h.controller.completeQuest(quest, "Done!")).toBe(false);
-    expect(h.controller.getState().previewNotice).toBe("Preview only — exit to make changes.");
+    expect(h.controller.getState().previewNotice).toBe(
+      "Preview mode is read-only. Exit preview to make changes.",
+    );
 
     h.controller.dismissPreviewNotice();
     expect(h.controller.getState().previewNotice).toBeNull();
     expect(h.controller.getState().previewAsEarner).toBe(true);
 
     expect(await h.controller.redeemReward(reward)).toBe(false);
-    expect(h.controller.getState().previewNotice).toBe("Preview only — exit to make changes.");
+    expect(h.controller.getState().previewNotice).toBe(
+      "Preview mode is read-only. Exit preview to make changes.",
+    );
     expect(await h.controller.pinGoalReward(reward.reward.id)).toBe(false);
     expect(await h.controller.reactToActivity(activityEntry.entry.id, "❤️")).toBe(false);
     expect(await h.controller.adjustPoints({ kind: "bonus", amount: 5, note: "Nope" })).toBe(false);
@@ -4580,7 +4584,9 @@ describe("Per-Jar live sync, push scoping, deep-links, and per-Jar mute (#66)", 
       false,
     );
     expect(await h.controller.inviteInstanceMember({ email: "guest@home.test" })).toBe(false);
-    expect(h.controller.getState().previewNotice).toBe("Preview only — exit to make changes.");
+    expect(h.controller.getState().previewNotice).toBe(
+      "Preview mode is read-only. Exit preview to make changes.",
+    );
 
     await h.controller.selectJar(PRIMARY_JAR_ID);
     expect(h.controller.getState().activeJarId).toBe(PRIMARY_JAR_ID);

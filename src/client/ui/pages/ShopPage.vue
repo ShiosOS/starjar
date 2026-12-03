@@ -62,7 +62,7 @@ function redeemBlockReason(item: DecryptedRewardItem): string | null {
   const cooldownMs = cooldownRemainingMs(item.reward, Date.now());
   if (cooldownMs > 0) {
     const hours = Math.ceil(cooldownMs / 3_600_000);
-    return `Cooldown (${hours}h)`;
+    return `Wait ${hours}h`;
   }
   if (props.household.balance < item.reward.cost) {
     return `Need ${item.reward.cost - props.household.balance} more`;
@@ -116,7 +116,7 @@ function redeemBlockReason(item: DecryptedRewardItem): string | null {
               @click="emit('openResolveRedemption', { mode: 'fulfill', item })"
             >
               <Check class="mr-1 h-3.5 w-3.5" />
-              Done
+              Deliver
             </AppButton>
             <AppButton
               variant="secondary"
@@ -137,7 +137,7 @@ function redeemBlockReason(item: DecryptedRewardItem): string | null {
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2">
           <ShoppingBag class="h-4 w-4 text-accent" />
-          <h2 class="text-sm font-semibold text-ink">Rewards Shop</h2>
+          <h2 class="text-sm font-semibold text-ink">Rewards</h2>
           <span
             class="rounded-full bg-surface px-2 py-0.5 text-xs font-semibold text-ink-subtle tabular-nums"
           >
@@ -152,7 +152,7 @@ function redeemBlockReason(item: DecryptedRewardItem): string | null {
           @click="emit('openCreateReward')"
         >
           <Plus class="mr-1 h-3.5 w-3.5" />
-          New Reward
+          New reward
         </AppButton>
       </div>
 
@@ -166,11 +166,10 @@ function redeemBlockReason(item: DecryptedRewardItem): string | null {
 
       <p v-else-if="rewards.length === 0" class="py-5 text-center text-xs text-ink-subtle">
         <template v-if="isAssigner">
-          No rewards in the shop yet. Tap <strong>New Reward</strong> to add treats and perks.
+          No rewards yet. Select <strong>New reward</strong> to add one.
         </template>
         <template v-else>
-          No rewards available yet. Rewards added by {{ profile.assignerRoleLabel }} will sync here
-          live.
+          No rewards yet. Rewards added by {{ profile.assignerRoleLabel }} appear here.
         </template>
       </p>
 
@@ -249,7 +248,7 @@ function redeemBlockReason(item: DecryptedRewardItem): string | null {
                     isPinnedGoal(item.reward.id) ? 'text-accent' : 'text-ink-subtle',
                   ]"
                 />
-                {{ isPinnedGoal(item.reward.id) ? "Pinned Goal" : "Pin Goal" }}
+                {{ isPinnedGoal(item.reward.id) ? "Pinned goal" : "Pin goal" }}
               </AppButton>
 
               <AppButton
@@ -272,7 +271,7 @@ function redeemBlockReason(item: DecryptedRewardItem): string | null {
                 @click="emit('redeemReward', item)"
               >
                 {{
-                  redeemBlockReason(item) ?? `Redeem (${item.reward.cost} ${profile.currencyEmoji})`
+                  redeemBlockReason(item) ?? `Redeem ${item.reward.cost} ${profile.currencyEmoji}`
                 }}
               </AppButton>
             </div>
@@ -282,7 +281,7 @@ function redeemBlockReason(item: DecryptedRewardItem): string | null {
     </AppCard>
 
     <AppCard v-if="resolvedRedemptions.length > 0" class="space-y-3">
-      <h2 class="text-sm font-semibold text-ink">Recent Redemptions</h2>
+      <h2 class="text-sm font-semibold text-ink">Recent redemptions</h2>
       <ul class="divide-y divide-border">
         <li
           v-for="item in resolvedRedemptions"
@@ -304,7 +303,7 @@ function redeemBlockReason(item: DecryptedRewardItem): string | null {
                 : 'bg-warning/15 text-warning',
             ]"
           >
-            {{ item.redemption.status === "fulfilled" ? "Fulfilled" : "Refunded" }}
+            {{ item.redemption.status === "fulfilled" ? "Delivered" : "Refunded" }}
           </span>
         </li>
       </ul>

@@ -28,7 +28,7 @@ const EVENT_LABELS: Readonly<Record<NotificationEventType, string>> = {
   quest_submitted: "Task submitted",
   quest_approved: "Task approved",
   quest_rejected: "Task sent back",
-  points_adjusted: "Bonus / deduct",
+  points_adjusted: "Bonus or deduction",
   reward_redeemed: "Reward redeemed",
   reward_fulfilled: "Reward delivered",
   role_swapped: "Role swap",
@@ -107,7 +107,7 @@ const previewDisplay = computed(() =>
     },
     decrypted: {
       title: `${props.profile.currencyEmoji} +25 ${props.profile.currencyName}`,
-      body: "Morning Tidying approved!",
+      body: "Morning tidying approved",
     },
   }),
 );
@@ -119,7 +119,7 @@ function buildQuietHoursConfig(): QuietHoursConfig {
   const startMinutes = parseTimeStringToMinutes(quietStart.value);
   const endMinutes = parseTimeStringToMinutes(quietEnd.value);
   if (startMinutes === null || endMinutes === null) {
-    throw new Error("Enter valid start and end times for Quiet Hours.");
+    throw new Error("Enter valid start and end times for quiet hours.");
   }
   return {
     quietStartMinutes: startMinutes,
@@ -406,7 +406,7 @@ onMounted(() => {
         v-else-if="!pushConfig.configured"
         class="rounded-full bg-surface px-2.5 py-0.5 text-xs font-medium text-ink-subtle"
       >
-        Not Set Up
+        Not set up
       </span>
       <span
         v-else-if="permission === 'denied'"
@@ -423,7 +423,7 @@ onMounted(() => {
     </div>
 
     <p class="text-xs leading-relaxed text-ink-subtle">
-      Notification text stays private and is unlocked only on your device.
+      Notification text is readable only on your device.
     </p>
 
     <div v-if="loading" class="text-xs text-ink-subtle">Checking notifications...</div>
@@ -437,7 +437,7 @@ onMounted(() => {
           @click="handleEnablePush"
         >
           <Bell class="mr-1.5 h-3.5 w-3.5" />
-          {{ pushBusy ? "Enabling..." : "Enable Notifications" }}
+          {{ pushBusy ? "Enabling..." : "Enable notifications" }}
         </AppButton>
         <template v-else>
           <AppButton
@@ -447,7 +447,7 @@ onMounted(() => {
             @click="handleSendTestPush"
           >
             <Send class="mr-1.5 h-3.5 w-3.5" />
-            Send Test Alert
+            Send test alert
           </AppButton>
           <AppButton
             size="sm"
@@ -456,18 +456,18 @@ onMounted(() => {
             @click="handleDisablePush"
           >
             <BellOff class="mr-1.5 h-3.5 w-3.5" />
-            Turn Off
+            Turn off
           </AppButton>
         </template>
       </div>
 
       <p v-if="!pushConfig.configured" class="text-xs text-ink-subtle">
-        Push alerts are not enabled on this server yet. Discreet lock screen preferences below still
+        Push alerts are not enabled on this server yet. Discreet lock screen settings below still
         apply on this device.
       </p>
 
       <div class="space-y-2 border-t border-border pt-3">
-        <p class="text-xs font-medium text-ink">Notify Me On</p>
+        <p class="text-xs font-medium text-ink">Notify me on</p>
         <div class="flex flex-wrap gap-1.5">
           <button
             v-for="eventType in SUBSCRIBABLE_NOTIFICATION_EVENTS"
@@ -541,7 +541,7 @@ onMounted(() => {
           <div class="flex items-center gap-2">
             <Moon class="h-4 w-4 text-accent" />
             <div>
-              <p class="text-sm font-semibold text-ink">Quiet Hours</p>
+              <p class="text-sm font-semibold text-ink">Quiet hours</p>
               <p class="text-xs text-ink-subtle">Pause alerts overnight on this device</p>
             </div>
           </div>
@@ -549,7 +549,7 @@ onMounted(() => {
             type="button"
             role="switch"
             data-testid="quiet-hours-toggle"
-            aria-label="Toggle Quiet Hours"
+            aria-label="Toggle quiet hours"
             :aria-checked="quietHoursEnabled"
             :disabled="pushPrefsDisabled"
             :class="[
@@ -595,7 +595,7 @@ onMounted(() => {
             </label>
           </div>
           <p class="text-xs text-ink-subtle">
-            No alerts will be sent during these hours ({{ deviceTimezone }})
+            Alerts are paused during these hours in {{ deviceTimezone }}.
           </p>
         </div>
       </div>
@@ -605,14 +605,14 @@ onMounted(() => {
           <div class="flex items-center gap-2">
             <EyeOff class="h-4 w-4 text-warning" />
             <div>
-              <p class="text-sm font-semibold text-ink">Discreet Lock Screen</p>
+              <p class="text-sm font-semibold text-ink">Discreet lock screen</p>
               <p class="text-xs text-ink-subtle">Applies only to this device</p>
             </div>
           </div>
           <button
             type="button"
             role="switch"
-            aria-label="Toggle Discreet Lock Screen"
+            aria-label="Toggle discreet lock screen"
             :aria-checked="discreetEnabled"
             :disabled="discreetBusy"
             :class="[
@@ -633,7 +633,7 @@ onMounted(() => {
         <div class="rounded-2xl border border-border bg-surface p-3">
           <div class="flex items-center gap-1.5 text-[11px] font-medium text-ink-subtle">
             <ShieldCheck class="h-3.5 w-3.5 text-positive" />
-            <span>Lock-Screen Preview</span>
+            <span>Lock-screen preview</span>
           </div>
           <p class="mt-1.5 text-sm font-semibold text-ink">{{ previewDisplay.title }}</p>
           <p class="mt-0.5 text-xs text-ink-muted">{{ previewDisplay.body }}</p>
@@ -643,7 +643,7 @@ onMounted(() => {
           <AppInput
             id="discreet-cover-title"
             v-model="coverTitle"
-            label="Cover Title"
+            label="Cover title"
             placeholder="Starjar"
             :maxlength="60"
             :disabled="discreetBusy"
@@ -651,13 +651,13 @@ onMounted(() => {
           <AppInput
             id="discreet-cover-body"
             v-model="coverBody"
-            label="Cover Message"
+            label="Cover message"
             placeholder="New update available"
             :maxlength="140"
             :disabled="discreetBusy"
           />
           <AppButton type="submit" variant="secondary" size="sm" block :disabled="discreetBusy">
-            {{ discreetBusy ? "Saving..." : "Save Discreet Settings" }}
+            {{ discreetBusy ? "Saving..." : "Save discreet settings" }}
           </AppButton>
         </form>
       </div>

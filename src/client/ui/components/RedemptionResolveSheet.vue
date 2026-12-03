@@ -38,7 +38,7 @@ function submitForm(): void {
 <template>
   <AppSheet
     :open="open && item !== null"
-    :title="mode === 'fulfill' ? 'Mark Reward Delivered' : 'Refund Reward'"
+    :title="mode === 'fulfill' ? 'Mark reward delivered' : 'Refund reward'"
     @update:open="emit('update:open', $event)"
   >
     <form v-if="item !== null" class="space-y-4" @submit.prevent="submitForm">
@@ -56,7 +56,7 @@ function submitForm(): void {
         v-model="note"
         :label="mode === 'fulfill' ? 'Note' : 'Reason'"
         :placeholder="
-          mode === 'fulfill' ? 'Movie night is set for Friday!' : 'Rain check — refunded for later'
+          mode === 'fulfill' ? 'Scheduled for Friday night' : 'Rescheduling for next week'
         "
         :maxlength="280"
         :disabled="busy"
@@ -78,7 +78,7 @@ function submitForm(): void {
           busy
             ? "Saving..."
             : mode === "fulfill"
-              ? "Mark Delivered"
+              ? "Mark delivered"
               : `Refund +${item.redemption.cost} ${profile.currencyName}`
         }}
       </AppButton>

@@ -109,7 +109,7 @@ function handleSelectCandidate(event: Event): void {
 <template>
   <AppSheet
     :open="open"
-    title="Jar Members &amp; Lifecycle"
+    title="Jar members and status"
     description="Manage Co-Organizers, archive this Jar, or delete it permanently."
     @update:open="emit('update:open', $event)"
   >
@@ -117,7 +117,7 @@ function handleSelectCandidate(event: Event): void {
       <section class="space-y-2.5">
         <div class="flex items-center gap-1.5 text-xs font-semibold text-ink">
           <Users class="h-3.5 w-3.5 text-accent" />
-          <span>People in This Jar</span>
+          <span>People in this Jar</span>
         </div>
 
         <ul class="divide-y divide-border rounded-2xl border border-border bg-surface">
@@ -145,8 +145,8 @@ function handleSelectCandidate(event: Event): void {
         </ul>
 
         <p class="text-[11px] leading-relaxed text-ink-subtle">
-          Removing a Co-Organizer blocks future changes, but does not rotate past keys. Create a new
-          Jar if you need a fresh key.
+          Removing a Co-Organizer blocks future changes but does not rotate past keys. Create a new
+          Jar if you need a new key.
         </p>
       </section>
 
@@ -167,7 +167,7 @@ function handleSelectCandidate(event: Event): void {
             ]"
             @click="addMode = 'existing'"
           >
-            Existing Person
+            Existing person
           </button>
           <button
             type="button"
@@ -179,7 +179,7 @@ function handleSelectCandidate(event: Event): void {
             ]"
             @click="addMode = 'email'"
           >
-            Invite by Email
+            Invite by email
           </button>
         </div>
 
@@ -205,7 +205,7 @@ function handleSelectCandidate(event: Event): void {
             v-else
             id="add-coorg-email"
             v-model="inviteEmail"
-            label="Co-Organizer Email"
+            label="Co-Organizer email"
             type="email"
             placeholder="partner@example.com"
             :maxlength="254"
@@ -231,7 +231,7 @@ function handleSelectCandidate(event: Event): void {
       </p>
 
       <section class="space-y-2.5 border-t border-border pt-4">
-        <p class="text-xs font-semibold text-ink">Jar Lifecycle</p>
+        <p class="text-xs font-semibold text-ink">Archive or delete</p>
         <AppButton
           variant="secondary"
           block
@@ -274,7 +274,7 @@ function handleSelectCandidate(event: Event): void {
               :disabled="busy || offline"
               @click="emit('deleteJar')"
             >
-              Confirm Delete
+              Confirm delete
             </AppButton>
           </div>
         </div>

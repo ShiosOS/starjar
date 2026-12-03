@@ -15,10 +15,10 @@ const emit = defineEmits<{
         <Smartphone class="h-5 w-5" />
       </div>
       <div class="space-y-2">
-        <h2 class="text-sm font-semibold text-warning">Add to Home Screen First (iOS)</h2>
+        <h2 class="text-sm font-semibold text-warning">Add Starjar to your Home Screen on iOS</h2>
         <p class="text-xs leading-relaxed text-ink-muted">
-          Safari keeps browser storage separate from installed Home Screen apps and only enables
-          push notifications after installation.
+          Safari keeps browser storage separate from Home Screen apps and enables push notifications
+          only after installation.
         </p>
         <ol class="list-inside list-decimal space-y-1 text-xs text-ink-muted">
           <li>
@@ -26,11 +26,11 @@ const emit = defineEmits<{
             Safari
           </li>
           <li>Tap <strong>Add to Home Screen</strong></li>
-          <li>Open <strong>Starjar</strong> from your Home Screen before pairing</li>
+          <li>Open <strong>Starjar</strong> from your Home Screen before linking this device</li>
         </ol>
         <div class="pt-1">
           <AppButton variant="ghost" size="sm" @click="emit('dismiss')">
-            Continue in browser anyway
+            Continue in browser
           </AppButton>
         </div>
       </div>

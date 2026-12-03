@@ -48,8 +48,8 @@ function submitSwap(): void {
 <template>
   <AppSheet
     :open="open"
-    :title="`Hand Off ${profile.assignerRoleLabel} Role`"
-    description="Choose whether to carry over the current balance or reset it to 0."
+    :title="`Hand off ${profile.assignerRoleLabel} role`"
+    description="Choose whether to keep the current balance or reset it to 0."
     @update:open="emit('update:open', $event)"
   >
     <form class="space-y-4" @submit.prevent="submitSwap">
@@ -81,8 +81,8 @@ function submitSwap(): void {
           <div>
             <p class="text-sm font-semibold text-ink">Keep current balance</p>
             <p class="mt-0.5 text-xs text-ink-subtle">
-              Carry over {{ household.balance }} {{ profile.currencyEmoji }}
-              {{ profile.currencyName }} and log a role swap in History.
+              Keep {{ household.balance }} {{ profile.currencyEmoji }}
+              {{ profile.currencyName }} and log the role swap in History.
             </p>
           </div>
         </button>
@@ -101,7 +101,7 @@ function submitSwap(): void {
             <p class="text-sm font-semibold text-ink">Reset balance to 0</p>
             <p class="mt-0.5 text-xs text-ink-subtle">
               <template v-if="household.balance !== 0">
-                Clear {{ household.balance }} {{ profile.currencyEmoji }}
+                Reset {{ household.balance }} {{ profile.currencyEmoji }}
                 {{ profile.currencyName }} to 0 and record both a balance reset and role swap.
               </template>
               <template v-else>
@@ -119,10 +119,10 @@ function submitSwap(): void {
       <AppButton type="submit" variant="primary" block :disabled="busy">
         {{
           busy
-            ? "Swapping Roles..."
+            ? "Swapping roles..."
             : balanceMode === "reset" && household.balance !== 0
-              ? "Reset to 0 & Swap Roles"
-              : "Confirm Role Swap"
+              ? "Reset to 0 and swap roles"
+              : "Confirm role swap"
         }}
       </AppButton>
     </form>

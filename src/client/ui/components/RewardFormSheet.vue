@@ -127,15 +127,15 @@ function submitForm(): void {
 <template>
   <AppSheet
     :open="open"
-    :title="editingItem === null ? 'New Reward' : 'Edit Reward'"
+    :title="editingItem === null ? 'New reward' : 'Edit reward'"
     @update:open="emit('update:open', $event)"
   >
     <form class="space-y-4" @submit.prevent="submitForm">
       <AppInput
         id="reward-title"
         v-model="title"
-        label="Reward Title"
-        placeholder="Pick Movie Night"
+        label="Reward title"
+        placeholder="Pick movie night"
         :maxlength="80"
         :disabled="busy"
       />
@@ -175,7 +175,7 @@ function submitForm(): void {
         </div>
         <input
           id="reward-cost"
-          aria-label="Reward Cost"
+          aria-label="Reward cost"
           type="text"
           inputmode="numeric"
           :value="costText"
@@ -187,7 +187,7 @@ function submitForm(): void {
 
       <div class="grid grid-cols-2 gap-3">
         <label for="reward-stock" class="block space-y-1.5">
-          <span class="block text-xs font-medium text-ink-muted">Stock Limit</span>
+          <span class="block text-xs font-medium text-ink-muted">Stock limit</span>
           <input
             id="reward-stock"
             type="text"
@@ -201,7 +201,7 @@ function submitForm(): void {
         </label>
 
         <label for="reward-cooldown" class="block space-y-1.5">
-          <span class="block text-xs font-medium text-ink-muted">Cooldown Hours</span>
+          <span class="block text-xs font-medium text-ink-muted">Cooldown hours</span>
           <input
             id="reward-cooldown"
             type="text"
@@ -227,7 +227,7 @@ function submitForm(): void {
         ]"
         @click="active = !active"
       >
-        <span>Available in Shop</span>
+        <span>Available in Rewards</span>
         <span
           :class="[
             'rounded-full px-2 py-0.5 text-xs font-semibold',
@@ -243,13 +243,7 @@ function submitForm(): void {
       </p>
 
       <AppButton type="submit" variant="primary" block :disabled="!canSubmit">
-        {{
-          busy
-            ? "Encrypting & Saving..."
-            : editingItem === null
-              ? "Add Reward to Shop"
-              : "Save Reward"
-        }}
+        {{ busy ? "Saving..." : editingItem === null ? "Add reward" : "Save reward" }}
       </AppButton>
     </form>
   </AppSheet>

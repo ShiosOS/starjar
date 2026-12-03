@@ -27,28 +27,26 @@ const note = ref("");
 
 function sheetTitle(): string {
   if (props.mode === "approve") {
-    return "Approve with Note";
+    return "Approve with note";
   }
   if (props.mode === "reject") {
-    return "Send Task Back";
+    return "Send task back";
   }
-  return props.item?.quest.requiresApproval ? "Submit Task" : "Complete Task";
+  return props.item?.quest.requiresApproval ? "Submit task" : "Complete task";
 }
 
 function inputLabel(): string {
   if (props.mode === "approve") {
-    return "Encouraging note";
+    return "Note";
   }
   return props.mode === "complete" ? "Note" : "Feedback";
 }
 
 function inputPlaceholder(): string {
   if (props.mode === "approve") {
-    return "Great job cleaning up!";
+    return "Thanks for taking care of this";
   }
-  return props.mode === "complete"
-    ? "All done and tidied up!"
-    : "Almost there — please wipe down the counter too";
+  return props.mode === "complete" ? "Finished and put away" : "Wipe down the counter too";
 }
 
 function submitLabel(item: DecryptedQuestItem): string {
@@ -59,11 +57,11 @@ function submitLabel(item: DecryptedQuestItem): string {
     return `Approve +${item.quest.points} ${props.profile.currencyName}`;
   }
   if (props.mode === "reject") {
-    return "Send Back";
+    return "Send back";
   }
   return item.quest.requiresApproval
-    ? "Submit Task"
-    : `Done · +${item.quest.points} ${props.profile.currencyName}`;
+    ? "Submit task"
+    : `Complete · +${item.quest.points} ${props.profile.currencyName}`;
 }
 
 function submitForm(): void {
@@ -98,7 +96,7 @@ function submitForm(): void {
           v-if="(mode === 'reject' || mode === 'approve') && item.pendingNote !== null"
           class="mt-2 rounded-xl bg-surface-card px-3 py-2 text-xs text-ink-muted"
         >
-          Note: &ldquo;{{ item.pendingNote }}&rdquo;
+          Note: "{{ item.pendingNote }}"
         </p>
       </div>
 

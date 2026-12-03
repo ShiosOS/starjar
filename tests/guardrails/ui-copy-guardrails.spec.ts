@@ -16,6 +16,9 @@ const BANNED_UI_JARGON: readonly { readonly label: string; readonly pattern: Reg
   { label: "Service Worker", pattern: /\bService Worker\b/i },
   { label: "Wrangler", pattern: /\bWrangler\b/ },
   { label: "(optional", pattern: /\(optional/i },
+  { label: "em or en dash", pattern: /[—–]|&[mn]dash;|&#821[12];/ },
+  { label: "curly quote", pattern: /[“”‘’]|&[lr][sd]quo;/ },
+  { label: "Encrypting", pattern: /\bEncrypting\b/ },
 ];
 
 function collectUiFiles(dir: string): string[] {

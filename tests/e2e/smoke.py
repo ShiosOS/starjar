@@ -94,7 +94,7 @@ def main() -> None:
                     path=str(Path(SCREENSHOT_DIR) / "smoke_01_onboarding_preset.png")
                 )
 
-            page_a.get_by_role("button", name="Start Household").click()
+            page_a.get_by_role("button", name="Start household").click()
             page_a.get_by_test_id("recovery-key-value").wait_for(timeout=10_000)
             recovery_key = page_a.get_by_test_id("recovery-key-value").inner_text().strip()
             assert len(recovery_key) > 30, f"Invalid backup code: {recovery_key!r}"
@@ -119,7 +119,7 @@ def main() -> None:
 
             # Verify Earner Settings hides Organizer-only Household Labels card
             page_b.get_by_test_id("settings-gear-button").click()
-            page_b.get_by_text("Add Another Device").wait_for(timeout=10_000)
+            page_b.get_by_text("Add another device").wait_for(timeout=10_000)
             assert page_b.get_by_test_id("household-labels-card").count() == 0, (
                 "Earner should not see Organizer Household Labels card"
             )

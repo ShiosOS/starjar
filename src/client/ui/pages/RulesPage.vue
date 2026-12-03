@@ -42,7 +42,7 @@ function confirmDelete(ruleId: string): void {
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-2">
         <ScrollText class="h-4 w-4 text-accent" />
-        <h2 class="text-sm font-semibold text-ink">House Rules</h2>
+        <h2 class="text-sm font-semibold text-ink">House rules</h2>
         <span
           class="rounded-full bg-surface px-2 py-0.5 text-xs font-semibold text-ink-subtle tabular-nums"
         >
@@ -57,7 +57,7 @@ function confirmDelete(ruleId: string): void {
         @click="emit('openCreate')"
       >
         <Plus class="mr-1 h-3.5 w-3.5" />
-        New Rule
+        New rule
       </AppButton>
     </div>
 
@@ -67,9 +67,9 @@ function confirmDelete(ruleId: string): void {
 
     <p v-else-if="items.length === 0" class="py-5 text-center text-xs text-ink-subtle">
       <template v-if="isAssigner">
-        No house rules yet. Tap <strong>New Rule</strong> to add shared household expectations.
+        No rules yet. Select <strong>New rule</strong> to add one.
       </template>
-      <template v-else> No house rules listed yet. </template>
+      <template v-else> No rules listed yet. </template>
     </p>
 
     <ul v-else class="space-y-3">

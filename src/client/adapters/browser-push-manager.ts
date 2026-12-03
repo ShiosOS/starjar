@@ -164,7 +164,7 @@ export function createBrowserPushManager(): BrowserPushPort {
       }
       const reg = await ensureRegistration();
       if (reg === null) {
-        throw new Error("Service Worker failed to register.");
+        throw new Error("Background alerts could not start in this browser.");
       }
       const existing = await reg.pushManager.getSubscription();
       const subscription =
@@ -175,7 +175,7 @@ export function createBrowserPushManager(): BrowserPushPort {
         }));
       const keys = extractSubscriptionKeys(subscription);
       if (keys === null) {
-        throw new Error("Browser returned an incomplete push subscription.");
+        throw new Error("Browser could not finish setting up notifications.");
       }
       return keys;
     },

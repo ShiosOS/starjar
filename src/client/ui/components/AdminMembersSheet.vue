@@ -77,7 +77,7 @@ async function handleRestore(email: string): Promise<void> {
 <template>
   <AppSheet
     :open="open"
-    title="Household People"
+    title="Household people"
     description="Invite people by email, manage who can create Jars, or revoke access."
     @update:open="emit('update:open', $event)"
   >
@@ -87,7 +87,7 @@ async function handleRestore(email: string): Promise<void> {
           id="admin-invite-email"
           v-model="emailInput"
           data-testid="invite-member-email"
-          label="Invite Email"
+          label="Email"
           type="email"
           placeholder="family@example.com"
           :maxlength="254"
@@ -97,7 +97,7 @@ async function handleRestore(email: string): Promise<void> {
         <div
           class="flex items-center justify-between gap-3 rounded-2xl border border-border bg-surface px-3.5 py-2.5"
         >
-          <span class="text-xs font-medium text-ink">Can create Jars &amp; invite</span>
+          <span class="text-xs font-medium text-ink">Can create Jars and invite people</span>
           <button
             type="button"
             role="switch"
@@ -126,7 +126,7 @@ async function handleRestore(email: string): Promise<void> {
           :disabled="busy || offline || !isInviteEmailValid"
         >
           <UserPlus class="mr-1.5 h-4 w-4" />
-          {{ busy ? "Inviting..." : "Invite Member" }}
+          {{ busy ? "Inviting..." : "Invite member" }}
         </AppButton>
       </form>
 
@@ -141,7 +141,12 @@ async function handleRestore(email: string): Promise<void> {
       <section class="space-y-2 border-t border-border pt-4">
         <div class="flex items-center gap-1.5 text-xs font-semibold text-ink">
           <Shield class="h-3.5 w-3.5 text-accent" />
-          <span>Active Members ({{ activeMembers.length }})</span>
+          <span>Active members</span>
+          <span
+            class="rounded-full bg-surface px-2 py-0.5 text-[11px] font-semibold text-ink-subtle tabular-nums"
+          >
+            {{ activeMembers.length }}
+          </span>
         </div>
 
         <p v-if="loading && activeMembers.length === 0" class="text-xs text-ink-subtle">
@@ -188,7 +193,7 @@ async function handleRestore(email: string): Promise<void> {
             </div>
 
             <div class="flex items-center justify-between gap-3">
-              <span class="text-xs text-ink-subtle">Can create Jars &amp; invite</span>
+              <span class="text-xs text-ink-subtle">Can create Jars and invite people</span>
               <button
                 type="button"
                 role="switch"
@@ -239,7 +244,12 @@ async function handleRestore(email: string): Promise<void> {
       </section>
 
       <section v-if="revokedMembers.length > 0" class="space-y-2 border-t border-border pt-4">
-        <p class="text-xs font-semibold text-ink-subtle">Revoked ({{ revokedMembers.length }})</p>
+        <div class="flex items-center gap-1.5 text-xs font-semibold text-ink-subtle">
+          <span>Revoked</span>
+          <span class="rounded-full bg-surface px-2 py-0.5 text-[11px] font-semibold tabular-nums">
+            {{ revokedMembers.length }}
+          </span>
+        </div>
         <ul class="space-y-1.5">
           <li
             v-for="member in revokedMembers"

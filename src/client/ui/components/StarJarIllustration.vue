@@ -67,7 +67,7 @@ const jarVariant = computed<"lottie" | "warm" | "minimal">(() => {
     </template>
 
     <!-- =================================================================
-         VARIANT 1: LOTTIE — Antler-Crowned Bell Jar + Laying BJD Spotted Deer
+         VARIANT 1: LOTTIE: Antler-Crowned Bell Jar + Laying BJD Spotted Deer
          ================================================================= -->
     <template v-if="jarVariant === 'lottie'">
       <!-- Glass bell dome body -->
@@ -489,7 +489,7 @@ const jarVariant = computed<"lottie" | "warm" | "minimal">(() => {
     </template>
 
     <!-- =================================================================
-         VARIANT 2: WARM — Cozy Jam Star Jar with Happy Cat-Smile Star Mascot
+         VARIANT 2: WARM: Cozy Jam Star Jar with Happy Cat-Smile Star Mascot
          ================================================================= -->
     <template v-else-if="jarVariant === 'warm'">
       <path
@@ -592,7 +592,7 @@ const jarVariant = computed<"lottie" | "warm" | "minimal">(() => {
     </template>
 
     <!-- =================================================================
-         VARIANT 3: MINIMAL — Japanese Glass Milk Bottle + Winking Star Mascot
+         VARIANT 3: MINIMAL: Japanese Glass Milk Bottle + Winking Star Mascot
          ================================================================= -->
     <template v-else>
       <path

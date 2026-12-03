@@ -99,7 +99,7 @@ function submitForm(): void {
 <template>
   <AppSheet
     :open="open"
-    :title="editingItem !== null ? 'Edit House Rule' : 'New House Rule'"
+    :title="editingItem !== null ? 'Edit house rule' : 'New house rule'"
     @update:open="emit('update:open', $event)"
   >
     <form class="space-y-4" @submit.prevent="submitForm">
@@ -107,7 +107,7 @@ function submitForm(): void {
         id="rule-title"
         v-model="title"
         label="Rule"
-        placeholder="e.g. Shoes off at the door"
+        placeholder="Shoes off at the door"
         :maxlength="80"
         :disabled="busy"
         required
@@ -120,7 +120,7 @@ function submitForm(): void {
           v-model="detail"
           rows="2"
           maxlength="280"
-          placeholder="Short note about what this looks like"
+          placeholder="What counts as following this rule"
           :disabled="busy"
           class="w-full rounded-2xl border border-border bg-surface px-3.5 py-2.5 text-base text-ink outline-none placeholder:text-ink-subtle focus:border-accent sm:text-sm"
         />
@@ -135,7 +135,7 @@ function submitForm(): void {
             id="rule-bonus-points"
             type="text"
             inputmode="numeric"
-            placeholder="e.g. 5"
+            placeholder="5"
             :value="bonusPointsText"
             :disabled="busy"
             class="w-full rounded-2xl border border-border bg-surface px-3 py-2 text-center text-base font-bold text-ink tabular-nums outline-none placeholder:font-normal placeholder:text-ink-subtle focus:border-accent sm:text-sm"
@@ -151,7 +151,7 @@ function submitForm(): void {
             id="rule-deduction-points"
             type="text"
             inputmode="numeric"
-            placeholder="e.g. 5"
+            placeholder="5"
             :value="deductionPointsText"
             :disabled="busy"
             class="w-full rounded-2xl border border-border bg-surface px-3 py-2 text-center text-base font-bold text-ink tabular-nums outline-none placeholder:font-normal placeholder:text-ink-subtle focus:border-accent sm:text-sm"
@@ -166,7 +166,7 @@ function submitForm(): void {
 
       <div class="space-y-2">
         <AppButton type="submit" variant="primary" block :disabled="!canSubmit">
-          {{ busy ? "Saving..." : editingItem !== null ? "Save Rule" : "Add Rule" }}
+          {{ busy ? "Saving..." : editingItem !== null ? "Save rule" : "Add rule" }}
         </AppButton>
         <AppButton
           v-if="editingItem !== null"
@@ -178,7 +178,7 @@ function submitForm(): void {
           @click="emit('delete', editingItem.rule.id)"
         >
           <Trash2 class="mr-1.5 h-3.5 w-3.5 text-danger" />
-          <span class="text-danger">Remove Rule</span>
+          <span class="text-danger">Remove rule</span>
         </AppButton>
       </div>
     </form>

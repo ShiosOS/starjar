@@ -40,7 +40,7 @@ function submitForm(): void {
 <template>
   <AppSheet
     :open="open && item !== null"
-    :title="mode === 'done' ? 'Mark Make-Up Done' : 'Send Make-Up Back'"
+    :title="mode === 'done' ? 'Mark make-up done' : 'Send make-up back'"
     @update:open="emit('update:open', $event)"
   >
     <form v-if="item !== null" class="space-y-4" @submit.prevent="submitForm">
@@ -58,7 +58,7 @@ function submitForm(): void {
           v-if="mode === 'send_back' && item.pendingNote !== null"
           class="mt-2 rounded-xl bg-surface-card px-3 py-2 text-xs text-ink-muted"
         >
-          Note: &ldquo;{{ item.pendingNote }}&rdquo;
+          Note: "{{ item.pendingNote }}"
         </p>
       </div>
 
@@ -66,9 +66,7 @@ function submitForm(): void {
         id="makeup-action-note"
         v-model="note"
         :label="mode === 'done' ? 'Note' : 'Feedback'"
-        :placeholder="
-          mode === 'done' ? 'All taken care of!' : 'Almost done — please check one more spot'
-        "
+        :placeholder="mode === 'done' ? 'Finished and checked' : 'Check one more spot'"
         :maxlength="280"
         :disabled="busy"
       />
@@ -85,7 +83,7 @@ function submitForm(): void {
       >
         <Check v-if="mode === 'done'" class="mr-1.5 h-4 w-4" />
         <RotateCcw v-else class="mr-1.5 h-4 w-4" />
-        {{ busy ? "Saving..." : mode === "done" ? "Submit for Sign-Off" : "Send Back" }}
+        {{ busy ? "Saving..." : mode === "done" ? "Submit for sign-off" : "Send back" }}
       </AppButton>
     </form>
   </AppSheet>
