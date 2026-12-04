@@ -7,6 +7,8 @@ Starjar is a self-hosted household tasks, house rules, and rewards app. It runs 
 
 ## Screenshots
 
+![Minimal light desktop workspace](docs/screenshots/01_desktop_workspace.png)
+
 |                Minimal light, tasks and goal                |                    Lottie dark, tasks                     |                     Warm light, rewards                     |                    Minimal dark, Jar switcher                     |
 | :---------------------------------------------------------: | :-------------------------------------------------------: | :---------------------------------------------------------: | :---------------------------------------------------------------: |
 | ![Minimal light tasks](docs/screenshots/01_tasks_light.png) | ![Lottie dark tasks](docs/screenshots/02_lottie_dark.png) | ![Warm light rewards](docs/screenshots/03_rewards_warm.png) | ![Multi-Jar switcher](docs/screenshots/04_multi_jar_switcher.png) |
@@ -14,10 +16,10 @@ Starjar is a self-hosted household tasks, house rules, and rewards app. It runs 
 ## What Starjar does
 
 - **Per-Jar encryption and invites.** Each Jar has its own 256-bit key, point balance, and Co-Organizers. Copy tasks, rules, and rewards into a new Jar, and invite or revoke members in the app without editing Cloudflare Access.
-- **Tasks and approvals.** Schedule one-off or recurring chores daily, on selected weekdays, weekly, or every N days. Track streaks with a pause mode, and approve completed tasks with an optional note in one tap.
-- **Points and house rules.** Log bonuses, deductions, quick notes, and one-tap reversals on an append-only ledger. Pair house rules with quick bonus or slip actions, pinned make-up tasks, emoji reactions, weekly recaps, and Organizer/Earner role swaps.
-- **Rewards and preview mode.** Set reward costs, stock limits, and cooldowns, manage a fulfillment and refund queue, and pin one goal to a progress bar on Tasks. Organizers can inspect the read-only Earner view from Settings.
-- **Themes, offline sync, and privacy.** Choose Minimal, Warm, or Lottie in light or dark mode, or build and share encrypted custom themes. The browser queues offline edits in encrypted IndexedDB and replays them on reconnect. Each device supports Jar-scoped encrypted Web Push with quiet hours and Discreet Mode, an on-device PIN lock, and local JSON export.
+- **Tasks and approvals.** Schedule one-off or recurring chores daily, on selected weekdays, weekly, or every N days. Track streaks with pause mode, and approve completed tasks with an optional note in one click.
+- **Points and house rules.** Log bonuses, deductions, quick notes, and one-click reversals on an append-only ledger. Pair house rules with quick bonus or slip actions, pinned make-up tasks, emoji reactions, weekly recaps, and Organizer/Earner role swaps.
+- **Rewards and preview mode.** Set reward costs, stock limits, and cooldowns, manage a delivery and refund queue, and pin one goal to a progress bar. Organizers can inspect the read-only Earner view from Settings.
+- **Responsive UI, themes, offline sync, and privacy.** Adapts from phones to tablets and two-column desktop screens. Choose Minimal, Warm, or Lottie in light or dark mode, or build and share encrypted custom themes. The browser queues offline edits in encrypted IndexedDB and replays them on reconnect. Each device supports Jar-scoped encrypted Web Push with quiet hours and a discreet lock screen, an on-device PIN lock, and local JSON export.
 
 ## Architecture
 

@@ -1,8 +1,8 @@
 # Contributing to Starjar
 
-Thank you for your interest in contributing to Starjar.
+Thank you for contributing to Starjar.
 
-## Local Setup
+## Local setup
 
 Requires Node.js 22+ and `pnpm`:
 
@@ -14,18 +14,18 @@ pnpm dev
 
 Open `http://localhost:5173` in two browser tabs and use the local dev switcher bar to test Organizer and Earner flows side by side over real WebCrypto, IndexedDB, and WebSockets.
 
-## Architecture & Guardrails
+## Architecture and guardrails
 
-Starjar enforces strict runtime boundaries via `eslint.config.ts` and separate `tsconfig.*.json` projects (see [`AGENTS.md`](AGENTS.md), [`GLOSSARY.md`](GLOSSARY.md), and [`docs/adr/`](docs/adr/)):
+Starjar enforces runtime boundaries with `eslint.config.ts` and separate `tsconfig.*.json` projects (see [`AGENTS.md`](AGENTS.md), [`GLOSSARY.md`](GLOSSARY.md), and [`docs/adr/`](docs/adr/)):
 
-- `src/shared/domain/` — pure deterministic TypeScript (zero I/O, zero ambient clock or randomness).
-- `src/shared/contracts/` — Valibot wire schemas shared between Worker validation and client parsing.
-- `src/server/` — Cloudflare Worker, SQLite Durable Object, and server use cases (never imports `src/client/`).
-- `src/client/application/` — framework-free `AppController` tested headlessly in Node (zero Vue imports).
-- `src/client/adapters/` — browser I/O (HTTP, WebCrypto, IndexedDB, WebSocket, Web Push, QR).
-- `src/client/ui/` — thin Vue 3 UI styled with semantic `@theme` tokens (no hardcoded palette/hex colors, no `v-html`, no `watch`/`watchEffect`).
+- `src/shared/domain/` holds pure deterministic TypeScript with zero I/O, ambient clocks, or randomness.
+- `src/shared/contracts/` holds Valibot wire schemas shared between Worker validation and client parsing.
+- `src/server/` holds the Cloudflare Worker, SQLite Durable Object, and server use cases. It never imports `src/client/`.
+- `src/client/application/` holds the framework-free `AppController`, tested headlessly in Node with zero Vue imports.
+- `src/client/adapters/` holds browser I/O for HTTP, WebCrypto, IndexedDB, WebSocket, Web Push, and QR codes.
+- `src/client/ui/` holds thin Vue 3 components styled with semantic `@theme` tokens (no hardcoded palette or hex colors, no `v-html`, and no `watch` or `watchEffect`).
 
-## Before Opening a Pull Request
+## Before opening a pull request
 
 Run the full verification suite locally:
 
@@ -36,6 +36,6 @@ pnpm test:smoke   # optional local Chromium E2E smoke test (requires Python + Pl
 
 Keep PRs focused, update tests alongside behavior changes, and include a clear summary of what changed and why.
 
-## Reporting Security Issues
+## Reporting security issues
 
-Please do not open public issues for security vulnerabilities. Report them privately using [GitHub Security Advisories](https://github.com/ShiosOS/starjar/security/advisories/new) (see [`SECURITY.md`](SECURITY.md)).
+Do not open public issues for security vulnerabilities. Report them privately using [GitHub Security Advisories](https://github.com/ShiosOS/starjar/security/advisories/new) (see [`SECURITY.md`](SECURITY.md)).

@@ -1,11 +1,11 @@
-# ADR-0002: Client-Side Encryption, Field Tagging, and Unencrypted Point Math
+# ADR-0002: Client-side encryption, field tagging, and unencrypted point math
 
 - **Status**: Accepted (extended by [ADR-0004](0004-multi-jar-and-in-app-member-invites.md) for per-Jar keys and `starjar:v1:jar:<jarId>:...` AAD)
 - **Date**: 2026-11-30
 
 ## Context
 
-Household tasks, rules, rewards, and notes are personal. Storing them as plain text in a hosted database means any accidental leak, misconfigured dashboard, or server compromise exposes private family life. At the same time, the server still needs to enforce real business rules—like preventing double-spending a reward or applying a retried bonus twice.
+Household tasks, rules, rewards, and notes are personal. Storing them as plain text in a hosted database means any accidental leak, misconfigured dashboard, or server compromise exposes private family life. At the same time, the server still needs to enforce real business rules, like preventing double-spending a reward or applying a retried bonus twice.
 
 ## Decision
 
@@ -25,4 +25,4 @@ Household tasks, rules, rewards, and notes are personal. Storing them as plain t
 ## Trade-offs
 
 - **What we gain**: Zero-knowledge storage for every personal string without losing atomic server-side accounting or needing complex homomorphic crypto.
-- **What we accept**: The server can see _how many_ points moved and _when_—just not _why_ or _what_ the task/rule/reward was called. And because the server never holds the key, losing both phones _and_ the Backup Code means encrypted text cannot be recovered.
+- **What we accept**: The server can see _how many_ points moved and _when_, just not _why_ or _what_ the task, rule, or reward was called. And because the server never holds the key, losing both phones _and_ the Backup Code means encrypted text cannot be recovered.
