@@ -70,21 +70,54 @@ def main() -> None:
     try:
         wait_for_health(BASE_URL)
         with sync_playwright() as p:
-            browser = p.chromium.launch()
+            browser = p.chromium.launch(args=["--disable-dev-shm-usage"])
             errors: list[str] = []
+            offline_active = [False]
+
+            def attach_browser_checks(page, label: str) -> None:
+                def is_expected_offline(text: str) -> bool:
+                    return offline_active[0] and any(
+                        token in text
+                        for token in (
+                            "ERR_INTERNET_DISCONNECTED",
+                            "Failed to fetch",
+                            "WebSocket",
+                            "net::ERR_",
+                            "503",
+                        )
+                    )
+
+                page.on("pageerror", lambda err: errors.append(f"{label} pageerror: {err}"))
+
+                def on_console(msg) -> None:
+                    if msg.type in ("warning", "error", "assert"):
+                        if not is_expected_offline(msg.text):
+                            errors.append(f"{label} console.{msg.type}: {msg.text}")
+
+                page.on("console", on_console)
+                page.on(
+                    "requestfailed",
+                    lambda req: errors.append(
+                        f"{label} requestfailed: {req.method} {req.url} ({req.failure})"
+                    )
+                    if not is_expected_offline(f"{req.url} {req.failure}")
+                    else None,
+                )
+                page.on(
+                    "response",
+                    lambda resp: errors.append(
+                        f"{label} HTTP {resp.status}: {resp.request.method} {resp.url}"
+                    )
+                    if resp.status >= 400 and not is_expected_offline(str(resp.status))
+                    else None,
+                )
 
             # Journey 1: Member A picks Parent & Kid preset, starts household, pairs Member B, live WS sync
             ctx_a = browser.new_context(
                 viewport={"width": 390, "height": 844}, device_scale_factor=2
             )
             page_a = ctx_a.new_page()
-            page_a.on("pageerror", lambda err: errors.append(f"Member A pageerror: {err}"))
-            page_a.on(
-                "console",
-                lambda msg: errors.append(f"Member A CSP error: {msg.text}")
-                if msg.type == "error" and "Content Security Policy" in msg.text
-                else None,
-            )
+            attach_browser_checks(page_a, "Member A")
 
             page_a.goto(BASE_URL, wait_until="networkidle")
             page_a.get_by_test_id("preset-parent_kid").click()
@@ -108,7 +141,7 @@ def main() -> None:
                 viewport={"width": 390, "height": 844}, device_scale_factor=2
             )
             page_b = ctx_b.new_page()
-            page_b.on("pageerror", lambda err: errors.append(f"Member B pageerror: {err}"))
+            attach_browser_checks(page_b, "Member B")
 
             page_b.goto(BASE_URL, wait_until="networkidle")
             page_b.get_by_role("button", name="Member B").first.click()
@@ -135,7 +168,7 @@ def main() -> None:
             page_a.locator('form button[type="submit"]').last.click()
             page_a.get_by_text("Helped with dinner!").wait_for(timeout=10_000)
 
-            page_b.get_by_role("button", name="History").click()
+            page_b.get_by_role("button", name="History", exact=True).click()
             page_b.get_by_text("50", exact=True).first.wait_for(timeout=10_000)
             page_b.get_by_text("Helped with dinner!").wait_for(timeout=10_000)
             if SCREENSHOT_DIR:
@@ -147,8 +180,11 @@ def main() -> None:
             page_b.reload(wait_until="networkidle")
             page_b.get_by_text("50", exact=True).first.wait_for(timeout=10_000)
 
+            offline_active[0] = True
             ctx_b.set_offline(True)
             page_b.get_by_text("Offline", exact=False).first.wait_for(timeout=10_000)
+            ctx_b.set_offline(False)
+            offline_active[0] = False
 
             # Journey 3: Revoke the only earner, delete the only Jar, then create a new Jar by email
             page_a.get_by_test_id("settings-gear-button").click()
