@@ -9,7 +9,7 @@ import {
   Settings,
   X,
 } from "@lucide/vue";
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref } from "vue";
 import type { PointAdjustmentKind } from "../../../shared/domain/activity/activity-entry";
 import type {
   CustomThemeScope,
@@ -39,39 +39,44 @@ import type {
   RuleSlipInput,
   SaveCustomThemeInput,
 } from "../../application/ports";
-import AdminMembersSheet from "../components/AdminMembersSheet.vue";
 import BalanceHeader from "../components/BalanceHeader.vue";
 import BottomTabBar from "../components/BottomTabBar.vue";
-import CreateJarSheet from "../components/CreateJarSheet.vue";
 import DevMemberSwitcher from "../components/DevMemberSwitcher.vue";
-import DiagnosticsSheet from "../components/DiagnosticsSheet.vue";
 import HeaderEmblem from "../components/HeaderEmblem.vue";
 import { jarDisplayLabel } from "../components/jar-display";
-import JarMembersSheet from "../components/JarMembersSheet.vue";
-import JarSwitcherSheet from "../components/JarSwitcherSheet.vue";
-import MakeupActionSheet from "../components/MakeupActionSheet.vue";
-import MakeupFormSheet from "../components/MakeupFormSheet.vue";
 import type { AppTab } from "../components/navigation";
 import OfflineBanner from "../components/OfflineBanner.vue";
-import PrivacyLockOverlay from "../components/PrivacyLockOverlay.vue";
-import QuestActionSheet from "../components/QuestActionSheet.vue";
-import QuestFormSheet from "../components/QuestFormSheet.vue";
-import QuickAdjustSheet from "../components/QuickAdjustSheet.vue";
-import RedemptionResolveSheet from "../components/RedemptionResolveSheet.vue";
-import RewardFormSheet from "../components/RewardFormSheet.vue";
-import RoleSwapSheet from "../components/RoleSwapSheet.vue";
-import RuleFormSheet from "../components/RuleFormSheet.vue";
-import RuleSlipSheet from "../components/RuleSlipSheet.vue";
-import ThemeEditorSheet from "../components/ThemeEditorSheet.vue";
 import AppButton from "../components/ui/AppButton.vue";
 import AppCard from "../components/ui/AppCard.vue";
-import ActivityPage from "../pages/ActivityPage.vue";
-import OnboardingPage from "../pages/OnboardingPage.vue";
-import ProfileSettingsPage from "../pages/ProfileSettingsPage.vue";
 import QuestsPage from "../pages/QuestsPage.vue";
-import RulesPage from "../pages/RulesPage.vue";
-import ShopPage from "../pages/ShopPage.vue";
 import { provideAppController } from "../stores/use-app";
+
+const AdminMembersSheet = defineAsyncComponent(() => import("../components/AdminMembersSheet.vue"));
+const CreateJarSheet = defineAsyncComponent(() => import("../components/CreateJarSheet.vue"));
+const DiagnosticsSheet = defineAsyncComponent(() => import("../components/DiagnosticsSheet.vue"));
+const JarMembersSheet = defineAsyncComponent(() => import("../components/JarMembersSheet.vue"));
+const JarSwitcherSheet = defineAsyncComponent(() => import("../components/JarSwitcherSheet.vue"));
+const MakeupActionSheet = defineAsyncComponent(() => import("../components/MakeupActionSheet.vue"));
+const MakeupFormSheet = defineAsyncComponent(() => import("../components/MakeupFormSheet.vue"));
+const PrivacyLockOverlay = defineAsyncComponent(
+  () => import("../components/PrivacyLockOverlay.vue"),
+);
+const QuestActionSheet = defineAsyncComponent(() => import("../components/QuestActionSheet.vue"));
+const QuestFormSheet = defineAsyncComponent(() => import("../components/QuestFormSheet.vue"));
+const QuickAdjustSheet = defineAsyncComponent(() => import("../components/QuickAdjustSheet.vue"));
+const RedemptionResolveSheet = defineAsyncComponent(
+  () => import("../components/RedemptionResolveSheet.vue"),
+);
+const RewardFormSheet = defineAsyncComponent(() => import("../components/RewardFormSheet.vue"));
+const RoleSwapSheet = defineAsyncComponent(() => import("../components/RoleSwapSheet.vue"));
+const RuleFormSheet = defineAsyncComponent(() => import("../components/RuleFormSheet.vue"));
+const RuleSlipSheet = defineAsyncComponent(() => import("../components/RuleSlipSheet.vue"));
+const ThemeEditorSheet = defineAsyncComponent(() => import("../components/ThemeEditorSheet.vue"));
+const ActivityPage = defineAsyncComponent(() => import("../pages/ActivityPage.vue"));
+const OnboardingPage = defineAsyncComponent(() => import("../pages/OnboardingPage.vue"));
+const ProfileSettingsPage = defineAsyncComponent(() => import("../pages/ProfileSettingsPage.vue"));
+const RulesPage = defineAsyncComponent(() => import("../pages/RulesPage.vue"));
+const ShopPage = defineAsyncComponent(() => import("../pages/ShopPage.vue"));
 
 const props = defineProps<{
   controller: AppController;

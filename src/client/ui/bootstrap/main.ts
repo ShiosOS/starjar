@@ -1,12 +1,4 @@
-import "@fontsource/fraunces/600.css";
-import "@fontsource/fraunces/700.css";
-import "@fontsource/plus-jakarta-sans/500.css";
-import "@fontsource/plus-jakarta-sans/600.css";
-import "@fontsource/plus-jakarta-sans/700.css";
-import "@fontsource/plus-jakarta-sans/800.css";
-import "@fontsource/quicksand/500.css";
-import "@fontsource/quicksand/600.css";
-import "@fontsource/quicksand/700.css";
+import "../styles/fonts.css";
 import { createApp } from "vue";
 import { createBrowserOnlineStatus } from "../../adapters/browser-online-status";
 import { createBrowserPushManager } from "../../adapters/browser-push-manager";
