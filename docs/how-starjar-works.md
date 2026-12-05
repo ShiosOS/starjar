@@ -8,20 +8,20 @@ A Jar is an independent space with one Earner, one or more Organizers, one point
 
 ```mermaid
 flowchart LR
-  Jordan["Jordan (Organizer)"]
-  Taylor["Taylor (Earner)"]
-  Devon["Devon (Earner)"]
+  Organizer["Organizer"]
+  EarnerA["Earner 1"]
+  EarnerB["Earner 2"]
 
-  JarA["Taylor's Jar\nOwn key, balance, tasks, rewards"]
-  JarB["Devon's Jar\nOwn key, balance, tasks, rewards"]
+  JarA["Jar 1\nOwn key, balance, tasks, rewards"]
+  JarB["Jar 2\nOwn key, balance, tasks, rewards"]
 
-  Jordan --> JarA
-  Taylor --> JarA
-  Jordan --> JarB
-  Devon --> JarB
+  Organizer --> JarA
+  EarnerA --> JarA
+  Organizer --> JarB
+  EarnerB --> JarB
 ```
 
-Separating Jars keeps each person's tasks, house rules, and notes private from everyone else in the household. Taylor cannot read or open Devon's Jar because Taylor's device does not hold Devon's key.
+Separating Jars keeps each Earner's tasks, house rules, and notes private from everyone else in the household. Earner 1 cannot read or open Jar 2 because Earner 1's device does not hold Jar 2's key.
 
 ## Why roles are flexible
 
@@ -39,9 +39,9 @@ Starjar runs on Cloudflare Workers and Durable Objects, yet Cloudflare cannot re
 
 ```mermaid
 flowchart LR
-  DevA["Jordan's device\nEncrypts with Jar key"]
+  DevA["Organizer's device\nEncrypts with Jar key"]
   Server["Cloudflare Worker and SQLite\nStores ciphertext and point math"]
-  DevB["Taylor's device\nDecrypts with Jar key"]
+  DevB["Earner's device\nDecrypts with Jar key"]
 
   DevA -->|AES-256-GCM ciphertext| Server
   Server -->|AES-256-GCM ciphertext| DevB

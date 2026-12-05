@@ -1,6 +1,6 @@
 # Get started with Starjar
 
-In this tutorial, you set up a Starjar Jar for two roommates named Jordan and Taylor, link Taylor's device, and finish one task from start to reward.
+In this tutorial, you create a household Jar with the **Roommates** preset, link a second device, and finish one task from start to reward.
 
 ![Animated walkthrough of first-run setup, pairing a second device, and adding another Jar](media/setup-and-pairing.webp)
 
@@ -23,17 +23,15 @@ Open `http://localhost:5173` in two browser tabs if you test locally. Use the to
 
 ## Step 1: Create your first Jar
 
-A Jar holds one person's tasks, house rules, rewards, and point balance. Each Jar uses its own private encryption key on your device. Read [how Starjar works](how-starjar-works.md) for details.
+A Jar holds one Earner's tasks, house rules, rewards, and point balance. Each Jar uses its own private encryption key on your device. Read [how Starjar works](how-starjar-works.md) for details.
 
-1. Open Starjar on Jordan's device.
+1. Open Starjar on the Organizer's device.
 2. Select **Roommates** under **Household preset**.
-   The **Points label** changes to `Points` and the **Emoji** changes to a house icon.
-3. Enter `Jordan` in **First name**.
-4. Enter `Taylor` in **Second name**.
-5. Keep **Jordan** selected under **Who starts as Organizer?**.
-6. Select **Start household**.
+   The preset fills `Alex` and `Sam` as the default names, `Points` as **Points label**, and a house icon as **Emoji**. You can replace the names now or later in **Settings**.
+3. Keep the first person selected under **Who starts as Organizer?**.
+4. Select **Start household**.
 
-![First-run household setup form filled in for Jordan and Taylor using the Roommates preset](screenshots/guide_01_setup.png)
+![First-run household setup form with the Roommates preset selected](screenshots/guide_01_setup.png)
 
 You see the **Add another device** window with a QR code and a backup code.
 
@@ -48,25 +46,25 @@ Starjar generates a 256-bit key in your browser and never sends it to the server
 
 ![Add another device window displaying a QR code and a copyable backup code](screenshots/guide_02_pairing_qr.png)
 
-You land on **Settings** with `Jordan · Organizer` and `0 Points` under `Taylor's balance`.
+You land on **Settings** with `Alex · Organizer` and `0 Points` under `Sam's balance`.
 
 ## Step 3: Link the second device
 
-Now link Taylor's phone or browser tab so Taylor can view and complete tasks.
+Now link the Earner's phone or browser tab so the Earner can view and complete tasks.
 
-1. Open Starjar on Taylor's device.
+1. Open Starjar on the Earner's device.
    You see the **Join your household** screen.
-2. If Taylor is next to Jordan, select **Scan QR code** and scan Jordan's screen.
+2. If both devices are in the same room, select **Scan QR code** and scan the Organizer's screen.
 3. If you are pairing by code, paste the backup code into **Backup code**.
 4. Select **Join household**.
 
 ![Join your household screen with the backup code pasted in](screenshots/guide_03_join.png)
 
-Taylor's device unlocks and opens **Tasks**. The balance card shows `Taylor · Earner`, `0 Points`, and `Your balance`.
+The Earner's device unlocks and opens **Tasks**. The balance card shows `Sam · Earner`, `0 Points`, and `Your balance`.
 
 ## Step 4: Add one task and one reward
 
-Return to Jordan's device to create a task and a reward.
+Return to the Organizer's device to create a task and a reward.
 
 1. Select **Tasks** in the top navigation bar.
 2. Select **New task**.
@@ -74,7 +72,7 @@ Return to Jordan's device to create a task and a reward.
 4. Enter `Wipe grates and backsplash after cooking` in **Details**.
 5. Enter `10` in the points field.
 6. Leave **One-off** selected and select **Create task**.
-   The task appears in Jordan's list and syncs to Taylor's device.
+   The task appears in the Organizer's list and syncs to the Earner's device.
 7. Select **Rewards** in the top navigation bar.
 8. Select **New reward**.
 9. Enter `Dinner takeout on me` in **Reward title**.
@@ -85,15 +83,15 @@ The balance card on both devices now shows a progress bar for `Dinner takeout on
 
 ## Step 5: Complete the task and redeem the reward
 
-Switch to Taylor's device to earn points and claim the reward.
+Switch to the Earner's device to earn points and claim the reward.
 
 1. On **Tasks**, select **Complete** on `Clean the stovetop`.
-   Taylor's balance updates from `0 Points` to `10 Points`. The progress bar turns green and displays `100%`.
+   The balance updates from `0 Points` to `10 Points`. The progress bar turns green and displays `100%`.
 2. Select the green progress bar on the balance card.
    Starjar jumps to **Rewards**.
 3. Select **Redeem 10** on `Dinner takeout on me`.
-   Taylor's balance returns to `0 Points`, and the reward moves to the pending delivery list.
-4. On Jordan's device, open **Rewards** and select **Mark delivered** on the pending reward.
+   The balance returns to `0 Points`, and the reward moves to the pending delivery list.
+4. On the Organizer's device, open **Rewards** and select **Mark delivered** on the pending reward.
    The reward moves to completed history on both devices.
 
 ## Next steps

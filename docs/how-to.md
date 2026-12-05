@@ -1,6 +1,6 @@
 # How to use Starjar
 
-Use these guides to run daily tasks, house rules, rewards, multiple Jars, themes, and device locks. The examples use a roommate household with Jordan as Organizer and Taylor as Earner.
+Use these guides to run daily tasks, house rules, rewards, multiple Jars, themes, and device locks. The screenshots use the **Roommates** preset with the default **Organizer** and **Earner** roles.
 
 ![Animated walkthrough of awarding points, checking history, viewing rules and rewards, switching Jars, changing themes, and previewing the Earner view](media/daily-flow.webp)
 
