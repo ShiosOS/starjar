@@ -18,7 +18,6 @@ import type {
 import { useApp } from "../stores/use-app";
 import { jarDisplayLabel } from "./jar-display";
 import AppButton from "./ui/AppButton.vue";
-import AppCard from "./ui/AppCard.vue";
 import AppInput from "./ui/AppInput.vue";
 
 const DEFAULT_QUIET_START = "22:00";
@@ -390,23 +389,29 @@ onMounted(() => {
 </script>
 
 <template>
-  <AppCard class="space-y-4">
-    <div class="flex items-center justify-between gap-2">
-      <div class="flex items-center gap-2">
-        <Bell class="h-4 w-4 text-accent" />
-        <h3 class="text-sm font-semibold text-ink">Notifications</h3>
+  <div class="space-y-5">
+    <div
+      class="flex items-center justify-between gap-2 rounded-2xl border border-border bg-surface px-3.5 py-3"
+    >
+      <div class="flex items-center gap-2.5">
+        <Bell class="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
+        <div>
+          <p class="text-xs font-semibold text-ink">Push alerts</p>
+          <p class="text-[11px] text-ink-subtle">
+            <template v-if="activeSubscription !== null">Active on this device</template>
+            <template v-else-if="!pushConfig.configured"
+              >Not configured on this server yet</template
+            >
+            <template v-else-if="permission === 'denied'">Blocked in browser settings</template>
+            <template v-else>Turned off on this device</template>
+          </p>
+        </div>
       </div>
       <span
         v-if="activeSubscription !== null"
         class="rounded-full bg-positive-soft px-2.5 py-0.5 text-xs font-medium text-positive"
       >
         Active
-      </span>
-      <span
-        v-else-if="!pushConfig.configured"
-        class="rounded-full bg-surface px-2.5 py-0.5 text-xs font-medium text-ink-subtle"
-      >
-        Not set up
       </span>
       <span
         v-else-if="permission === 'denied'"
@@ -416,15 +421,11 @@ onMounted(() => {
       </span>
       <span
         v-else
-        class="rounded-full bg-surface px-2.5 py-0.5 text-xs font-medium text-ink-subtle"
+        class="rounded-full bg-surface-muted px-2.5 py-0.5 text-xs font-medium text-ink-subtle"
       >
         Off
       </span>
     </div>
-
-    <p class="text-xs leading-relaxed text-ink-subtle">
-      Notification text is readable only on your device.
-    </p>
 
     <div v-if="loading" class="text-xs text-ink-subtle">Checking notifications...</div>
 
@@ -433,10 +434,11 @@ onMounted(() => {
         <AppButton
           v-if="activeSubscription === null"
           size="sm"
+          block
           :disabled="pushActionsDisabled || !pushSupported || !pushConfig.configured"
           @click="handleEnablePush"
         >
-          <Bell class="mr-1.5 h-3.5 w-3.5" />
+          <Bell class="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
           {{ pushBusy ? "Enabling..." : "Enable notifications" }}
         </AppButton>
         <template v-else>
@@ -446,7 +448,7 @@ onMounted(() => {
             :disabled="pushActionsDisabled"
             @click="handleSendTestPush"
           >
-            <Send class="mr-1.5 h-3.5 w-3.5" />
+            <Send class="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
             Send test alert
           </AppButton>
           <AppButton
@@ -455,168 +457,170 @@ onMounted(() => {
             :disabled="pushActionsDisabled"
             @click="handleDisablePush"
           >
-            <BellOff class="mr-1.5 h-3.5 w-3.5" />
+            <BellOff class="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
             Turn off
           </AppButton>
         </template>
       </div>
 
-      <p v-if="!pushConfig.configured" class="text-xs text-ink-subtle">
-        Push alerts are not enabled on this server yet. Discreet lock screen settings below still
-        apply on this device.
-      </p>
-
-      <div class="space-y-2 border-t border-border pt-3">
-        <p class="text-xs font-medium text-ink">Notify me on</p>
-        <div class="flex flex-wrap gap-1.5">
-          <button
-            v-for="eventType in SUBSCRIBABLE_NOTIFICATION_EVENTS"
-            :key="eventType"
-            type="button"
-            :disabled="pushPrefsDisabled"
-            :aria-pressed="enabledEvents.includes(eventType)"
-            :class="[
-              'rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50',
-              enabledEvents.includes(eventType)
-                ? 'border-accent bg-accent-soft text-accent'
-                : 'border-border bg-surface text-ink-subtle hover:text-ink',
-            ]"
-            @click="toggleEvent(eventType)"
-          >
-            {{ EVENT_LABELS[eventType] }}
-          </button>
-        </div>
-      </div>
-
-      <div
-        v-if="showPerJarMute"
-        data-testid="per-jar-mute-section"
-        class="space-y-2.5 border-t border-border pt-3"
-      >
-        <div class="flex items-center gap-2">
-          <BellOff class="h-4 w-4 text-accent" />
-          <div>
-            <p class="text-sm font-semibold text-ink">Muted Jars</p>
-            <p class="text-xs text-ink-subtle">Silence alerts from specific Jars on this device</p>
+      <template v-if="activeSubscription !== null">
+        <div class="space-y-2 border-t border-border pt-4">
+          <p class="text-xs font-semibold text-ink">Notify me on</p>
+          <div class="flex flex-wrap gap-1.5">
+            <button
+              v-for="eventType in SUBSCRIBABLE_NOTIFICATION_EVENTS"
+              :key="eventType"
+              type="button"
+              :disabled="pushPrefsDisabled"
+              :aria-pressed="enabledEvents.includes(eventType)"
+              :class="[
+                'touch-manipulation rounded-full border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none disabled:opacity-50',
+                enabledEvents.includes(eventType)
+                  ? 'border-accent bg-accent-soft text-accent'
+                  : 'border-border bg-surface text-ink-subtle hover:text-ink',
+              ]"
+              @click="toggleEvent(eventType)"
+            >
+              {{ EVENT_LABELS[eventType] }}
+            </button>
           </div>
         </div>
-        <div class="space-y-2">
-          <div
-            v-for="item in availableJars"
-            :key="item.jar.id"
-            class="flex items-center justify-between gap-3 rounded-2xl border border-border bg-surface px-3 py-2"
-          >
-            <div class="min-w-0">
-              <p class="truncate text-xs font-semibold text-ink">{{ jarDisplayLabel(item) }}</p>
+
+        <div
+          v-if="showPerJarMute"
+          data-testid="per-jar-mute-section"
+          class="space-y-2.5 border-t border-border pt-4"
+        >
+          <div class="flex items-center gap-2">
+            <BellOff class="h-4 w-4 text-accent" aria-hidden="true" />
+            <div>
+              <p class="text-xs font-semibold text-ink">Muted Jars</p>
               <p class="text-[11px] text-ink-subtle">
-                {{ mutedJarIds.includes(item.jar.id) ? "Alerts muted" : "Alerts active" }}
+                Silence alerts from specific Jars on this device
               </p>
+            </div>
+          </div>
+          <div class="space-y-2">
+            <div
+              v-for="item in availableJars"
+              :key="item.jar.id"
+              class="flex items-center justify-between gap-3 rounded-2xl border border-border bg-surface px-3 py-2"
+            >
+              <div class="min-w-0">
+                <p class="truncate text-xs font-semibold text-ink">{{ jarDisplayLabel(item) }}</p>
+                <p class="text-[11px] text-ink-subtle">
+                  {{ mutedJarIds.includes(item.jar.id) ? "Alerts muted" : "Alerts active" }}
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                :data-testid="`mute-jar-toggle-${item.jar.id}`"
+                :aria-label="`Mute alerts for ${jarDisplayLabel(item)}`"
+                :aria-checked="mutedJarIds.includes(item.jar.id)"
+                :disabled="pushActionsDisabled"
+                :class="[
+                  'relative inline-flex h-6 w-11 shrink-0 touch-manipulation items-center rounded-full transition-colors focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none disabled:opacity-50',
+                  mutedJarIds.includes(item.jar.id) ? 'bg-accent' : 'bg-border',
+                ]"
+                @click="handleToggleJarMute(item.jar.id)"
+              >
+                <span
+                  :class="[
+                    'inline-block h-4 w-4 rounded-full bg-white transition-transform',
+                    mutedJarIds.includes(item.jar.id) ? 'translate-x-6' : 'translate-x-1',
+                  ]"
+                />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div data-testid="quiet-hours-section" class="space-y-3 border-t border-border pt-4">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <Moon class="h-4 w-4 text-accent" aria-hidden="true" />
+              <div>
+                <p class="text-xs font-semibold text-ink">Quiet hours</p>
+                <p class="text-[11px] text-ink-subtle">Pause alerts overnight on this device</p>
+              </div>
             </div>
             <button
               type="button"
               role="switch"
-              :data-testid="`mute-jar-toggle-${item.jar.id}`"
-              :aria-label="`Mute alerts for ${jarDisplayLabel(item)}`"
-              :aria-checked="mutedJarIds.includes(item.jar.id)"
-              :disabled="pushActionsDisabled"
+              data-testid="quiet-hours-toggle"
+              aria-label="Toggle quiet hours"
+              :aria-checked="quietHoursEnabled"
+              :disabled="pushPrefsDisabled"
               :class="[
-                'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-50',
-                mutedJarIds.includes(item.jar.id) ? 'bg-accent' : 'bg-border',
+                'relative inline-flex h-6 w-11 shrink-0 touch-manipulation items-center rounded-full transition-colors focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none disabled:opacity-50',
+                quietHoursEnabled ? 'bg-accent' : 'bg-border',
               ]"
-              @click="handleToggleJarMute(item.jar.id)"
+              @click="handleToggleQuietHours"
             >
               <span
                 :class="[
                   'inline-block h-4 w-4 rounded-full bg-white transition-transform',
-                  mutedJarIds.includes(item.jar.id) ? 'translate-x-6' : 'translate-x-1',
+                  quietHoursEnabled ? 'translate-x-6' : 'translate-x-1',
                 ]"
               />
             </button>
           </div>
-        </div>
-      </div>
 
-      <div data-testid="quiet-hours-section" class="space-y-3 border-t border-border pt-3">
+          <div v-if="quietHoursEnabled" class="space-y-2.5">
+            <div class="grid grid-cols-2 gap-2.5">
+              <label for="quiet-hours-start" class="block space-y-1">
+                <span class="block text-xs font-medium text-ink-muted">Start</span>
+                <input
+                  id="quiet-hours-start"
+                  v-model="quietStart"
+                  type="time"
+                  data-testid="quiet-start-input"
+                  :disabled="pushPrefsDisabled"
+                  class="w-full rounded-2xl border border-border bg-surface px-3 py-2 text-base text-ink outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/30 disabled:opacity-50 sm:text-sm"
+                  @change="handleQuietHoursTimeChange"
+                />
+              </label>
+              <label for="quiet-hours-end" class="block space-y-1">
+                <span class="block text-xs font-medium text-ink-muted">End</span>
+                <input
+                  id="quiet-hours-end"
+                  v-model="quietEnd"
+                  type="time"
+                  data-testid="quiet-end-input"
+                  :disabled="pushPrefsDisabled"
+                  class="w-full rounded-2xl border border-border bg-surface px-3 py-2 text-base text-ink outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/30 disabled:opacity-50 sm:text-sm"
+                  @change="handleQuietHoursTimeChange"
+                />
+              </label>
+            </div>
+            <p class="text-xs text-ink-subtle">
+              Alerts are paused during these hours in {{ deviceTimezone }}.
+            </p>
+          </div>
+        </div>
+      </template>
+
+      <div class="space-y-3 border-t border-border pt-4">
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-2">
-            <Moon class="h-4 w-4 text-accent" />
+            <EyeOff class="h-4 w-4 text-warning" aria-hidden="true" />
             <div>
-              <p class="text-sm font-semibold text-ink">Quiet hours</p>
-              <p class="text-xs text-ink-subtle">Pause alerts overnight on this device</p>
+              <p class="text-xs font-semibold text-ink">Discreet lock screen</p>
+              <p class="text-[11px] text-ink-subtle">
+                Hide names and task text on lock-screen alerts on this device
+              </p>
             </div>
           </div>
           <button
             type="button"
             role="switch"
-            data-testid="quiet-hours-toggle"
-            aria-label="Toggle quiet hours"
-            :aria-checked="quietHoursEnabled"
-            :disabled="pushPrefsDisabled"
-            :class="[
-              'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-50',
-              quietHoursEnabled ? 'bg-accent' : 'bg-border',
-            ]"
-            @click="handleToggleQuietHours"
-          >
-            <span
-              :class="[
-                'inline-block h-4 w-4 rounded-full bg-white transition-transform',
-                quietHoursEnabled ? 'translate-x-6' : 'translate-x-1',
-              ]"
-            />
-          </button>
-        </div>
-
-        <div v-if="quietHoursEnabled" class="space-y-2.5">
-          <div class="grid grid-cols-2 gap-2.5">
-            <label for="quiet-hours-start" class="block space-y-1">
-              <span class="block text-xs font-medium text-ink-muted">Start</span>
-              <input
-                id="quiet-hours-start"
-                v-model="quietStart"
-                type="time"
-                data-testid="quiet-start-input"
-                :disabled="pushPrefsDisabled"
-                class="w-full rounded-2xl border border-border bg-surface px-3 py-2 text-base text-ink outline-none focus:border-accent disabled:opacity-50 sm:text-sm"
-                @change="handleQuietHoursTimeChange"
-              />
-            </label>
-            <label for="quiet-hours-end" class="block space-y-1">
-              <span class="block text-xs font-medium text-ink-muted">End</span>
-              <input
-                id="quiet-hours-end"
-                v-model="quietEnd"
-                type="time"
-                data-testid="quiet-end-input"
-                :disabled="pushPrefsDisabled"
-                class="w-full rounded-2xl border border-border bg-surface px-3 py-2 text-base text-ink outline-none focus:border-accent disabled:opacity-50 sm:text-sm"
-                @change="handleQuietHoursTimeChange"
-              />
-            </label>
-          </div>
-          <p class="text-xs text-ink-subtle">
-            Alerts are paused during these hours in {{ deviceTimezone }}.
-          </p>
-        </div>
-      </div>
-
-      <div class="space-y-3 border-t border-border pt-3">
-        <div class="flex items-center justify-between gap-2">
-          <div class="flex items-center gap-2">
-            <EyeOff class="h-4 w-4 text-warning" />
-            <div>
-              <p class="text-sm font-semibold text-ink">Discreet lock screen</p>
-              <p class="text-xs text-ink-subtle">Applies only to this device</p>
-            </div>
-          </div>
-          <button
-            type="button"
-            role="switch"
+            data-testid="discreet-mode-toggle"
             aria-label="Toggle discreet lock screen"
             :aria-checked="discreetEnabled"
             :disabled="discreetBusy"
             :class="[
-              'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-50',
+              'relative inline-flex h-6 w-11 shrink-0 touch-manipulation items-center rounded-full transition-colors focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none disabled:opacity-50',
               discreetEnabled ? 'bg-accent' : 'bg-border',
             ]"
             @click="handleToggleDiscreet"
@@ -630,47 +634,54 @@ onMounted(() => {
           </button>
         </div>
 
-        <div class="rounded-2xl border border-border bg-surface p-3">
-          <div class="flex items-center gap-1.5 text-[11px] font-medium text-ink-subtle">
-            <ShieldCheck class="h-3.5 w-3.5 text-positive" />
-            <span>Lock-screen preview</span>
+        <template v-if="discreetEnabled">
+          <div class="rounded-2xl border border-border bg-surface p-3">
+            <div class="flex items-center gap-1.5 text-[11px] font-medium text-ink-subtle">
+              <ShieldCheck class="h-3.5 w-3.5 text-positive" aria-hidden="true" />
+              <span>Lock-screen preview</span>
+            </div>
+            <p class="mt-1.5 text-sm font-semibold text-ink">{{ previewDisplay.title }}</p>
+            <p class="mt-0.5 text-xs text-ink-muted">{{ previewDisplay.body }}</p>
           </div>
-          <p class="mt-1.5 text-sm font-semibold text-ink">{{ previewDisplay.title }}</p>
-          <p class="mt-0.5 text-xs text-ink-muted">{{ previewDisplay.body }}</p>
-        </div>
 
-        <form class="space-y-2.5" @submit.prevent="handleSaveDiscreet">
-          <AppInput
-            id="discreet-cover-title"
-            v-model="coverTitle"
-            label="Cover title"
-            placeholder="Starjar"
-            :maxlength="60"
-            :disabled="discreetBusy"
-          />
-          <AppInput
-            id="discreet-cover-body"
-            v-model="coverBody"
-            label="Cover message"
-            placeholder="New update available"
-            :maxlength="140"
-            :disabled="discreetBusy"
-          />
-          <AppButton type="submit" variant="secondary" size="sm" block :disabled="discreetBusy">
-            {{ discreetBusy ? "Saving..." : "Save discreet settings" }}
-          </AppButton>
-        </form>
+          <form class="space-y-2.5" @submit.prevent="handleSaveDiscreet">
+            <AppInput
+              id="discreet-cover-title"
+              v-model="coverTitle"
+              label="Cover title"
+              placeholder="Starjar"
+              :maxlength="60"
+              :disabled="discreetBusy"
+            />
+            <AppInput
+              id="discreet-cover-body"
+              v-model="coverBody"
+              label="Cover message"
+              placeholder="New update available"
+              :maxlength="140"
+              :disabled="discreetBusy"
+            />
+            <AppButton type="submit" variant="secondary" size="sm" block :disabled="discreetBusy">
+              {{ discreetBusy ? "Saving..." : "Save discreet text" }}
+            </AppButton>
+          </form>
+        </template>
       </div>
     </template>
 
     <p v-if="errorMessage !== null" role="alert" class="text-xs text-danger">
       {{ errorMessage }}
     </p>
-    <p v-if="statusMessage !== null" class="text-xs text-positive">
+    <p v-if="statusMessage !== null" role="status" aria-live="polite" class="text-xs text-positive">
       {{ statusMessage }}
     </p>
-    <p v-if="discreetSavedMessage !== null" class="text-xs text-positive">
+    <p
+      v-if="discreetSavedMessage !== null"
+      role="status"
+      aria-live="polite"
+      class="text-xs text-positive"
+    >
       {{ discreetSavedMessage }}
     </p>
-  </AppCard>
+  </div>
 </template>

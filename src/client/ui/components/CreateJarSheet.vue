@@ -150,7 +150,7 @@ function handleSubmit(): void {
       >
         {{ errorMessage }}
       </p>
-      <PairingKeyModal @close="emit('done')" />
+      <PairingKeyModal />
       <AppButton block data-testid="create-jar-done-button" @click="emit('done')">Done</AppButton>
     </div>
 

@@ -1,13 +1,8 @@
 <script setup lang="ts">
-import { Check, Copy, KeyRound, X } from "@lucide/vue";
+import { Check, Copy } from "@lucide/vue";
 import { computed, onMounted, ref } from "vue";
 import { useApp } from "../stores/use-app";
 import AppButton from "./ui/AppButton.vue";
-import AppCard from "./ui/AppCard.vue";
-
-const emit = defineEmits<{
-  close: [];
-}>();
 
 const { controller } = useApp();
 
@@ -38,27 +33,14 @@ onMounted(() => {
 </script>
 
 <template>
-  <AppCard class="space-y-4">
-    <div class="flex items-center justify-between gap-2">
-      <div class="flex items-center gap-2">
-        <KeyRound class="h-4 w-4 text-warning" />
-        <h2 class="text-sm font-semibold text-ink">Link device and backup code</h2>
-      </div>
-      <AppButton variant="ghost" size="sm" aria-label="Close backup code" @click="emit('close')">
-        <X class="h-4 w-4" />
-      </AppButton>
-    </div>
-
-    <p class="text-xs leading-relaxed text-ink-subtle">
-      Scan this QR code on another device, or store this backup code in a password manager. Your
-      private key stays only on your devices.
-    </p>
-
+  <div class="space-y-4">
     <div class="flex justify-center">
       <div class="rounded-2xl bg-white p-3 shadow-md">
         <img
           v-if="qrDataUrl !== null"
           :src="qrDataUrl"
+          width="192"
+          height="192"
           alt="Household pairing QR code"
           class="h-48 w-48"
         />
@@ -71,10 +53,11 @@ onMounted(() => {
       </div>
     </div>
 
-    <div class="rounded-2xl border border-border bg-surface p-3">
+    <div class="rounded-2xl border border-border bg-surface p-3.5">
       <p class="text-xs font-medium text-ink-subtle">Backup code</p>
       <p
         data-testid="recovery-key-value"
+        translate="no"
         class="mt-1.5 font-mono text-xs leading-relaxed break-all text-ink select-all"
       >
         {{ recoveryKey }}
@@ -82,9 +65,9 @@ onMounted(() => {
     </div>
 
     <AppButton variant="secondary" block @click="copyRecoveryKey">
-      <Check v-if="copied" class="mr-2 h-4 w-4" />
-      <Copy v-else class="mr-2 h-4 w-4" />
+      <Check v-if="copied" class="mr-2 h-4 w-4" aria-hidden="true" />
+      <Copy v-else class="mr-2 h-4 w-4" aria-hidden="true" />
       {{ copied ? "Backup code copied" : "Copy backup code" }}
     </AppButton>
-  </AppCard>
+  </div>
 </template>

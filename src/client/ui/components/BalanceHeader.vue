@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Minus, Pause, Pin, Plus, WifiOff } from "@lucide/vue";
+import { ChevronRight, Minus, Pause, Pin, Plus, WifiOff } from "@lucide/vue";
 import { computed } from "vue";
 import type { PointAdjustmentKind } from "../../../shared/domain/activity/activity-entry";
 import {
@@ -44,6 +44,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   openAdjust: [kind: PointAdjustmentKind];
+  openGoal: [];
 }>();
 
 const isAssigner = computed(() => props.currentSlot === props.household.assignerSlot);
@@ -64,6 +65,9 @@ const activeRoleLabel = computed(() => {
   return roleLabelForMember(props.profile, props.household.assignerSlot, props.currentSlot);
 });
 const earnerName = computed(() => earnerDisplayName(props.profile, props.household.assignerSlot));
+const balanceCaption = computed(() =>
+  isAssigner.value ? `${earnerName.value}'s balance` : "Your balance",
+);
 const showConnectionPill = computed(() => props.offline || !props.liveConnected);
 
 const goalClampedBalance = computed(() => Math.max(0, props.household.balance));
@@ -106,7 +110,7 @@ const goalProgressPercent = computed(() => {
           </span>
         </p>
         <p class="mt-1 text-xs text-ink-subtle">
-          <span>{{ earnerName }}'s balance</span>
+          <span>{{ balanceCaption }}</span>
           <span
             v-if="inDebt"
             class="ml-2 inline-block rounded-full bg-danger-soft px-2 py-0.5 font-semibold text-danger"
@@ -121,7 +125,7 @@ const goalProgressPercent = computed(() => {
             data-testid="paused-badge"
             class="inline-flex items-center gap-1 rounded-full bg-warning-soft px-2.5 py-1 text-xs font-medium text-warning"
           >
-            <Pause class="h-3 w-3" />
+            <Pause class="h-3 w-3" aria-hidden="true" />
             Paused
           </span>
           <span
@@ -131,7 +135,7 @@ const goalProgressPercent = computed(() => {
               offline ? 'text-warning' : 'text-ink-subtle',
             ]"
           >
-            <WifiOff class="h-3 w-3" />
+            <WifiOff class="h-3 w-3" aria-hidden="true" />
             {{ offline ? "Offline" : "Reconnecting" }}
           </span>
         </div>
@@ -140,19 +144,34 @@ const goalProgressPercent = computed(() => {
       <StarJarIllustration :emblem="emblem" :mode="mode" />
     </div>
 
-    <div
+    <button
       v-if="pinnedGoal !== null"
+      type="button"
       data-testid="pinned-goal-bar"
-      class="space-y-1.5 rounded-2xl border border-border bg-surface px-3.5 py-2.5"
+      :aria-label="
+        goalReady
+          ? `Open Rewards to redeem ${pinnedGoal.payload.title}`
+          : `View goal ${pinnedGoal.payload.title} in Rewards`
+      "
+      :class="[
+        'block w-full touch-manipulation space-y-1.5 rounded-2xl border px-3.5 py-2.5 text-left transition-colors focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none',
+        goalReady
+          ? 'border-positive/40 bg-positive-soft/60 hover:bg-positive-soft'
+          : 'border-border bg-surface hover:border-accent/40 hover:bg-surface-muted/60',
+      ]"
+      @click="emit('openGoal')"
     >
       <div class="flex items-center justify-between gap-2 text-xs">
-        <p
+        <span
           :class="[
             'flex min-w-0 items-center gap-1.5',
             goalReady ? 'font-semibold text-positive' : 'font-medium text-ink-muted',
           ]"
         >
-          <Pin :class="['h-3.5 w-3.5 shrink-0', goalReady ? 'text-positive' : 'text-accent']" />
+          <Pin
+            :class="['h-3.5 w-3.5 shrink-0', goalReady ? 'text-positive' : 'text-accent']"
+            aria-hidden="true"
+          />
           <span class="truncate">
             <template v-if="goalReady"> Ready to redeem {{ pinnedGoal.payload.title }} </template>
             <template v-else>
@@ -160,14 +179,20 @@ const goalProgressPercent = computed(() => {
               {{ profile.currencyEmoji }} toward {{ pinnedGoal.payload.title }}
             </template>
           </span>
-        </p>
-        <span
-          :class="[
-            'shrink-0 text-xs font-semibold tabular-nums',
-            goalReady ? 'text-positive' : 'text-ink-subtle',
-          ]"
-        >
-          {{ goalProgressPercent }}%
+        </span>
+        <span class="flex shrink-0 items-center gap-0.5">
+          <span
+            :class="[
+              'text-xs font-semibold tabular-nums',
+              goalReady ? 'text-positive' : 'text-ink-subtle',
+            ]"
+          >
+            {{ goalProgressPercent }}%
+          </span>
+          <ChevronRight
+            :class="['h-3.5 w-3.5', goalReady ? 'text-positive' : 'text-ink-subtle']"
+            aria-hidden="true"
+          />
         </span>
       </div>
 
@@ -187,7 +212,7 @@ const goalProgressPercent = computed(() => {
           :style="{ width: `${goalProgressPercent}%` }"
         />
       </div>
-    </div>
+    </button>
 
     <div v-if="isAssigner" class="grid grid-cols-2 gap-2.5">
       <AppButton
@@ -198,7 +223,7 @@ const goalProgressPercent = computed(() => {
         :disabled="readOnly === true"
         @click="emit('openAdjust', 'bonus')"
       >
-        <Plus class="mr-1.5 h-4 w-4" />
+        <Plus class="mr-1.5 h-4 w-4" aria-hidden="true" />
         Bonus
       </AppButton>
       <AppButton
@@ -209,7 +234,7 @@ const goalProgressPercent = computed(() => {
         :disabled="readOnly === true"
         @click="emit('openAdjust', 'deduction')"
       >
-        <Minus class="mr-1.5 h-4 w-4" />
+        <Minus class="mr-1.5 h-4 w-4" aria-hidden="true" />
         Deduct
       </AppButton>
     </div>

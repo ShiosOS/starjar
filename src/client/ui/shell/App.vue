@@ -228,6 +228,7 @@ type ActiveSheet = ActiveSheetInput & { readonly key: number };
 
 const activeTab = ref<AppTab>("tasks");
 const lastContentTab = ref<Exclude<AppTab, "settings">>("tasks");
+const initialPairingDismissed = ref(false);
 const activeSheet = ref<ActiveSheet | null>(null);
 let sheetNonce = 0;
 
@@ -287,6 +288,9 @@ function selectTab(tab: AppTab): void {
   controller.dismissPreviewNotice();
   if (tab !== "settings") {
     lastContentTab.value = tab;
+    if (activeTab.value === "settings") {
+      initialPairingDismissed.value = true;
+    }
   }
   activeTab.value = tab;
   scrollToTop();
@@ -345,15 +349,15 @@ async function handleInitialize(payload: {
 }): Promise<void> {
   const ok = await controller.initializeHousehold(payload.assignerSlot, payload.profile);
   if (ok) {
+    initialPairingDismissed.value = false;
     activeTab.value = "settings";
   }
 }
 
 async function handlePair(rawInput: string): Promise<void> {
-  const ok = await controller.pairWithKeyInput(rawInput);
-  if (ok) {
-    activeTab.value = "tasks";
-  }
+  lastContentTab.value = "tasks";
+  activeTab.value = "tasks";
+  await controller.pairWithKeyInput(rawInput);
 }
 
 async function handleAdjustPoints(payload: {
@@ -882,6 +886,7 @@ onUnmounted(() => {
               :emblem="state.resolvedTheme.headerEmblem"
               :mode="state.resolvedTheme.mode"
               @open-adjust="openSheet({ kind: 'adjust', initialKind: $event })"
+              @open-goal="selectTab('rewards')"
             />
           </div>
 
@@ -901,6 +906,7 @@ onUnmounted(() => {
               @open-create="openSheet({ kind: 'quest_form', editing: null })"
               @open-edit="openSheet({ kind: 'quest_form', editing: $event })"
               @archive="handleArchiveQuest"
+              @complete="controller.completeQuest($event, '')"
               @open-complete="openSheet({ kind: 'quest_action', mode: 'complete', item: $event })"
               @approve="controller.approveQuest($event)"
               @open-approve-note="
@@ -993,7 +999,9 @@ onUnmounted(() => {
               :shared-custom-themes="state.sharedCustomThemes"
               :privacy-lock-config="state.privacyLockConfig"
               :privacy-lock-busy="state.privacyLockBusy"
-              :initially-show-pairing="state.justInitialized && !state.previewAsEarner"
+              :initially-show-pairing="
+                state.justInitialized && !initialPairingDismissed && !state.previewAsEarner
+              "
               :busy="state.busy"
               :offline="state.isOffline"
               :error-message="state.errorMessage"
@@ -1021,6 +1029,7 @@ onUnmounted(() => {
               @toggle-blur="controller.setBlurOnBackground($event)"
               @lock-now="controller.lockNow()"
               @open-diagnostics="openSheet({ kind: 'diagnostics' })"
+              @dismiss-pairing="initialPairingDismissed = true"
             />
           </div>
         </div>

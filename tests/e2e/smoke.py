@@ -136,6 +136,7 @@ def main() -> None:
             body_text_a = page_a.locator("body").inner_text()
             for banned in ("E2EE", "PWA", "Base32", "CRC-16"):
                 assert banned not in body_text_a, f"Found banned jargon {banned!r} on Member A"
+            page_a.get_by_role("button", name="Close sheet").click()
 
             ctx_b = browser.new_context(
                 viewport={"width": 390, "height": 844}, device_scale_factor=2
@@ -150,9 +151,12 @@ def main() -> None:
             page_b.locator('form button[type="submit"]').click()
             page_b.get_by_test_id("balance-value").wait_for(timeout=10_000)
 
-            # Verify Earner Settings hides Organizer-only Household Labels card
+            # Verify Earner Settings hides Organizer-only labels row and admin controls
             page_b.get_by_test_id("settings-gear-button").click()
             page_b.get_by_text("Add another device").wait_for(timeout=10_000)
+            assert page_b.get_by_test_id("open-labels-button").count() == 0, (
+                "Earner should not see Organizer Names, roles, and currency row"
+            )
             assert page_b.get_by_test_id("household-labels-card").count() == 0, (
                 "Earner should not see Organizer Household Labels card"
             )

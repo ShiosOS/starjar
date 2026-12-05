@@ -230,8 +230,14 @@ function handleSelectCandidate(event: Event): void {
         {{ errorMessage }}
       </p>
 
-      <section class="space-y-2.5 border-t border-border pt-4">
-        <p class="text-xs font-semibold text-ink">Archive or delete</p>
+      <section class="space-y-3 border-t border-border pt-4">
+        <div class="space-y-0.5">
+          <p class="text-xs font-semibold text-danger">Danger zone</p>
+          <p class="text-[11px] leading-relaxed text-ink-subtle">
+            Archive makes this Jar read-only and keeps its history. Delete removes it permanently.
+          </p>
+        </div>
+
         <AppButton
           variant="secondary"
           block
@@ -239,8 +245,8 @@ function handleSelectCandidate(event: Event): void {
           :disabled="busy || offline"
           @click="emit('toggleArchive', !isArchived)"
         >
-          <ArchiveRestore v-if="isArchived" class="mr-1.5 h-4 w-4" />
-          <Archive v-else class="mr-1.5 h-4 w-4" />
+          <ArchiveRestore v-if="isArchived" class="mr-1.5 h-4 w-4" aria-hidden="true" />
+          <Archive v-else class="mr-1.5 h-4 w-4" aria-hidden="true" />
           {{ isArchived ? "Restore Jar" : "Archive Jar" }}
         </AppButton>
 
@@ -252,7 +258,7 @@ function handleSelectCandidate(event: Event): void {
             :disabled="busy || offline"
             @click="confirmingDelete = true"
           >
-            <Trash2 class="mr-1.5 h-4 w-4" />
+            <Trash2 class="mr-1.5 h-4 w-4" aria-hidden="true" />
             Delete Jar
           </AppButton>
         </div>

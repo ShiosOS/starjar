@@ -43,14 +43,16 @@ const emit = defineEmits<{
             </div>
             <DialogClose
               aria-label="Close sheet"
-              class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-ink-subtle transition hover:bg-surface-muted hover:text-ink"
+              class="flex h-9 w-9 shrink-0 touch-manipulation items-center justify-center rounded-xl text-ink-subtle transition-colors hover:bg-surface-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
             >
-              <X class="h-4.5 w-4.5" />
+              <X class="h-4.5 w-4.5" aria-hidden="true" />
             </DialogClose>
           </div>
         </div>
 
-        <div class="min-h-0 flex-1 overflow-y-auto px-5 pt-1 safe-bottom md:px-6 md:pb-6">
+        <div
+          class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-1 safe-bottom md:px-6 md:pb-6"
+        >
           <slot />
         </div>
       </DialogContent>

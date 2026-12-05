@@ -53,6 +53,7 @@ const emit = defineEmits<{
   openCreate: [];
   openEdit: [item: DecryptedQuestItem];
   archive: [questId: string];
+  complete: [item: DecryptedQuestItem];
   openComplete: [item: DecryptedQuestItem];
   approve: [item: DecryptedQuestItem];
   openApproveNote: [item: DecryptedQuestItem];
@@ -468,17 +469,29 @@ function approvalEntryFor(questId: string): ActivityEntry | undefined {
                 </AppButton>
               </template>
             </div>
-            <AppButton
-              v-else
-              variant="primary"
-              size="sm"
-              :aria-label="`Complete ${item.payload.title}`"
-              :disabled="busy"
-              @click="emit('openComplete', item)"
-            >
-              <Check class="mr-1 h-3.5 w-3.5" />
-              {{ item.quest.requiresApproval ? "Submit" : "Complete" }}
-            </AppButton>
+            <div v-else class="ml-auto flex items-center gap-1.5">
+              <AppButton
+                variant="ghost"
+                size="sm"
+                data-testid="quest-complete-note-button"
+                :aria-label="`Add note for ${item.payload.title}`"
+                :disabled="busy"
+                @click="emit('openComplete', item)"
+              >
+                <MessageSquare class="h-3.5 w-3.5" aria-hidden="true" />
+              </AppButton>
+              <AppButton
+                variant="primary"
+                size="sm"
+                data-testid="quest-complete-button"
+                :aria-label="`Complete ${item.payload.title}`"
+                :disabled="busy"
+                @click="emit('complete', item)"
+              >
+                <Check class="mr-1 h-3.5 w-3.5" aria-hidden="true" />
+                {{ item.quest.requiresApproval ? "Submit" : "Complete" }}
+              </AppButton>
+            </div>
           </div>
         </li>
       </ul>

@@ -13,7 +13,6 @@ import {
 } from "../../../shared/domain/device/device-preferences";
 import HeaderEmblem from "./HeaderEmblem.vue";
 import AppButton from "./ui/AppButton.vue";
-import AppCard from "./ui/AppCard.vue";
 
 const props = defineProps<{
   theme: ThemePreference;
@@ -115,99 +114,94 @@ function isHouseholdActionDisabled(item: SavedCustomTheme): boolean {
 </script>
 
 <template>
-  <AppCard class="space-y-4">
-    <div class="flex items-center gap-2">
-      <Palette class="h-4 w-4 text-accent" />
-      <h3 class="text-sm font-semibold text-ink">Appearance</h3>
-    </div>
-    <p class="text-xs leading-relaxed text-ink-subtle">Saved on this device.</p>
-
-    <div class="space-y-2">
-      <p class="text-xs font-medium text-ink">Theme preset</p>
-      <div class="grid grid-cols-3 gap-2">
-        <button
-          v-for="option in presetOptions"
-          :key="option.preset"
-          type="button"
-          :aria-pressed="isBuiltInPresetActive(option.preset)"
-          :class="[
-            'flex flex-col items-center justify-center gap-2 rounded-2xl border px-2.5 py-2.5 text-xs font-semibold transition-colors',
-            isBuiltInPresetActive(option.preset)
-              ? 'border-accent bg-accent-soft text-accent'
-              : 'border-border bg-surface text-ink-muted hover:text-ink',
-          ]"
-          @click="selectPreset(option.preset)"
-        >
-          <span class="flex items-center gap-1" aria-hidden="true">
-            <span
-              v-for="(swatchColor, index) in option.swatches"
-              :key="index"
-              class="h-3 w-3 rounded-full border border-border"
-              :style="{ backgroundColor: swatchColor }"
-            />
-          </span>
-          <span class="flex items-center gap-1">
-            <HeaderEmblem :emblem="option.emblem" class="h-3.5 w-3.5 shrink-0" />
-            <span>{{ option.label }}</span>
-          </span>
-        </button>
+  <div class="space-y-3.5">
+    <div class="flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2">
+        <Palette class="h-4 w-4 text-accent" aria-hidden="true" />
+        <p class="text-sm font-semibold text-ink">Appearance</p>
       </div>
-    </div>
-
-    <div class="space-y-2">
-      <p class="text-xs font-medium text-ink">Color mode</p>
-      <div class="grid grid-cols-2 gap-2">
-        <button
-          type="button"
-          :aria-pressed="isBuiltInModeActive('dark')"
-          :class="[
-            'flex items-center justify-center gap-1.5 rounded-2xl border px-3 py-2.5 text-xs font-semibold transition-colors',
-            isBuiltInModeActive('dark')
-              ? 'border-accent bg-accent-soft text-accent'
-              : 'border-border bg-surface text-ink-muted hover:text-ink',
-          ]"
-          @click="selectMode('dark')"
-        >
-          <Moon class="h-3.5 w-3.5" />
-          Dark
-        </button>
+      <div class="inline-flex rounded-xl border border-border bg-surface p-0.5">
         <button
           type="button"
           :aria-pressed="isBuiltInModeActive('light')"
           :class="[
-            'flex items-center justify-center gap-1.5 rounded-2xl border px-3 py-2.5 text-xs font-semibold transition-colors',
+            'inline-flex touch-manipulation items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none',
             isBuiltInModeActive('light')
-              ? 'border-accent bg-accent-soft text-accent'
-              : 'border-border bg-surface text-ink-muted hover:text-ink',
+              ? 'bg-accent-soft text-accent'
+              : 'text-ink-muted hover:text-ink',
           ]"
           @click="selectMode('light')"
         >
-          <Sun class="h-3.5 w-3.5" />
+          <Sun class="h-3.5 w-3.5" aria-hidden="true" />
           Light
+        </button>
+        <button
+          type="button"
+          :aria-pressed="isBuiltInModeActive('dark')"
+          :class="[
+            'inline-flex touch-manipulation items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none',
+            isBuiltInModeActive('dark')
+              ? 'bg-accent-soft text-accent'
+              : 'text-ink-muted hover:text-ink',
+          ]"
+          @click="selectMode('dark')"
+        >
+          <Moon class="h-3.5 w-3.5" aria-hidden="true" />
+          Dark
         </button>
       </div>
     </div>
 
-    <div data-testid="custom-themes-section" class="space-y-2.5 border-t border-border pt-3.5">
+    <div class="grid grid-cols-3 gap-2">
+      <button
+        v-for="option in presetOptions"
+        :key="option.preset"
+        type="button"
+        :aria-pressed="isBuiltInPresetActive(option.preset)"
+        :class="[
+          'flex touch-manipulation flex-col items-center justify-center gap-1.5 rounded-2xl border px-2.5 py-2.5 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none',
+          isBuiltInPresetActive(option.preset)
+            ? 'border-accent bg-accent-soft text-accent'
+            : 'border-border bg-surface text-ink-muted hover:text-ink',
+        ]"
+        @click="selectPreset(option.preset)"
+      >
+        <span class="flex items-center gap-1" aria-hidden="true">
+          <span
+            v-for="(swatchColor, index) in option.swatches"
+            :key="index"
+            class="h-2.5 w-2.5 rounded-full border border-border"
+            :style="{ backgroundColor: swatchColor }"
+          />
+        </span>
+        <span class="flex items-center gap-1">
+          <HeaderEmblem :emblem="option.emblem" class="h-3.5 w-3.5 shrink-0" />
+          <span>{{ option.label }}</span>
+        </span>
+      </button>
+    </div>
+
+    <div data-testid="custom-themes-section" class="space-y-2 border-t border-border/70 pt-3">
       <div class="flex items-center justify-between gap-2">
-        <p class="text-xs font-medium text-ink">Custom themes</p>
+        <span class="text-xs font-medium text-ink-muted">
+          Custom themes
+          <span v-if="allCustomThemes.length > 0" class="ml-1 text-ink-subtle tabular-nums">
+            ({{ allCustomThemes.length }})
+          </span>
+        </span>
         <AppButton
-          variant="secondary"
+          variant="ghost"
           size="sm"
           data-testid="new-theme-button"
           :disabled="busy"
           @click="emit('openNewTheme')"
         >
-          <Plus class="mr-1 h-3.5 w-3.5" />
+          <Plus class="mr-1 h-3.5 w-3.5" aria-hidden="true" />
           New theme
         </AppButton>
       </div>
 
-      <p v-if="allCustomThemes.length === 0" class="text-xs leading-relaxed text-ink-subtle">
-        Save custom colors, fonts, and cards for this device or share them with your household.
-      </p>
-
-      <ul v-else class="space-y-2">
+      <ul v-if="allCustomThemes.length > 0" class="space-y-2">
         <li
           v-for="item in allCustomThemes"
           :key="themeKey(item)"
@@ -272,33 +266,33 @@ function isHouseholdActionDisabled(item: SavedCustomTheme): boolean {
                 type="button"
                 :aria-label="`Edit ${item.payload.name}`"
                 :disabled="isHouseholdActionDisabled(item)"
-                class="flex h-8 w-8 items-center justify-center rounded-xl text-ink-subtle transition hover:bg-surface-muted hover:text-ink disabled:opacity-40"
+                class="flex h-8 w-8 touch-manipulation items-center justify-center rounded-xl text-ink-subtle transition-colors hover:bg-surface-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none disabled:opacity-40"
                 @click="emit('openEditTheme', item)"
               >
-                <Pencil class="h-3.5 w-3.5" />
+                <Pencil class="h-3.5 w-3.5" aria-hidden="true" />
               </button>
               <button
                 type="button"
                 :aria-label="`Remix ${item.payload.name}`"
                 :disabled="busy"
-                class="flex h-8 w-8 items-center justify-center rounded-xl text-ink-subtle transition hover:bg-surface-muted hover:text-ink disabled:opacity-40"
+                class="flex h-8 w-8 touch-manipulation items-center justify-center rounded-xl text-ink-subtle transition-colors hover:bg-surface-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none disabled:opacity-40"
                 @click="emit('openRemixTheme', item)"
               >
-                <Copy class="h-3.5 w-3.5" />
+                <Copy class="h-3.5 w-3.5" aria-hidden="true" />
               </button>
               <button
                 type="button"
                 :aria-label="`Delete ${item.payload.name}`"
                 :disabled="isHouseholdActionDisabled(item)"
-                class="flex h-8 w-8 items-center justify-center rounded-xl text-ink-subtle transition hover:bg-danger-soft hover:text-danger disabled:opacity-40"
+                class="flex h-8 w-8 touch-manipulation items-center justify-center rounded-xl text-ink-subtle transition-colors hover:bg-danger-soft hover:text-danger focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none disabled:opacity-40"
                 @click="confirmingDeleteKey = themeKey(item)"
               >
-                <Trash2 class="h-3.5 w-3.5" />
+                <Trash2 class="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             </template>
           </div>
         </li>
       </ul>
     </div>
-  </AppCard>
+  </div>
 </template>
