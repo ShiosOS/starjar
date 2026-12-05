@@ -395,23 +395,19 @@ onMounted(() => {
     >
       <div class="flex items-center gap-2.5">
         <Bell class="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
-        <div>
-          <p class="text-xs font-semibold text-ink">Push alerts</p>
-          <p class="text-[11px] text-ink-subtle">
-            <template v-if="activeSubscription !== null">Active on this device</template>
-            <template v-else-if="!pushConfig.configured"
-              >Not configured on this server yet</template
-            >
-            <template v-else-if="permission === 'denied'">Blocked in browser settings</template>
-            <template v-else>Turned off on this device</template>
-          </p>
-        </div>
+        <p class="text-xs font-semibold text-ink">Push alerts</p>
       </div>
       <span
         v-if="activeSubscription !== null"
         class="rounded-full bg-positive-soft px-2.5 py-0.5 text-xs font-medium text-positive"
       >
         Active
+      </span>
+      <span
+        v-else-if="!pushConfig.configured"
+        class="rounded-full bg-surface-muted px-2.5 py-0.5 text-xs font-medium text-ink-subtle"
+      >
+        Not configured
       </span>
       <span
         v-else-if="permission === 'denied'"
@@ -493,12 +489,7 @@ onMounted(() => {
         >
           <div class="flex items-center gap-2">
             <BellOff class="h-4 w-4 text-accent" aria-hidden="true" />
-            <div>
-              <p class="text-xs font-semibold text-ink">Muted Jars</p>
-              <p class="text-[11px] text-ink-subtle">
-                Silence alerts from specific Jars on this device
-              </p>
-            </div>
+            <p class="text-xs font-semibold text-ink">Muted Jars</p>
           </div>
           <div class="space-y-2">
             <div
@@ -506,12 +497,9 @@ onMounted(() => {
               :key="item.jar.id"
               class="flex items-center justify-between gap-3 rounded-2xl border border-border bg-surface px-3 py-2"
             >
-              <div class="min-w-0">
-                <p class="truncate text-xs font-semibold text-ink">{{ jarDisplayLabel(item) }}</p>
-                <p class="text-[11px] text-ink-subtle">
-                  {{ mutedJarIds.includes(item.jar.id) ? "Alerts muted" : "Alerts active" }}
-                </p>
-              </div>
+              <p class="min-w-0 truncate text-xs font-semibold text-ink">
+                {{ jarDisplayLabel(item) }}
+              </p>
               <button
                 type="button"
                 role="switch"
@@ -540,10 +528,7 @@ onMounted(() => {
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-2">
               <Moon class="h-4 w-4 text-accent" aria-hidden="true" />
-              <div>
-                <p class="text-xs font-semibold text-ink">Quiet hours</p>
-                <p class="text-[11px] text-ink-subtle">Pause alerts overnight on this device</p>
-              </div>
+              <p class="text-xs font-semibold text-ink">Quiet hours</p>
             </div>
             <button
               type="button"
@@ -567,36 +552,31 @@ onMounted(() => {
             </button>
           </div>
 
-          <div v-if="quietHoursEnabled" class="space-y-2.5">
-            <div class="grid grid-cols-2 gap-2.5">
-              <label for="quiet-hours-start" class="block space-y-1">
-                <span class="block text-xs font-medium text-ink-muted">Start</span>
-                <input
-                  id="quiet-hours-start"
-                  v-model="quietStart"
-                  type="time"
-                  data-testid="quiet-start-input"
-                  :disabled="pushPrefsDisabled"
-                  class="w-full rounded-2xl border border-border bg-surface px-3 py-2 text-base text-ink outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/30 disabled:opacity-50 sm:text-sm"
-                  @change="handleQuietHoursTimeChange"
-                />
-              </label>
-              <label for="quiet-hours-end" class="block space-y-1">
-                <span class="block text-xs font-medium text-ink-muted">End</span>
-                <input
-                  id="quiet-hours-end"
-                  v-model="quietEnd"
-                  type="time"
-                  data-testid="quiet-end-input"
-                  :disabled="pushPrefsDisabled"
-                  class="w-full rounded-2xl border border-border bg-surface px-3 py-2 text-base text-ink outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/30 disabled:opacity-50 sm:text-sm"
-                  @change="handleQuietHoursTimeChange"
-                />
-              </label>
-            </div>
-            <p class="text-xs text-ink-subtle">
-              Alerts are paused during these hours in {{ deviceTimezone }}.
-            </p>
+          <div v-if="quietHoursEnabled" class="grid grid-cols-2 gap-2.5">
+            <label for="quiet-hours-start" class="block space-y-1">
+              <span class="block text-xs font-medium text-ink-muted">Start</span>
+              <input
+                id="quiet-hours-start"
+                v-model="quietStart"
+                type="time"
+                data-testid="quiet-start-input"
+                :disabled="pushPrefsDisabled"
+                class="w-full rounded-2xl border border-border bg-surface px-3 py-2 text-base text-ink outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/30 disabled:opacity-50 sm:text-sm"
+                @change="handleQuietHoursTimeChange"
+              />
+            </label>
+            <label for="quiet-hours-end" class="block space-y-1">
+              <span class="block text-xs font-medium text-ink-muted">End</span>
+              <input
+                id="quiet-hours-end"
+                v-model="quietEnd"
+                type="time"
+                data-testid="quiet-end-input"
+                :disabled="pushPrefsDisabled"
+                class="w-full rounded-2xl border border-border bg-surface px-3 py-2 text-base text-ink outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/30 disabled:opacity-50 sm:text-sm"
+                @change="handleQuietHoursTimeChange"
+              />
+            </label>
           </div>
         </div>
       </template>
@@ -605,12 +585,7 @@ onMounted(() => {
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-2">
             <EyeOff class="h-4 w-4 text-warning" aria-hidden="true" />
-            <div>
-              <p class="text-xs font-semibold text-ink">Discreet lock screen</p>
-              <p class="text-[11px] text-ink-subtle">
-                Hide names and task text on lock-screen alerts on this device
-              </p>
-            </div>
+            <p class="text-xs font-semibold text-ink">Discreet lock screen</p>
           </div>
           <button
             type="button"
@@ -638,7 +613,7 @@ onMounted(() => {
           <div class="rounded-2xl border border-border bg-surface p-3">
             <div class="flex items-center gap-1.5 text-[11px] font-medium text-ink-subtle">
               <ShieldCheck class="h-3.5 w-3.5 text-positive" aria-hidden="true" />
-              <span>Lock-screen preview</span>
+              <span>Preview</span>
             </div>
             <p class="mt-1.5 text-sm font-semibold text-ink">{{ previewDisplay.title }}</p>
             <p class="mt-0.5 text-xs text-ink-muted">{{ previewDisplay.body }}</p>

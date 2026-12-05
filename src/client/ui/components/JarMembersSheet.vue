@@ -231,12 +231,7 @@ function handleSelectCandidate(event: Event): void {
       </p>
 
       <section class="space-y-3 border-t border-border pt-4">
-        <div class="space-y-0.5">
-          <p class="text-xs font-semibold text-danger">Danger zone</p>
-          <p class="text-[11px] leading-relaxed text-ink-subtle">
-            Archive makes this Jar read-only and keeps its history. Delete removes it permanently.
-          </p>
-        </div>
+        <p class="text-xs font-semibold text-danger">Danger zone</p>
 
         <AppButton
           variant="secondary"

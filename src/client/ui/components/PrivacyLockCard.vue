@@ -58,10 +58,7 @@ function submitPin(): void {
     <div class="flex items-center justify-between gap-3">
       <div class="flex items-center gap-2.5">
         <EyeOff class="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
-        <div>
-          <p class="text-xs font-semibold text-ink">Blur screen on app switch</p>
-          <p class="text-[11px] text-ink-subtle">Hides Starjar in your app switcher</p>
-        </div>
+        <p class="text-xs font-semibold text-ink">Blur on app switch</p>
       </div>
       <button
         type="button"
@@ -88,16 +85,7 @@ function submitPin(): void {
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2.5">
           <Lock class="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
-          <div>
-            <p class="text-xs font-semibold text-ink">4-digit PIN lock</p>
-            <p class="text-[11px] text-ink-subtle">
-              {{
-                config.pinEnabled
-                  ? "Required when returning to Starjar on this device"
-                  : "Optional PIN to unlock Starjar on this device"
-              }}
-            </p>
-          </div>
+          <p class="text-xs font-semibold text-ink">4-digit PIN</p>
         </div>
         <span
           v-if="config.pinEnabled"

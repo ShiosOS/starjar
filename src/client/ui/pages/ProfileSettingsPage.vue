@@ -113,35 +113,19 @@ const activeJarSectionTitle = computed(() => {
 const coOrganizerCount = computed(
   () => (props.jarSummary?.members ?? []).filter((m) => m.role === "organizer").length,
 );
-const jarMembersSubtitle = computed(() => {
-  if (coOrganizerCount.value > 0) {
-    const label = coOrganizerCount.value === 1 ? "Co-Organizer" : "Co-Organizers";
-    return `${coOrganizerCount.value} ${label}, archive, or delete`;
-  }
-  return "Co-Organizers, archive, or delete";
-});
-const labelsSummary = computed(
-  () =>
-    `${props.profile.assignerRoleLabel} / ${props.profile.earnerRoleLabel} · ${props.profile.currencyEmoji} ${props.profile.currencyName}`,
-);
-const privacyLockStatus = computed(() => {
+const labelsValue = computed(() => `${props.profile.currencyEmoji} ${props.profile.currencyName}`);
+const privacyLockValue = computed(() => {
   const { pinEnabled, blurOnBackground } = props.privacyLockConfig;
   if (pinEnabled && blurOnBackground) {
-    return "PIN and blur on";
+    return "PIN & blur";
   }
   if (pinEnabled) {
-    return "4-digit PIN on";
+    return "PIN";
   }
   if (blurOnBackground) {
-    return "Blur on app switch";
+    return "Blur";
   }
   return "Off";
-});
-const adminMembersSubtitle = computed(() => {
-  if (props.activeMembersCount !== undefined && props.activeMembersCount > 0) {
-    return `${props.activeMembersCount} active · Invite by email or revoke access`;
-  }
-  return "Invite by email or revoke access";
 });
 
 function openLabelsSheet(): void {
@@ -200,14 +184,10 @@ function submitProfile(): void {
       {{ savedNotice }}
     </div>
 
-    <!-- Scope 1: Active Jar -->
     <section class="space-y-2">
-      <div class="flex items-baseline justify-between gap-2 px-1">
-        <h3 class="text-xs font-semibold tracking-wide text-ink-muted uppercase">
-          {{ activeJarSectionTitle }}
-        </h3>
-        <span class="text-[11px] text-ink-subtle">Applies only to this Jar</span>
-      </div>
+      <h3 class="px-1 text-xs font-semibold tracking-wide text-ink-muted uppercase">
+        {{ activeJarSectionTitle }}
+      </h3>
 
       <div
         class="divide-y divide-border overflow-hidden rounded-3xl border border-border bg-surface-card shadow-sm"
@@ -216,14 +196,12 @@ function submitProfile(): void {
           <div class="flex items-center justify-between gap-3">
             <div class="flex min-w-0 items-center gap-2.5">
               <ArrowLeftRight class="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
-              <div class="min-w-0">
-                <p class="text-sm font-semibold text-ink">Roles</p>
-                <p class="truncate text-xs text-ink-subtle">
-                  {{ profile.assignerRoleLabel }}: {{ currentAssignerName }} &middot;
-                  {{ profile.earnerRoleLabel }}: {{ currentEarnerName }}
-                </p>
-              </div>
+              <p class="text-sm font-semibold text-ink">Roles</p>
             </div>
+            <p class="truncate text-xs text-ink-subtle">
+              {{ profile.assignerRoleLabel }}: {{ currentAssignerName }} &middot;
+              {{ profile.earnerRoleLabel }}: {{ currentEarnerName }}
+            </p>
           </div>
 
           <div v-if="isAssigner" class="flex flex-wrap items-center gap-2">
@@ -257,16 +235,7 @@ function submitProfile(): void {
         >
           <div class="flex min-w-0 items-center gap-2.5">
             <Pause class="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
-            <div class="min-w-0">
-              <p class="text-sm font-semibold text-ink">Pause streaks</p>
-              <p class="text-xs text-ink-subtle">
-                {{
-                  isPaused
-                    ? "Streaks are protected during this break"
-                    : "Protect recurring streaks during trips or sick days"
-                }}
-              </p>
-            </div>
+            <p class="text-sm font-semibold text-ink">Pause streaks</p>
           </div>
           <button
             type="button"
@@ -299,12 +268,12 @@ function submitProfile(): void {
         >
           <div class="flex min-w-0 items-center gap-2.5">
             <SlidersHorizontal class="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
-            <div class="min-w-0">
-              <p class="text-sm font-semibold text-ink">Names, roles, and currency</p>
-              <p class="truncate text-xs text-ink-subtle">{{ labelsSummary }}</p>
-            </div>
+            <p class="truncate text-sm font-semibold text-ink">Names, roles, and currency</p>
           </div>
-          <ChevronRight class="h-4 w-4 shrink-0 text-ink-subtle" aria-hidden="true" />
+          <span class="flex shrink-0 items-center gap-1.5 text-xs text-ink-subtle">
+            <span>{{ labelsValue }}</span>
+            <ChevronRight class="h-4 w-4" aria-hidden="true" />
+          </span>
         </button>
 
         <button
@@ -317,20 +286,20 @@ function submitProfile(): void {
         >
           <div class="flex min-w-0 items-center gap-2.5">
             <Users class="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
-            <div class="min-w-0">
-              <div class="flex items-center gap-2">
-                <p class="text-sm font-semibold text-ink">People in this Jar</p>
-                <span
-                  v-if="jarSummary.jar.status === 'archived'"
-                  class="rounded-full bg-warning-soft px-2 py-0.5 text-[11px] font-semibold text-warning"
-                >
-                  Archived
-                </span>
-              </div>
-              <p class="truncate text-xs text-ink-subtle">{{ jarMembersSubtitle }}</p>
-            </div>
+            <p class="truncate text-sm font-semibold text-ink">People in this Jar</p>
           </div>
-          <ChevronRight class="h-4 w-4 shrink-0 text-ink-subtle" aria-hidden="true" />
+          <span class="flex shrink-0 items-center gap-1.5 text-xs text-ink-subtle">
+            <span
+              v-if="jarSummary.jar.status === 'archived'"
+              class="rounded-full bg-warning-soft px-2 py-0.5 text-[11px] font-semibold text-warning"
+            >
+              Archived
+            </span>
+            <span v-else-if="coOrganizerCount > 0" class="tabular-nums">
+              {{ coOrganizerCount }} Co-Organizer{{ coOrganizerCount === 1 ? "" : "s" }}
+            </span>
+            <ChevronRight class="h-4 w-4" aria-hidden="true" />
+          </span>
         </button>
 
         <button
@@ -341,22 +310,15 @@ function submitProfile(): void {
         >
           <div class="flex min-w-0 items-center gap-2.5">
             <KeyRound class="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
-            <div class="min-w-0">
-              <p class="text-sm font-semibold text-ink">Add another device</p>
-              <p class="truncate text-xs text-ink-subtle">QR code and backup code for this Jar</p>
-            </div>
+            <p class="truncate text-sm font-semibold text-ink">Add another device</p>
           </div>
           <ChevronRight class="h-4 w-4 shrink-0 text-ink-subtle" aria-hidden="true" />
         </button>
       </div>
     </section>
 
-    <!-- Scope 2: This device -->
     <section class="space-y-2">
-      <div class="flex items-baseline justify-between gap-2 px-1">
-        <h3 class="text-xs font-semibold tracking-wide text-ink-muted uppercase">This device</h3>
-        <span class="text-[11px] text-ink-subtle">Saved only on this browser</span>
-      </div>
+      <h3 class="px-1 text-xs font-semibold tracking-wide text-ink-muted uppercase">This device</h3>
 
       <div
         class="divide-y divide-border overflow-hidden rounded-3xl border border-border bg-surface-card shadow-sm"
@@ -386,12 +348,7 @@ function submitProfile(): void {
         >
           <div class="flex min-w-0 items-center gap-2.5">
             <Bell class="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
-            <div class="min-w-0">
-              <p class="text-sm font-semibold text-ink">Notifications</p>
-              <p class="truncate text-xs text-ink-subtle">
-                Alerts, quiet hours, and discreet lock screen
-              </p>
-            </div>
+            <p class="truncate text-sm font-semibold text-ink">Notifications</p>
           </div>
           <ChevronRight class="h-4 w-4 shrink-0 text-ink-subtle" aria-hidden="true" />
         </button>
@@ -404,26 +361,20 @@ function submitProfile(): void {
         >
           <div class="flex min-w-0 items-center gap-2.5">
             <Lock class="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
-            <div class="min-w-0">
-              <p class="text-sm font-semibold text-ink">Privacy lock</p>
-              <p class="truncate text-xs text-ink-subtle">{{ privacyLockStatus }}</p>
-            </div>
+            <p class="truncate text-sm font-semibold text-ink">Privacy lock</p>
           </div>
-          <ChevronRight class="h-4 w-4 shrink-0 text-ink-subtle" aria-hidden="true" />
+          <span class="flex shrink-0 items-center gap-1.5 text-xs text-ink-subtle">
+            <span>{{ privacyLockValue }}</span>
+            <ChevronRight class="h-4 w-4" aria-hidden="true" />
+          </span>
         </button>
       </div>
     </section>
 
-    <!-- Scope 3: All household Jars & data -->
     <section class="space-y-2 pb-2">
-      <div class="flex items-baseline justify-between gap-2 px-1">
-        <h3 class="text-xs font-semibold tracking-wide text-ink-muted uppercase">
-          {{ isAdmin === true ? "All household Jars and data" : "Backup and support" }}
-        </h3>
-        <span v-if="isAdmin === true" class="text-[11px] text-ink-subtle">
-          Applies across all Jars
-        </span>
-      </div>
+      <h3 class="px-1 text-xs font-semibold tracking-wide text-ink-muted uppercase">
+        {{ isAdmin === true ? "Household and data" : "Data" }}
+      </h3>
 
       <div
         class="divide-y divide-border overflow-hidden rounded-3xl border border-border bg-surface-card shadow-sm"
@@ -438,12 +389,17 @@ function submitProfile(): void {
         >
           <div class="flex min-w-0 items-center gap-2.5">
             <Shield class="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
-            <div class="min-w-0">
-              <p class="text-sm font-semibold text-ink">All household people</p>
-              <p class="truncate text-xs text-ink-subtle">{{ adminMembersSubtitle }}</p>
-            </div>
+            <p class="truncate text-sm font-semibold text-ink">All household people</p>
           </div>
-          <ChevronRight class="h-4 w-4 shrink-0 text-ink-subtle" aria-hidden="true" />
+          <span class="flex shrink-0 items-center gap-1.5 text-xs text-ink-subtle">
+            <span
+              v-if="activeMembersCount !== undefined && activeMembersCount > 0"
+              class="tabular-nums"
+            >
+              {{ activeMembersCount }}
+            </span>
+            <ChevronRight class="h-4 w-4" aria-hidden="true" />
+          </span>
         </button>
 
         <button
@@ -454,10 +410,7 @@ function submitProfile(): void {
         >
           <div class="flex min-w-0 items-center gap-2.5">
             <Download class="h-4 w-4 shrink-0 text-ink-muted" aria-hidden="true" />
-            <div class="min-w-0">
-              <p class="text-sm font-semibold text-ink">Export local backup</p>
-              <p class="truncate text-xs text-ink-subtle">Download a JSON copy of this Jar</p>
-            </div>
+            <p class="truncate text-sm font-semibold text-ink">Export backup</p>
           </div>
           <ChevronRight class="h-4 w-4 shrink-0 text-ink-subtle" aria-hidden="true" />
         </button>
@@ -470,24 +423,17 @@ function submitProfile(): void {
         >
           <div class="flex min-w-0 items-center gap-2.5">
             <Wrench class="h-4 w-4 shrink-0 text-ink-muted" aria-hidden="true" />
-            <div class="min-w-0">
-              <p class="text-sm font-semibold text-ink">Troubleshooting</p>
-              <p class="truncate text-xs text-ink-subtle">
-                Sync health, offline queue, and device details
-              </p>
-            </div>
+            <p class="truncate text-sm font-semibold text-ink">Troubleshooting</p>
           </div>
           <ChevronRight class="h-4 w-4 shrink-0 text-ink-subtle" aria-hidden="true" />
         </button>
       </div>
     </section>
 
-    <!-- Focused sub-sheets for progressive disclosure -->
     <AppSheet
       v-if="activeSubSheet === 'pairing'"
       open
       title="Add another device"
-      description="Scan this QR code on another device or store the backup code in a password manager."
       @update:open="handleSubSheetOpenChange('pairing', $event)"
     >
       <PairingKeyModal />
@@ -497,7 +443,6 @@ function submitProfile(): void {
       v-if="isAssigner && activeSubSheet === 'labels'"
       open
       title="Names, roles, and currency"
-      description="Choose a preset or customize names, role labels, and points for this Jar."
       @update:open="handleSubSheetOpenChange('labels', $event)"
     >
       <form data-testid="household-labels-card" class="space-y-4" @submit.prevent="submitProfile">
@@ -517,7 +462,6 @@ function submitProfile(): void {
       v-if="activeSubSheet === 'notifications'"
       open
       title="Notifications"
-      description="Notification text is readable only on your device."
       @update:open="handleSubSheetOpenChange('notifications', $event)"
     >
       <NotificationsCard :profile="profile" :jars="jars ?? []" :offline="offline" />
@@ -527,7 +471,6 @@ function submitProfile(): void {
       v-if="activeSubSheet === 'privacy'"
       open
       title="Privacy lock"
-      description="Hide the screen when switching apps or require a 4-digit PIN on this device."
       @update:open="handleSubSheetOpenChange('privacy', $event)"
     >
       <PrivacyLockCard
