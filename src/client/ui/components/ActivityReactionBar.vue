@@ -71,7 +71,7 @@ function reactionAriaLabel(entry: ActivityEntry, emoji: ActivityReaction): strin
       :title="reactionAriaLabel(entry, emoji)"
       :disabled="disabled"
       :class="[
-        'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs transition disabled:opacity-50',
+        'sj-reaction-btn inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs transition active:scale-95 disabled:opacity-50',
         hasMyReaction(entry, emoji)
           ? 'border-accent bg-accent-soft font-medium text-accent'
           : reactorsFor(entry, emoji).length > 0

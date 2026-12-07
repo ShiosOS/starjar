@@ -613,7 +613,7 @@ onUnmounted(() => {
         <div class="flex items-center justify-between gap-2">
           <div class="flex min-w-0 items-center gap-3">
             <div
-              class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-border bg-accent-soft text-accent shadow-sm"
+              class="sj-brand-emblem flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-border bg-accent-soft text-accent shadow-sm"
             >
               <HeaderEmblem :emblem="state.resolvedTheme.headerEmblem" class="h-7 w-7" />
             </div>
@@ -890,7 +890,7 @@ onUnmounted(() => {
             />
           </div>
 
-          <div class="min-w-0 space-y-4">
+          <div :key="activeTab" class="sj-tab-panel min-w-0 space-y-4">
             <QuestsPage
               v-if="activeTab === 'tasks'"
               :current-slot="displaySlot"
@@ -1267,7 +1267,7 @@ onUnmounted(() => {
       data-testid="undo-adjustment-toast"
       role="status"
       aria-live="polite"
-      class="pointer-events-none fixed inset-x-0 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-30 mx-auto max-w-md px-4 sm:px-5 md:right-6 md:bottom-6 md:left-auto md:mx-0 md:w-96 md:max-w-none md:px-0"
+      class="sj-toast-enter pointer-events-none fixed inset-x-0 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-30 mx-auto max-w-md px-4 sm:px-5 md:right-6 md:bottom-6 md:left-auto md:mx-0 md:w-96 md:max-w-none md:px-0"
     >
       <div
         class="pointer-events-auto overflow-hidden rounded-2xl border border-border bg-surface-card shadow-lg"

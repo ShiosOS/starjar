@@ -97,9 +97,10 @@ const goalProgressPercent = computed(() => {
         </p>
         <p class="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
           <span
+            :key="household.balance"
             data-testid="balance-value"
             :class="[
-              'text-4xl font-bold tracking-tight tabular-nums',
+              'sj-balance-pop text-4xl font-bold tracking-tight tabular-nums',
               inDebt ? 'text-danger' : 'text-ink',
             ]"
           >
@@ -206,7 +207,7 @@ const goalProgressPercent = computed(() => {
       >
         <div
           :class="[
-            'h-full rounded-full transition-all duration-300',
+            'h-full rounded-full transition-[width,background-color] duration-500 ease-out',
             goalReady ? 'bg-positive' : 'bg-accent',
           ]"
           :style="{ width: `${goalProgressPercent}%` }"

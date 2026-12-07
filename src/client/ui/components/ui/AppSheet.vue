@@ -24,8 +24,9 @@ const emit = defineEmits<{
 <template>
   <DialogRoot :open="open" @update:open="emit('update:open', $event)">
     <DialogPortal>
-      <DialogOverlay class="fixed inset-0 z-40 bg-black/60 backdrop-blur-xs" />
+      <DialogOverlay data-starjar-overlay class="fixed inset-0 z-40 bg-black/60 backdrop-blur-xs" />
       <DialogContent
+        data-starjar-sheet
         v-bind="description === undefined ? { 'aria-describedby': undefined } : {}"
         class="fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border-t border-border bg-surface-card shadow-2xl outline-none md:inset-auto md:top-1/2 md:bottom-auto md:left-1/2 md:max-h-[85dvh] md:max-w-lg md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-3xl md:border"
       >

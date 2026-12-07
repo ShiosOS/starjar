@@ -851,3 +851,187 @@
   transform-origin: left;
   animation: undo-toast-countdown 10s linear forwards;
 }
+
+@keyframes sj-mascot-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-2.2px);
+  }
+}
+
+@keyframes sj-mascot-sway {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-2px) rotate(1.4deg);
+  }
+}
+
+@keyframes sj-sparkle-twinkle {
+  0%,
+  100% {
+    opacity: 0.72;
+    transform: scale(0.93);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.07);
+  }
+}
+
+@keyframes sj-balance-pop {
+  0% {
+    opacity: 0.78;
+    transform: translateY(3px) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes sj-tab-settle {
+  0% {
+    opacity: 0.01;
+    transform: translateY(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes sj-overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes sj-sheet-up {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes sj-dialog-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% + 8px)) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes sj-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes sj-reaction-pop {
+  0% {
+    transform: scale(0.9);
+  }
+  60% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.sj-mascot-float {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: sj-mascot-float 4.8s ease-in-out infinite;
+}
+
+.sj-mascot-sway {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: sj-mascot-sway 5.2s ease-in-out infinite;
+}
+
+.sj-sparkle-a,
+.sj-sparkle-b,
+.sj-sparkle-c {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: sj-sparkle-twinkle 4s ease-in-out infinite;
+}
+
+.sj-sparkle-b {
+  animation-duration: 4.7s;
+  animation-delay: -1.6s;
+}
+
+.sj-sparkle-c {
+  animation-duration: 5.4s;
+  animation-delay: -3.1s;
+}
+
+.sj-balance-pop {
+  display: inline-block;
+  animation: sj-balance-pop 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sj-tab-panel {
+  animation: sj-tab-settle 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.sj-toast-enter {
+  animation: sj-toast-in 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.sj-reaction-btn[aria-pressed="true"] {
+  animation: sj-reaction-pop 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-starjar-overlay][data-state="open"] {
+  animation: sj-overlay-in 160ms ease-out both;
+}
+
+[data-starjar-sheet][data-state="open"] {
+  animation: sj-sheet-up 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (min-width: 768px) {
+  [data-starjar-sheet][data-state="open"] {
+    animation: sj-dialog-in 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+}
+
+@media (hover: hover) {
+  [data-starjar-btn="primary"]:hover:not(:disabled),
+  [data-starjar-btn="secondary"]:hover:not(:disabled) {
+    transform: translateY(-0.5px);
+  }
+
+  .sj-brand-emblem {
+    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .sj-brand-emblem:hover {
+    transform: rotate(-6deg) scale(1.05);
+  }
+}

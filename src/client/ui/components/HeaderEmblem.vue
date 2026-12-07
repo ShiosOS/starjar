@@ -7,7 +7,6 @@ defineProps<{
 </script>
 
 <template>
-  <!-- Tapered Spotted BJD Deer Head Emblem with branching antlers, velvet collar & charm -->
   <svg v-if="emblem === 'antler_star'" viewBox="0 0 36 36" fill="none" aria-hidden="true">
     <path
       d="M14.2 11.4 C12.4 8.6 10.6 6.4 9.5 4.8 M11.7 8.4 L14.1 6.8"
