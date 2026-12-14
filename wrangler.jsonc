@@ -1,0 +1,35 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "starjar",
+  "main": "./src/server/cloudflare/worker.ts",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "assets": {
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"],
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "HOUSEHOLD_DO",
+        "class_name": "HouseholdDurableObject",
+      },
+    ],
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["HouseholdDurableObject"],
+    },
+  ],
+  "previews": {
+    "durable_objects": {
+      "bindings": [
+        {
+          "name": "HOUSEHOLD_DO",
+          "class_name": "HouseholdDurableObject",
+        },
+      ],
+    },
+  },
+}

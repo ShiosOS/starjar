@@ -1,0 +1,25 @@
+name: Feature request
+description: Suggest an improvement or new capability for Starjar
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What household workflow or friction point does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe how you envision it working.
+    validations:
+      required: true
+  - type: textarea
+    id: privacy
+    attributes:
+      label: Privacy / E2EE considerations
+      description: Does this introduce any new user-entered text that should be client-side encrypted?
+    validations:
+      required: false

@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["./worker-configuration.d.ts", "@cloudflare/vitest-plugin/types"]
+  },
+  "include": [
+    "worker-configuration.d.ts",
+    "src/shared/**/*.ts",
+    "src/server/**/*.ts",
+    "tests/acceptance/worker/**/*.ts"
+  ]
+}

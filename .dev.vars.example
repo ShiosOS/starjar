@@ -1,0 +1,12 @@
+# `pnpm dev` enables local dev auth automatically; you do not need `.dev.vars` to run locally.
+# Create `.dev.vars` only if you want manual variable overrides when running `wrangler dev` directly:
+# DEV_AUTH_BYPASS=true
+
+# Production Cloudflare Access secrets (set via `wrangler secret put`):
+# ADMIN_EMAIL=admin@example.com
+# CF_ACCESS_TEAM_DOMAIN=your-team.cloudflareaccess.com
+# CF_ACCESS_AUD=your-access-audience-tag
+#
+# Backwards-compatible legacy two-member bootstrap (optional):
+# MEMBER_A_EMAIL=member-a@example.com
+# MEMBER_B_EMAIL=member-b@example.com

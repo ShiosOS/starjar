@@ -1,0 +1,10 @@
+node_modules/
+dist/
+dist-demo/
+.wrangler/
+.dev.vars
+coverage/
+*.local
+.DS_Store
+worker-configuration.d.ts
+wrangler.local.jsonc

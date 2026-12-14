@@ -1,0 +1,6 @@
+dist/
+dist-demo/
+.wrangler/
+pnpm-lock.yaml
+worker-configuration.d.ts
+public/icons/*.png
