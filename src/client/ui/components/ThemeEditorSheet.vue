@@ -123,9 +123,9 @@ const BACKDROP_OPTIONS: readonly {
   readonly pattern: ThemeBackdropPattern;
   readonly label: string;
 }[] = [
-  { pattern: "none", label: "None" },
+  { pattern: "none", label: "Dot grid" },
+  { pattern: "starlight", label: "Pantry linen" },
   { pattern: "fawn_spots", label: "Fawn spots" },
-  { pattern: "starlight", label: "Polka dots" },
 ];
 
 const EMBLEM_OPTIONS: readonly { readonly emblem: ThemeHeaderEmblem; readonly label: string }[] = [
@@ -254,12 +254,15 @@ const previewBackdropStyle = computed<Record<string, string>>(() => {
   };
   if (definition.value.backdropPattern === "fawn_spots") {
     base["backgroundImage"] =
-      "radial-gradient(ellipse 6px 4.5px at 22px 18px, color-mix(in srgb, var(--accent) 11%, transparent) 98%, transparent 100%), radial-gradient(ellipse 4px 3px at 34px 26px, color-mix(in srgb, var(--ink) 7%, transparent) 98%, transparent 100%)";
-    base["backgroundSize"] = "72px 58px";
+      "radial-gradient(ellipse 68% 48% at 86% 10%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 72%), radial-gradient(ellipse 6px 4px at 22px 18px, color-mix(in srgb, var(--warning) 24%, transparent) 98%, transparent 100%), radial-gradient(ellipse 4px 2.8px at 36px 26px, color-mix(in srgb, var(--accent) 18%, transparent) 98%, transparent 100%)";
+    base["backgroundSize"] = "100% 100%, 64px 52px, 64px 52px";
   } else if (definition.value.backdropPattern === "starlight") {
     base["backgroundImage"] =
-      "radial-gradient(circle 1.5px at 18px 20px, color-mix(in srgb, var(--accent) 14%, transparent) 98%, transparent 100%), radial-gradient(circle 1.25px at 56px 40px, color-mix(in srgb, var(--ink) 10%, transparent) 98%, transparent 100%)";
-    base["backgroundSize"] = "74px 62px";
+      "radial-gradient(ellipse 68% 48% at 14% 10%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 72%), repeating-linear-gradient(0deg, transparent, transparent 13px, color-mix(in srgb, var(--border) 48%, transparent) 13px, color-mix(in srgb, var(--border) 48%, transparent) 14px), repeating-linear-gradient(90deg, transparent, transparent 13px, color-mix(in srgb, var(--border) 48%, transparent) 13px, color-mix(in srgb, var(--border) 48%, transparent) 14px)";
+  } else {
+    base["backgroundImage"] =
+      "radial-gradient(ellipse 68% 48% at 86% 10%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 72%), radial-gradient(circle 1px at 9px 9px, color-mix(in srgb, var(--border) 72%, transparent) 98%, transparent 100%)";
+    base["backgroundSize"] = "100% 100%, 18px 18px";
   }
   return base;
 });
@@ -272,11 +275,9 @@ const previewCardStyle = computed<Record<string, string>>(() => {
     color: tokens.ink,
   };
   if (definition.value.cardStyle === "porcelain") {
-    base["boxShadow"] =
-      "inset 0 0 0 1px var(--accent-soft), inset 0 0 0 4px var(--surface-card), inset 0 0 0 5px color-mix(in srgb, var(--border) 72%, transparent)";
+    base["boxShadow"] = "inset 0 0 0 1px color-mix(in srgb, var(--border) 32%, transparent)";
   } else if (definition.value.cardStyle === "soft") {
-    base["borderRadius"] = "1.5rem";
-    base["boxShadow"] = "0 12px 24px -12px color-mix(in srgb, var(--ink) 20%, transparent)";
+    base["borderRadius"] = "10px";
   }
   return base;
 });
