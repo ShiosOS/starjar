@@ -122,7 +122,7 @@ function submitForm(): void {
           maxlength="280"
           placeholder="What counts as following this rule"
           :disabled="busy"
-          class="w-full rounded-2xl border border-border bg-surface px-3.5 py-2.5 text-base text-ink outline-none placeholder:text-ink-subtle focus:border-accent sm:text-sm"
+          class="w-full rounded-md border border-border bg-surface px-3.5 py-2.5 text-base text-ink outline-none placeholder:text-ink-subtle focus:border-accent sm:text-sm"
         />
       </label>
 
@@ -138,7 +138,7 @@ function submitForm(): void {
             placeholder="5"
             :value="bonusPointsText"
             :disabled="busy"
-            class="w-full rounded-2xl border border-border bg-surface px-3 py-2 text-center text-base font-bold text-ink tabular-nums outline-none placeholder:font-normal placeholder:text-ink-subtle focus:border-accent sm:text-sm"
+            class="w-full rounded-md border border-border bg-surface px-3 py-2 text-center text-base font-bold text-ink tabular-nums outline-none placeholder:font-normal placeholder:text-ink-subtle focus:border-accent sm:text-sm"
             @input="handleBonusInput"
           />
         </label>
@@ -154,7 +154,7 @@ function submitForm(): void {
             placeholder="5"
             :value="deductionPointsText"
             :disabled="busy"
-            class="w-full rounded-2xl border border-border bg-surface px-3 py-2 text-center text-base font-bold text-ink tabular-nums outline-none placeholder:font-normal placeholder:text-ink-subtle focus:border-accent sm:text-sm"
+            class="w-full rounded-md border border-border bg-surface px-3 py-2 text-center text-base font-bold text-ink tabular-nums outline-none placeholder:font-normal placeholder:text-ink-subtle focus:border-accent sm:text-sm"
             @input="handleDeductionInput"
           />
         </label>

@@ -94,7 +94,7 @@ function roleChoiceClass(slot: MemberSlot): string {
             <button
               type="button"
               :class="[
-                'rounded-2xl border px-3 py-2.5 text-xs font-semibold transition',
+                'rounded-md border px-3 py-2.5 text-xs font-semibold transition',
                 roleChoiceClass('member_a'),
               ]"
               @click="assignerSlot = 'member_a'"
@@ -104,7 +104,7 @@ function roleChoiceClass(slot: MemberSlot): string {
             <button
               type="button"
               :class="[
-                'rounded-2xl border px-3 py-2.5 text-xs font-semibold transition',
+                'rounded-md border px-3 py-2.5 text-xs font-semibold transition',
                 roleChoiceClass('member_b'),
               ]"
               @click="assignerSlot = 'member_b'"

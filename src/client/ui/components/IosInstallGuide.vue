@@ -11,7 +11,7 @@ const emit = defineEmits<{
 <template>
   <AppCard tone="warning">
     <div class="flex items-start gap-3">
-      <div class="rounded-2xl bg-surface p-2.5 text-warning">
+      <div class="rounded-md bg-surface p-2.5 text-warning">
         <Smartphone class="h-5 w-5" />
       </div>
       <div class="space-y-2">

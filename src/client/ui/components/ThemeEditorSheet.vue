@@ -416,14 +416,14 @@ function submitForm(): void {
     <form class="space-y-4" @submit.prevent="submitForm">
       <div
         data-testid="theme-live-preview"
-        class="rounded-3xl border p-3.5 transition-colors"
+        class="rounded-lg border p-3.5 transition-colors"
         :style="previewBackdropStyle"
       >
-        <div class="rounded-2xl border p-3.5 transition-colors" :style="previewCardStyle">
+        <div class="rounded-md border p-3.5 transition-colors" :style="previewCardStyle">
           <div class="flex items-center justify-between gap-2">
             <div class="flex min-w-0 flex-1 items-center gap-2">
               <span
-                class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl"
+                class="flex h-8 w-8 shrink-0 items-center justify-center rounded-md"
                 :style="{
                   backgroundColor: definition.tokens.accentSoft,
                   color: definition.tokens.warning,
@@ -495,7 +495,7 @@ function submitForm(): void {
             :key="item.preset"
             type="button"
             :disabled="busy"
-            class="rounded-2xl border border-border bg-surface px-2.5 py-2 text-xs font-semibold text-ink-muted transition hover:border-accent hover:text-ink disabled:opacity-50"
+            class="rounded-md border border-border bg-surface px-2.5 py-2 text-xs font-semibold text-ink-muted transition hover:border-accent hover:text-ink disabled:opacity-50"
             @click="applyStartPreset(item.preset)"
           >
             {{ item.label }}
@@ -511,7 +511,7 @@ function submitForm(): void {
             :aria-pressed="definition.mode === 'light'"
             :disabled="busy"
             :class="[
-              'flex items-center justify-center gap-1.5 rounded-2xl border px-3 py-2 text-xs font-semibold transition-colors',
+              'flex items-center justify-center gap-1.5 rounded-md border px-3 py-2 text-xs font-semibold transition-colors',
               definition.mode === 'light'
                 ? 'border-accent bg-accent-soft text-accent'
                 : 'border-border bg-surface text-ink-muted hover:text-ink',
@@ -526,7 +526,7 @@ function submitForm(): void {
             :aria-pressed="definition.mode === 'dark'"
             :disabled="busy"
             :class="[
-              'flex items-center justify-center gap-1.5 rounded-2xl border px-3 py-2 text-xs font-semibold transition-colors',
+              'flex items-center justify-center gap-1.5 rounded-md border px-3 py-2 text-xs font-semibold transition-colors',
               definition.mode === 'dark'
                 ? 'border-accent bg-accent-soft text-accent'
                 : 'border-border bg-surface text-ink-muted hover:text-ink',
@@ -600,7 +600,7 @@ function submitForm(): void {
         </div>
       </div>
 
-      <div class="space-y-3 rounded-2xl border border-border bg-surface p-3">
+      <div class="space-y-3 rounded-md border border-border bg-surface p-3">
         <div class="space-y-1.5">
           <p class="text-xs font-medium text-ink">Font</p>
           <div class="grid grid-cols-3 gap-1.5">
@@ -700,7 +700,7 @@ function submitForm(): void {
             :aria-pressed="scope === 'local'"
             :disabled="busy"
             :class="[
-              'flex items-center justify-center gap-1.5 rounded-2xl border px-3 py-2.5 text-xs font-semibold transition-colors',
+              'flex items-center justify-center gap-1.5 rounded-md border px-3 py-2.5 text-xs font-semibold transition-colors',
               scope === 'local'
                 ? 'border-accent bg-accent-soft text-accent'
                 : 'border-border bg-surface text-ink-muted hover:text-ink',
@@ -716,7 +716,7 @@ function submitForm(): void {
             :aria-pressed="scope === 'household'"
             :disabled="busy || householdUnavailable"
             :class="[
-              'flex items-center justify-center gap-1.5 rounded-2xl border px-3 py-2.5 text-xs font-semibold transition-colors disabled:opacity-40',
+              'flex items-center justify-center gap-1.5 rounded-md border px-3 py-2.5 text-xs font-semibold transition-colors disabled:opacity-40',
               scope === 'household'
                 ? 'border-accent bg-accent-soft text-accent'
                 : 'border-border bg-surface text-ink-muted hover:text-ink',
@@ -735,7 +735,7 @@ function submitForm(): void {
         </p>
       </div>
 
-      <div class="rounded-2xl border border-border bg-surface">
+      <div class="rounded-md border border-border bg-surface">
         <button
           type="button"
           data-testid="advanced-tokens-toggle"

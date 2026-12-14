@@ -53,7 +53,7 @@ const lastCachedLabel = computed(() => {
     @update:open="emit('update:open', $event)"
   >
     <div class="space-y-4">
-      <dl class="divide-y divide-border rounded-2xl border border-border bg-surface px-3.5 text-xs">
+      <dl class="divide-y divide-border rounded-md border border-border bg-surface px-3.5 text-xs">
         <div class="flex items-center justify-between py-2.5">
           <dt class="text-ink-subtle">App version</dt>
           <dd data-testid="diagnostics-app-version" class="font-semibold text-ink tabular-nums">
@@ -89,7 +89,7 @@ const lastCachedLabel = computed(() => {
         </div>
       </dl>
 
-      <div class="space-y-2.5 rounded-2xl border border-border bg-surface p-3.5">
+      <div class="space-y-2.5 rounded-md border border-border bg-surface p-3.5">
         <p class="text-xs leading-relaxed text-ink-muted">
           Clear cached data to reload a fresh copy from your household. Your backup code and queued
           offline changes remain on this device.

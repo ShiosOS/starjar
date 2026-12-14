@@ -189,7 +189,7 @@ function submitForm(): void {
           maxlength="500"
           :disabled="busy"
           placeholder="Put everything away neatly"
-          class="w-full rounded-2xl border border-border bg-surface px-3.5 py-2.5 text-base text-ink outline-none placeholder:text-ink-subtle focus:border-accent sm:text-sm"
+          class="w-full rounded-md border border-border bg-surface px-3.5 py-2.5 text-base text-ink outline-none placeholder:text-ink-subtle focus:border-accent sm:text-sm"
         />
       </label>
 
@@ -220,7 +220,7 @@ function submitForm(): void {
           inputmode="numeric"
           :value="pointsText"
           :disabled="busy"
-          class="w-full rounded-2xl border border-border bg-surface px-3.5 py-2 text-center text-base font-bold text-ink tabular-nums outline-none focus:border-accent"
+          class="w-full rounded-md border border-border bg-surface px-3.5 py-2 text-center text-base font-bold text-ink tabular-nums outline-none focus:border-accent"
           @input="handlePointsInput"
         />
       </div>
@@ -283,7 +283,7 @@ function submitForm(): void {
         <label
           v-else-if="recurrenceType === 'interval'"
           for="quest-interval-days"
-          class="flex items-center justify-between gap-3 rounded-2xl border border-border bg-surface px-3.5 py-2.5 text-xs"
+          class="flex items-center justify-between gap-3 rounded-md border border-border bg-surface px-3.5 py-2.5 text-xs"
         >
           <span class="text-ink-muted">Repeat interval in days</span>
           <input
@@ -302,7 +302,7 @@ function submitForm(): void {
         type="button"
         data-testid="toggle-approval"
         :class="[
-          'flex w-full items-center justify-between gap-3 rounded-2xl border px-3.5 py-3 text-left transition',
+          'flex w-full items-center justify-between gap-3 rounded-md border px-3.5 py-3 text-left transition',
           requiresApproval
             ? 'border-accent bg-accent-soft text-ink'
             : 'border-border bg-surface text-ink-muted',

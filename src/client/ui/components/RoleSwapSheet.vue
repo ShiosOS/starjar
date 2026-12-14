@@ -53,7 +53,7 @@ function submitSwap(): void {
     @update:open="emit('update:open', $event)"
   >
     <form class="space-y-4" @submit.prevent="submitSwap">
-      <div class="rounded-2xl border border-border bg-surface p-3.5 text-xs">
+      <div class="rounded-md border border-border bg-surface p-3.5 text-xs">
         <div class="flex items-center justify-between gap-2">
           <div>
             <p class="text-ink-subtle">New {{ profile.assignerRoleLabel }}</p>
@@ -72,7 +72,7 @@ function submitSwap(): void {
           type="button"
           data-testid="swap-mode-keep"
           :class="[
-            'flex w-full items-start gap-3 rounded-2xl border p-3.5 text-left transition',
+            'flex w-full items-start gap-3 rounded-md border p-3.5 text-left transition',
             optionCardClass('keep'),
           ]"
           @click="balanceMode = 'keep'"
@@ -91,7 +91,7 @@ function submitSwap(): void {
           type="button"
           data-testid="swap-mode-reset"
           :class="[
-            'flex w-full items-start gap-3 rounded-2xl border p-3.5 text-left transition',
+            'flex w-full items-start gap-3 rounded-md border p-3.5 text-left transition',
             optionCardClass('reset'),
           ]"
           @click="balanceMode = 'reset'"

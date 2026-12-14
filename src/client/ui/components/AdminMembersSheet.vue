@@ -95,7 +95,7 @@ async function handleRestore(email: string): Promise<void> {
         />
 
         <div
-          class="flex items-center justify-between gap-3 rounded-2xl border border-border bg-surface px-3.5 py-2.5"
+          class="flex items-center justify-between gap-3 rounded-md border border-border bg-surface px-3.5 py-2.5"
         >
           <span class="text-xs font-medium text-ink">Can create Jars and invite people</span>
           <button
@@ -158,7 +158,7 @@ async function handleRestore(email: string): Promise<void> {
             v-for="member in activeMembers"
             :key="member.id"
             :data-testid="`admin-member-${member.id}`"
-            class="space-y-2.5 rounded-2xl border border-border bg-surface p-3"
+            class="space-y-2.5 rounded-md border border-border bg-surface p-3"
           >
             <div class="flex items-center justify-between gap-2">
               <div class="min-w-0">

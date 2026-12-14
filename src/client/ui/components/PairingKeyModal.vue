@@ -35,7 +35,7 @@ onMounted(() => {
 <template>
   <div class="space-y-4">
     <div class="flex justify-center">
-      <div class="rounded-2xl bg-white p-3 shadow-md">
+      <div class="rounded-md border border-border bg-white p-3">
         <img
           v-if="qrDataUrl !== null"
           :src="qrDataUrl"
@@ -46,14 +46,14 @@ onMounted(() => {
         />
         <div
           v-else
-          class="flex h-48 w-48 items-center justify-center rounded-xl bg-surface-muted text-xs font-medium text-ink-muted"
+          class="flex h-48 w-48 items-center justify-center rounded-md bg-surface-muted text-xs font-medium text-ink-muted"
         >
           Generating QR...
         </div>
       </div>
     </div>
 
-    <div class="rounded-2xl border border-border bg-surface p-3.5">
+    <div class="rounded-md border border-border bg-surface p-3.5">
       <p class="text-xs font-medium text-ink-subtle">Backup code</p>
       <p
         data-testid="recovery-key-value"

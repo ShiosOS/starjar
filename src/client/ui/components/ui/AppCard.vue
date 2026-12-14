@@ -15,13 +15,13 @@ const props = withDefaults(
 );
 
 const TONE_CLASSES: Record<CardTone, string> = {
-  default: "border-border bg-surface-card shadow-lg",
+  default: "border-border bg-surface-card",
   warning: "border-warning-border bg-warning-soft",
 };
 
 const cardClasses = computed(() => [
-  "rounded-3xl border",
-  props.compact ? "p-3" : "p-5",
+  "rounded-lg border",
+  props.compact ? "p-3" : "p-4",
   TONE_CLASSES[props.tone],
 ]);
 </script>

@@ -31,7 +31,6 @@ import { assertNever } from "../../../shared/domain/shared/exhaustive";
 import ActivityReactionBar from "../components/ActivityReactionBar.vue";
 import WeeklyRecapCard from "../components/WeeklyRecapCard.vue";
 import AppButton from "../components/ui/AppButton.vue";
-import AppCard from "../components/ui/AppCard.vue";
 
 const props = defineProps<{
   currentSlot: MemberSlot;
@@ -150,14 +149,14 @@ function titleForType(type: ActivityType): string {
   }
 }
 
-function badgeClass(type: ActivityType, delta: number): string {
+function iconColorClass(type: ActivityType, delta: number): string {
   if (type === "role_swapped") {
-    return "bg-accent-soft text-accent";
+    return "text-accent";
   }
   if (type === "balance_reset") {
-    return "bg-warning/15 text-warning";
+    return "text-warning";
   }
-  return delta >= 0 ? "bg-positive/15 text-positive" : "bg-danger/15 text-danger";
+  return delta >= 0 ? "text-positive" : "text-danger";
 }
 
 function deltaClass(type: ActivityType, delta: number): string {
@@ -193,13 +192,13 @@ function formatDelta(type: ActivityType, delta: number): string {
 </script>
 
 <template>
-  <div class="space-y-4">
+  <div class="space-y-6">
     <WeeklyRecapCard v-if="weeklyRecap.hasActivity" :recap="weeklyRecap" :profile="profile" />
 
-    <AppCard class="space-y-4">
+    <section class="space-y-3">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2">
-          <History class="h-4 w-4 text-accent" />
+          <History class="h-4 w-4 text-accent" aria-hidden="true" />
           <h2 class="text-sm font-semibold text-ink">History</h2>
         </div>
         <AppButton
@@ -209,32 +208,45 @@ function formatDelta(type: ActivityType, delta: number): string {
           :disabled="loading"
           @click="emit('refresh')"
         >
-          <RefreshCw :class="['h-3.5 w-3.5', loading ? 'animate-spin' : '']" />
+          <RefreshCw :class="['h-3.5 w-3.5', loading ? 'animate-spin' : '']" aria-hidden="true" />
         </AppButton>
       </div>
 
-      <div v-if="loading && items.length === 0" class="space-y-3" aria-busy="true">
-        <div v-for="n in 4" :key="n" class="h-16 animate-pulse rounded-2xl bg-surface-muted" />
+      <div
+        v-if="loading && items.length === 0"
+        class="space-y-3 border-y border-border py-3"
+        aria-busy="true"
+      >
+        <div v-for="n in 4" :key="n" class="h-14 animate-pulse rounded-md bg-surface-muted" />
       </div>
 
-      <p v-else-if="items.length === 0" class="py-6 text-center text-xs text-ink-subtle">
+      <p
+        v-else-if="items.length === 0"
+        class="border-y border-border py-7 text-center text-xs text-ink-subtle"
+      >
         No history yet. Completed tasks, bonuses, deductions, and rewards will show up here.
       </p>
 
-      <ul v-else class="divide-y divide-border">
+      <TransitionGroup
+        v-else
+        tag="ul"
+        name="sj-ledger"
+        class="divide-y divide-border border-y border-border"
+      >
         <li
           v-for="item in items"
           :key="item.entry.id"
           data-testid="activity-item"
-          class="space-y-2 py-3 first:pt-0 last:pb-0"
+          class="space-y-2 py-3.5"
         >
           <div class="flex items-start justify-between gap-3">
             <div class="flex min-w-0 items-start gap-2.5">
               <div
                 :class="[
-                  'mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl',
-                  badgeClass(item.entry.entryType, item.entry.delta),
+                  'mt-0.5 flex h-5 w-4 shrink-0 items-center justify-center',
+                  iconColorClass(item.entry.entryType, item.entry.delta),
                 ]"
+                aria-hidden="true"
               >
                 <ArrowLeftRight v-if="item.entry.entryType === 'role_swapped'" class="h-4 w-4" />
                 <RotateCcw v-else-if="item.entry.entryType === 'balance_reset'" class="h-4 w-4" />
@@ -254,14 +266,19 @@ function formatDelta(type: ActivityType, delta: number): string {
             </div>
 
             <div class="shrink-0 text-right tabular-nums">
-              <p :class="['text-sm font-bold', deltaClass(item.entry.entryType, item.entry.delta)]">
+              <p
+                :class="[
+                  'text-sm font-semibold',
+                  deltaClass(item.entry.entryType, item.entry.delta),
+                ]"
+              >
                 {{ formatDelta(item.entry.entryType, item.entry.delta) }}
               </p>
               <p class="mt-0.5 text-xs text-ink-subtle">Balance {{ item.entry.balanceAfter }}</p>
             </div>
           </div>
 
-          <div class="flex flex-wrap items-center justify-between gap-2 pl-10">
+          <div class="flex flex-wrap items-center justify-between gap-2 pl-6.5">
             <ActivityReactionBar
               :entry="item.entry"
               :current-slot="currentSlot"
@@ -279,12 +296,12 @@ function formatDelta(type: ActivityType, delta: number): string {
               :disabled="busy || offline || readOnly === true"
               @click="emit('reverseAdjustment', item)"
             >
-              <RotateCcw class="mr-1 h-3 w-3" />
+              <RotateCcw class="mr-1 h-3 w-3" aria-hidden="true" />
               Reverse
             </AppButton>
           </div>
         </li>
-      </ul>
+      </TransitionGroup>
 
       <AppButton
         v-if="hasMore"
@@ -296,6 +313,6 @@ function formatDelta(type: ActivityType, delta: number): string {
       >
         {{ loading ? "Loading..." : "Load older history" }}
       </AppButton>
-    </AppCard>
+    </section>
   </div>
 </template>

@@ -69,6 +69,11 @@ export type SessionView =
       readonly profile: HouseholdProfile;
     };
 
+export interface BalanceChangeMotion {
+  readonly nonce: number;
+  readonly direction: "up" | "down";
+}
+
 export interface AppStateSnapshot {
   readonly member: AuthenticatedMember | null;
   readonly session: SessionView | null;
@@ -108,6 +113,7 @@ export interface AppStateSnapshot {
   readonly busy: boolean;
   readonly errorMessage: string | null;
   readonly savedNotice: string | null;
+  readonly balanceChange: BalanceChangeMotion | null;
   readonly undoableAdjustment: UndoableAdjustment | null;
   readonly weeklyRecap: WeeklyRecapSummary;
   readonly justInitialized: boolean;

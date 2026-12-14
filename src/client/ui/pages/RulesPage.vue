@@ -8,7 +8,6 @@ import type {
 import type { MemberSlot } from "../../../shared/domain/household/member-slot";
 import type { DecryptedHouseRuleItem } from "../../application/ports";
 import AppButton from "../components/ui/AppButton.vue";
-import AppCard from "../components/ui/AppCard.vue";
 
 const props = defineProps<{
   currentSlot: MemberSlot;
@@ -38,14 +37,12 @@ function confirmDelete(ruleId: string): void {
 </script>
 
 <template>
-  <AppCard class="space-y-4">
+  <section class="space-y-3">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-2">
-        <ScrollText class="h-4 w-4 text-accent" />
+        <ScrollText class="h-4 w-4 text-accent" aria-hidden="true" />
         <h2 class="text-sm font-semibold text-ink">House rules</h2>
-        <span
-          class="rounded-full bg-surface px-2 py-0.5 text-xs font-semibold text-ink-subtle tabular-nums"
-        >
+        <span class="text-xs font-medium text-ink-subtle tabular-nums">
           {{ items.length }}
         </span>
       </div>
@@ -56,32 +53,44 @@ function confirmDelete(ruleId: string): void {
         :disabled="busy || offline"
         @click="emit('openCreate')"
       >
-        <Plus class="mr-1 h-3.5 w-3.5" />
+        <Plus class="mr-1 h-3.5 w-3.5" aria-hidden="true" />
         New rule
       </AppButton>
     </div>
 
-    <div v-if="loading && items.length === 0" class="space-y-3" aria-busy="true">
-      <div v-for="n in 3" :key="n" class="h-20 animate-pulse rounded-2xl bg-surface-muted" />
+    <div
+      v-if="loading && items.length === 0"
+      class="space-y-3 border-y border-border py-3"
+      aria-busy="true"
+    >
+      <div v-for="n in 3" :key="n" class="h-16 animate-pulse rounded-md bg-surface-muted" />
     </div>
 
-    <p v-else-if="items.length === 0" class="py-5 text-center text-xs text-ink-subtle">
+    <p
+      v-else-if="items.length === 0"
+      class="border-y border-border py-7 text-center text-xs text-ink-subtle"
+    >
       <template v-if="isAssigner">
         No rules yet. Select <strong>New rule</strong> to add one.
       </template>
-      <template v-else> No rules listed yet. </template>
+      <template v-else>No rules listed yet.</template>
     </p>
 
-    <ul v-else class="space-y-3">
+    <TransitionGroup
+      v-else
+      tag="ul"
+      name="sj-ledger"
+      class="divide-y divide-border border-y border-border"
+    >
       <li
         v-for="item in items"
         :key="item.rule.id"
         data-testid="house-rule-item"
-        class="space-y-3 rounded-2xl border border-border bg-surface p-3.5"
+        class="space-y-2.5 py-3.5"
       >
         <div class="flex items-start justify-between gap-3">
           <div class="min-w-0 space-y-1">
-            <p class="text-sm font-semibold break-words text-ink">{{ item.payload.title }}</p>
+            <p class="text-sm font-medium break-words text-ink">{{ item.payload.title }}</p>
             <p
               v-if="item.payload.detail.length > 0"
               class="text-xs leading-relaxed break-words text-ink-muted"
@@ -94,27 +103,18 @@ function confirmDelete(ruleId: string): void {
             v-if="
               item.rule.defaultBonusPoints !== null || item.rule.defaultDeductionPoints !== null
             "
-            class="flex shrink-0 flex-wrap items-center justify-end gap-1"
+            class="flex shrink-0 flex-wrap items-center justify-end gap-2 text-xs font-semibold tabular-nums"
           >
-            <span
-              v-if="item.rule.defaultBonusPoints !== null"
-              class="rounded-full bg-positive/15 px-2 py-0.5 text-xs font-bold text-positive tabular-nums"
-            >
+            <span v-if="item.rule.defaultBonusPoints !== null" class="text-positive">
               +{{ item.rule.defaultBonusPoints }} {{ profile.currencyEmoji }}
             </span>
-            <span
-              v-if="item.rule.defaultDeductionPoints !== null"
-              class="rounded-full bg-danger/15 px-2 py-0.5 text-xs font-bold text-danger tabular-nums"
-            >
+            <span v-if="item.rule.defaultDeductionPoints !== null" class="text-danger">
               -{{ item.rule.defaultDeductionPoints }} {{ profile.currencyEmoji }}
             </span>
           </div>
         </div>
 
-        <div
-          v-if="isAssigner"
-          class="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-2.5"
-        >
+        <div v-if="isAssigner" class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
           <div class="flex flex-wrap items-center gap-2">
             <AppButton
               variant="secondary"
@@ -124,7 +124,7 @@ function confirmDelete(ruleId: string): void {
               :disabled="busy"
               @click="emit('bonus', item)"
             >
-              <Plus class="mr-1 h-3.5 w-3.5 text-positive" />
+              <Plus class="mr-1 h-3.5 w-3.5 text-positive" aria-hidden="true" />
               Bonus +{{ item.rule.defaultBonusPoints ?? 5 }}
             </AppButton>
             <AppButton
@@ -135,7 +135,7 @@ function confirmDelete(ruleId: string): void {
               :disabled="busy"
               @click="emit('openSlip', item)"
             >
-              <Minus class="mr-1 h-3.5 w-3.5 text-danger" />
+              <Minus class="mr-1 h-3.5 w-3.5 text-danger" aria-hidden="true" />
               Slip -{{ item.rule.defaultDeductionPoints ?? 5 }}
             </AppButton>
           </div>
@@ -162,7 +162,7 @@ function confirmDelete(ruleId: string): void {
                 :disabled="busy || offline"
                 @click="emit('openEdit', item)"
               >
-                <Pencil class="h-3.5 w-3.5" />
+                <Pencil class="h-3.5 w-3.5" aria-hidden="true" />
               </AppButton>
               <AppButton
                 variant="ghost"
@@ -171,12 +171,12 @@ function confirmDelete(ruleId: string): void {
                 :disabled="busy || offline"
                 @click="confirmingDeleteId = item.rule.id"
               >
-                <Trash2 class="h-3.5 w-3.5 text-danger" />
+                <Trash2 class="h-3.5 w-3.5 text-danger" aria-hidden="true" />
               </AppButton>
             </template>
           </div>
         </div>
       </li>
-    </ul>
-  </AppCard>
+    </TransitionGroup>
+  </section>
 </template>

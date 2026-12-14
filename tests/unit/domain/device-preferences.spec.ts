@@ -60,12 +60,12 @@ describe("Device preferences domain rules", () => {
   it("resolves distinct surface theme-color meta hex values for all 6 built-in theme combinations", () => {
     expect(defaultThemePreferenceForSystem(true)).toEqual({ preset: "minimal", mode: "dark" });
     expect(defaultThemePreferenceForSystem(false)).toEqual({ preset: "minimal", mode: "light" });
-    expect(resolveThemeColorMeta({ preset: "minimal", mode: "dark" })).toBe("#0c1322");
-    expect(resolveThemeColorMeta({ preset: "minimal", mode: "light" })).toBe("#f7f8fc");
-    expect(resolveThemeColorMeta({ preset: "warm", mode: "light" })).toBe("#fff5ea");
-    expect(resolveThemeColorMeta({ preset: "warm", mode: "dark" })).toBe("#1c1110");
-    expect(resolveThemeColorMeta({ preset: "lottie", mode: "light" })).toBe("#f5eee6");
-    expect(resolveThemeColorMeta({ preset: "lottie", mode: "dark" })).toBe("#18111c");
+    expect(resolveThemeColorMeta({ preset: "minimal", mode: "dark" })).toBe("#131413");
+    expect(resolveThemeColorMeta({ preset: "minimal", mode: "light" })).toBe("#f5f2eb");
+    expect(resolveThemeColorMeta({ preset: "warm", mode: "light" })).toBe("#f8f1e6");
+    expect(resolveThemeColorMeta({ preset: "warm", mode: "dark" })).toBe("#181311");
+    expect(resolveThemeColorMeta({ preset: "lottie", mode: "light" })).toBe("#f4ede5");
+    expect(resolveThemeColorMeta({ preset: "lottie", mode: "dark" })).toBe("#161117");
 
     const presets: readonly ThemePreset[] = ["minimal", "warm", "lottie"];
     const modes: readonly ThemeMode[] = ["dark", "light"];
@@ -95,13 +95,13 @@ describe("Device preferences domain rules", () => {
     expect(lottieLight.cardStyle).toBe(expectedCardStyle);
     expect(lottieLight.backdropPattern).toBe(expectedBackdropPattern);
     expect(lottieLight.headerEmblem).toBe("antler_star");
-    expect(resolveThemeColorMetaFromDefinition(lottieLight)).toBe("#f5eee6");
+    expect(resolveThemeColorMetaFromDefinition(lottieLight)).toBe("#f4ede5");
 
     expect(lottieDark.fontStyle).toBe(expectedFontStyle);
     expect(lottieDark.cardStyle).toBe(expectedCardStyle);
     expect(lottieDark.backdropPattern).toBe(expectedBackdropPattern);
     expect(lottieDark.headerEmblem).toBe("antler_star");
-    expect(resolveThemeColorMetaFromDefinition(lottieDark)).toBe("#18111c");
+    expect(resolveThemeColorMetaFromDefinition(lottieDark)).toBe("#161117");
 
     expect(warmLight.fontStyle).toBe("rounded");
     expect(warmLight.cardStyle).toBe("soft");

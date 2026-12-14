@@ -64,7 +64,7 @@ function handleSelect(jarId: string): void {
               type="button"
               :data-testid="`jar-option-${item.jar.id}`"
               :class="[
-                'flex w-full items-center justify-between gap-3 rounded-2xl border px-3.5 py-3 text-left transition',
+                'flex w-full items-center justify-between gap-3 rounded-md border px-3.5 py-3 text-left transition',
                 item.jar.id === activeJarId
                   ? 'border-accent bg-accent-soft'
                   : 'border-border bg-surface hover:border-accent/50',
@@ -136,7 +136,7 @@ function handleSelect(jarId: string): void {
               type="button"
               :data-testid="`jar-option-${item.jar.id}`"
               :class="[
-                'flex w-full items-center justify-between gap-3 rounded-2xl border px-3.5 py-2.5 text-left opacity-80 transition',
+                'flex w-full items-center justify-between gap-3 rounded-md border px-3.5 py-2.5 text-left opacity-80 transition',
                 item.jar.id === activeJarId
                   ? 'border-accent bg-accent-soft'
                   : 'border-border bg-surface hover:border-accent/50',

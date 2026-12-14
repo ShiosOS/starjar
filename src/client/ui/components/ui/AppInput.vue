@@ -56,7 +56,7 @@ function handleInput(event: Event): void {
       :maxlength="maxlength"
       :disabled="disabled"
       :class="[
-        'w-full rounded-2xl border border-border bg-surface px-3.5 py-2.5 text-base text-ink outline-none placeholder:text-ink-subtle focus:border-accent disabled:opacity-60 sm:text-sm',
+        'w-full rounded-md border border-border bg-surface-card px-3 py-2 text-base text-ink outline-none placeholder:text-ink-subtle focus:border-accent disabled:opacity-50 sm:text-sm',
         monospace ? 'font-mono tracking-wide' : '',
       ]"
       @input="handleInput"
