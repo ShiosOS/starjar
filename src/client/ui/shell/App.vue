@@ -333,7 +333,9 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="sj-app-backdrop" aria-hidden="true" />
+  <div class="sj-app-backdrop" aria-hidden="true">
+    <div class="sj-app-backdrop-detail" />
+  </div>
   <main
     :inert="state.isLocked"
     :aria-hidden="state.isLocked || undefined"
