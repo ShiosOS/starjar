@@ -120,7 +120,7 @@ function handleSelectCandidate(event: Event): void {
           <span>People in this Jar</span>
         </div>
 
-        <ul class="divide-y divide-border rounded-2xl border border-border bg-surface">
+        <ul class="divide-y divide-border rounded-md border border-border bg-surface">
           <li
             v-for="member in jarSummary.members"
             :key="member.memberId"
@@ -259,7 +259,7 @@ function handleSelectCandidate(event: Event): void {
         </div>
         <div
           v-else
-          class="space-y-2.5 rounded-2xl border border-danger/40 bg-danger-soft p-3 text-xs"
+          class="space-y-2.5 rounded-md border border-danger/40 bg-danger-soft p-3 text-xs"
         >
           <p class="font-semibold text-danger">
             Delete this Jar and all its tasks, rules, rewards, and history? This cannot be undone.

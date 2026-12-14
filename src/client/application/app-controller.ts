@@ -193,6 +193,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
   let activeCollectionSyncCount = 0;
   let activeActivityLoadCount = 0;
   let activeBusyCount = 0;
+  let balanceChangeNonce = 0;
 
   const initialLocalThemes = deps.themeStore.loadLocalThemes();
   const initialStoredSelection = deps.themeStore.loadSelection();
@@ -244,6 +245,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
     busy: false,
     errorMessage: null,
     savedNotice: null,
+    balanceChange: null,
     undoableAdjustment: null,
     weeklyRecap: EMPTY_WEEKLY_RECAP,
     justInitialized: false,
@@ -266,6 +268,25 @@ export function createAppController(deps: AppControllerDeps): AppController {
 
   function setState(patch: Partial<AppStateSnapshot>): void {
     let next: AppStateSnapshot = { ...state, ...patch };
+    if (state.activeJarId !== next.activeJarId || next.session?.kind !== "ready") {
+      next = {
+        ...next,
+        balanceChange: null,
+      };
+    } else if (
+      state.session?.kind === "ready" &&
+      state.session.household.balance !== next.session.household.balance
+    ) {
+      balanceChangeNonce += 1;
+      next = {
+        ...next,
+        balanceChange: {
+          nonce: balanceChangeNonce,
+          direction:
+            next.session.household.balance > state.session.household.balance ? "up" : "down",
+        },
+      };
+    }
     if (patch.activityItems !== undefined || patch.questItems !== undefined) {
       next = {
         ...next,

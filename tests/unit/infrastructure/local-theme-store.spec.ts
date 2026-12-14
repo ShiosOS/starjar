@@ -161,13 +161,13 @@ describe("Local theme store and runtime theme applier", () => {
     expect(fake.cssVars.get("--accent")).toBe(lottieLight.tokens.accent);
     expect(fake.cssVars.get("--warning-border")).toBe(lottieLight.tokens.warningBorder);
     expect(fake.cssVars.size).toBe(17);
-    expect(fake.getThemeColorMeta()).toBe("#f5eee6");
+    expect(fake.getThemeColorMeta()).toBe("#f4ede5");
     expect(fake.getAppendedCount()).toBe(1);
 
     store.apply({ preset: "lottie", mode: "dark" });
     expect(fake.doc.documentElement.dataset["themeMode"]).toBe("dark");
-    expect(fake.cssVars.get("--surface")).toBe("#18111c");
-    expect(fake.getThemeColorMeta()).toBe("#18111c");
+    expect(fake.cssVars.get("--surface")).toBe("#161117");
+    expect(fake.getThemeColorMeta()).toBe("#161117");
     expect(fake.getAppendedCount()).toBe(1);
   });
 

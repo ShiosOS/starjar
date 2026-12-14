@@ -146,7 +146,7 @@ function handleSubmit(): void {
       <p
         v-if="errorMessage !== null"
         role="alert"
-        class="rounded-2xl border border-warning/40 bg-warning-soft px-3.5 py-2.5 text-xs text-warning"
+        class="rounded-md border border-warning/40 bg-warning-soft px-3.5 py-2.5 text-xs text-warning"
       >
         {{ errorMessage }}
       </p>
@@ -252,7 +252,7 @@ function handleSubmit(): void {
       <div
         v-if="copyableJars.length > 0"
         data-testid="copy-from-jar-section"
-        class="space-y-2.5 rounded-2xl border border-border bg-surface p-3"
+        class="space-y-2.5 rounded-md border border-border bg-surface p-3"
       >
         <div class="flex items-center gap-1.5 text-xs font-semibold text-ink">
           <Copy class="h-3.5 w-3.5 text-accent" />

@@ -19,7 +19,6 @@ import type {
 import type { MemberSlot } from "../../../shared/domain/household/member-slot";
 import { cooldownRemainingMs } from "../../../shared/domain/rewards/reward";
 import AppButton from "../components/ui/AppButton.vue";
-import AppCard from "../components/ui/AppCard.vue";
 
 const props = defineProps<{
   currentSlot: MemberSlot;
@@ -72,28 +71,30 @@ function redeemBlockReason(item: DecryptedRewardItem): string | null {
 </script>
 
 <template>
-  <div class="space-y-4">
-    <AppCard v-if="pendingRedemptions.length > 0" class="space-y-3 border-accent/40">
+  <div class="space-y-6">
+    <section v-if="pendingRedemptions.length > 0" class="space-y-3">
       <div class="flex items-center gap-2">
-        <Gift class="h-4 w-4 text-accent" />
+        <Gift class="h-4 w-4 text-accent" aria-hidden="true" />
         <h2 class="text-sm font-semibold text-ink">Waiting</h2>
-        <span
-          class="rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent tabular-nums"
-        >
+        <span class="text-xs font-medium text-ink-subtle tabular-nums">
           {{ pendingRedemptions.length }}
         </span>
       </div>
 
-      <ul class="space-y-3">
+      <TransitionGroup
+        tag="ul"
+        name="sj-ledger"
+        class="divide-y divide-border border-y border-border"
+      >
         <li
           v-for="item in pendingRedemptions"
           :key="item.redemption.id"
           data-testid="redemption-pending-item"
-          class="space-y-3 rounded-2xl border border-accent/30 bg-surface p-3.5"
+          class="space-y-2.5 py-3.5"
         >
           <div class="flex items-start justify-between gap-3">
             <div class="min-w-0 space-y-1">
-              <p class="text-sm font-semibold break-words text-ink">{{ item.snapshot.title }}</p>
+              <p class="text-sm font-medium break-words text-ink">{{ item.snapshot.title }}</p>
               <p
                 v-if="item.snapshot.description.length > 0"
                 class="text-xs break-words text-ink-muted"
@@ -101,9 +102,7 @@ function redeemBlockReason(item: DecryptedRewardItem): string | null {
                 {{ item.snapshot.description }}
               </p>
             </div>
-            <span
-              class="shrink-0 rounded-full bg-accent-soft px-2.5 py-1 text-xs font-bold text-accent tabular-nums"
-            >
+            <span class="shrink-0 text-sm font-semibold text-accent tabular-nums">
               {{ item.redemption.cost }} {{ profile.currencyEmoji }}
             </span>
           </div>
@@ -115,7 +114,7 @@ function redeemBlockReason(item: DecryptedRewardItem): string | null {
               :disabled="busy || offline"
               @click="emit('openResolveRedemption', { mode: 'fulfill', item })"
             >
-              <Check class="mr-1 h-3.5 w-3.5" />
+              <Check class="mr-1 h-3.5 w-3.5" aria-hidden="true" />
               Deliver
             </AppButton>
             <AppButton
@@ -124,23 +123,21 @@ function redeemBlockReason(item: DecryptedRewardItem): string | null {
               :disabled="busy || offline"
               @click="emit('openResolveRedemption', { mode: 'refund', item })"
             >
-              <RotateCcw class="mr-1 h-3.5 w-3.5" />
+              <RotateCcw class="mr-1 h-3.5 w-3.5" aria-hidden="true" />
               Refund
             </AppButton>
           </div>
           <p v-else class="text-xs text-accent">Waiting for {{ profile.assignerRoleLabel }}</p>
         </li>
-      </ul>
-    </AppCard>
+      </TransitionGroup>
+    </section>
 
-    <AppCard class="space-y-4">
+    <section class="space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2">
-          <ShoppingBag class="h-4 w-4 text-accent" />
+          <ShoppingBag class="h-4 w-4 text-accent" aria-hidden="true" />
           <h2 class="text-sm font-semibold text-ink">Rewards</h2>
-          <span
-            class="rounded-full bg-surface px-2 py-0.5 text-xs font-semibold text-ink-subtle tabular-nums"
-          >
+          <span class="text-xs font-medium text-ink-subtle tabular-nums">
             {{ rewards.length }}
           </span>
         </div>
@@ -151,7 +148,7 @@ function redeemBlockReason(item: DecryptedRewardItem): string | null {
           :disabled="busy || offline"
           @click="emit('openCreateReward')"
         >
-          <Plus class="mr-1 h-3.5 w-3.5" />
+          <Plus class="mr-1 h-3.5 w-3.5" aria-hidden="true" />
           New reward
         </AppButton>
       </div>
@@ -161,10 +158,13 @@ function redeemBlockReason(item: DecryptedRewardItem): string | null {
         class="grid grid-cols-1 gap-3 md:grid-cols-2"
         aria-busy="true"
       >
-        <div v-for="n in 4" :key="n" class="h-28 animate-pulse rounded-2xl bg-surface-muted" />
+        <div v-for="n in 4" :key="n" class="h-28 animate-pulse rounded-md bg-surface-muted" />
       </div>
 
-      <p v-else-if="rewards.length === 0" class="py-5 text-center text-xs text-ink-subtle">
+      <p
+        v-else-if="rewards.length === 0"
+        class="border-y border-border py-7 text-center text-xs text-ink-subtle"
+      >
         <template v-if="isAssigner">
           No rewards yet. Select <strong>New reward</strong> to add one.
         </template>
@@ -173,7 +173,12 @@ function redeemBlockReason(item: DecryptedRewardItem): string | null {
         </template>
       </p>
 
-      <ul v-else class="grid grid-cols-1 gap-3 md:grid-cols-2">
+      <TransitionGroup
+        v-else
+        tag="ul"
+        name="sj-ledger"
+        class="grid grid-cols-1 gap-3 md:grid-cols-2"
+      >
         <li
           v-for="item in rewards"
           :key="item.reward.id"
@@ -181,18 +186,15 @@ function redeemBlockReason(item: DecryptedRewardItem): string | null {
           :data-pinned="isPinnedGoal(item.reward.id)"
           :class="[
             'sj-reward-ticket flex flex-col justify-between gap-3 p-3.5',
-            !item.reward.active ? 'opacity-75' : '',
+            !item.reward.active ? 'opacity-70' : '',
           ]"
         >
           <div class="flex items-start justify-between gap-3">
             <div class="min-w-0 space-y-1">
               <p class="text-sm font-semibold break-words text-ink">
                 {{ item.payload.title }}
-                <span
-                  v-if="!item.reward.active"
-                  class="ml-1.5 rounded-full bg-surface-card px-2 py-0.5 text-xs font-medium text-ink-subtle"
-                >
-                  Paused
+                <span v-if="!item.reward.active" class="ml-1.5 text-xs font-normal text-ink-subtle">
+                  &middot; Paused
                 </span>
               </p>
               <p
@@ -202,27 +204,27 @@ function redeemBlockReason(item: DecryptedRewardItem): string | null {
                 {{ item.payload.description }}
               </p>
             </div>
-            <span
-              class="shrink-0 rounded-full bg-accent-soft px-2.5 py-1 text-xs font-bold text-accent tabular-nums"
-            >
+            <span class="shrink-0 text-sm font-semibold text-accent tabular-nums">
               {{ item.reward.cost }} {{ profile.currencyEmoji }}
             </span>
           </div>
 
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex flex-wrap items-center gap-1.5">
+          <div
+            class="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-2.5"
+          >
+            <div class="flex flex-wrap items-center gap-3 text-xs text-ink-muted">
               <span
                 v-if="item.reward.stockRemaining !== null"
-                class="inline-flex items-center gap-1 rounded-full border border-border bg-surface-card px-2 py-0.5 text-xs text-ink-muted"
+                class="inline-flex items-center gap-1"
               >
-                <Package class="h-3 w-3 text-warning" />
+                <Package class="h-3 w-3 text-warning" aria-hidden="true" />
                 {{ item.reward.stockRemaining }} left
               </span>
               <span
                 v-if="item.reward.cooldownHours !== null"
-                class="inline-flex items-center gap-1 rounded-full border border-border bg-surface-card px-2 py-0.5 text-xs text-ink-muted"
+                class="inline-flex items-center gap-1"
               >
-                <Clock class="h-3 w-3 text-accent" />
+                <Clock class="h-3 w-3 text-accent" aria-hidden="true" />
                 {{ item.reward.cooldownHours }}h cooldown
               </span>
             </div>
@@ -247,6 +249,7 @@ function redeemBlockReason(item: DecryptedRewardItem): string | null {
                     'mr-1 h-3.5 w-3.5',
                     isPinnedGoal(item.reward.id) ? 'text-accent' : 'text-ink-subtle',
                   ]"
+                  aria-hidden="true"
                 />
                 {{ isPinnedGoal(item.reward.id) ? "Pinned goal" : "Pin goal" }}
               </AppButton>
@@ -259,7 +262,7 @@ function redeemBlockReason(item: DecryptedRewardItem): string | null {
                 :disabled="busy || offline"
                 @click="emit('openEditReward', item)"
               >
-                <Pencil class="h-3.5 w-3.5" />
+                <Pencil class="h-3.5 w-3.5" aria-hidden="true" />
               </AppButton>
 
               <AppButton
@@ -277,17 +280,17 @@ function redeemBlockReason(item: DecryptedRewardItem): string | null {
             </div>
           </div>
         </li>
-      </ul>
-    </AppCard>
+      </TransitionGroup>
+    </section>
 
-    <AppCard v-if="resolvedRedemptions.length > 0" class="space-y-3">
+    <section v-if="resolvedRedemptions.length > 0" class="space-y-3">
       <h2 class="text-sm font-semibold text-ink">Recent redemptions</h2>
-      <ul class="divide-y divide-border">
+      <ul class="divide-y divide-border border-y border-border">
         <li
           v-for="item in resolvedRedemptions"
           :key="item.redemption.id"
           data-testid="redemption-resolved-item"
-          class="flex items-start justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
+          class="flex items-start justify-between gap-3 py-3"
         >
           <div class="min-w-0">
             <p class="text-sm font-medium text-ink">{{ item.snapshot.title }}</p>
@@ -297,16 +300,14 @@ function redeemBlockReason(item: DecryptedRewardItem): string | null {
           </div>
           <span
             :class="[
-              'shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold',
-              item.redemption.status === 'fulfilled'
-                ? 'bg-positive/15 text-positive'
-                : 'bg-warning/15 text-warning',
+              'shrink-0 text-xs font-semibold',
+              item.redemption.status === 'fulfilled' ? 'text-positive' : 'text-warning',
             ]"
           >
             {{ item.redemption.status === "fulfilled" ? "Delivered" : "Refunded" }}
           </span>
         </li>
       </ul>
-    </AppCard>
+    </section>
   </div>
 </template>

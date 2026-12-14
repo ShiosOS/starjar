@@ -74,11 +74,11 @@ onUnmounted(() => {
       class="fixed inset-0 z-[60] flex flex-col items-center justify-center bg-surface/85 px-6 safe-top safe-bottom backdrop-blur-2xl"
     >
       <div
-        class="w-full max-w-xs space-y-6 rounded-3xl border border-border bg-surface-card p-6 text-center shadow-2xl"
+        class="w-full max-w-xs space-y-6 rounded-lg border border-border bg-surface-card p-6 text-center shadow-md"
       >
         <div class="space-y-2">
           <div
-            class="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-accent-soft text-accent"
+            class="mx-auto flex h-12 w-12 items-center justify-center rounded-md border border-border bg-accent-soft text-accent"
           >
             <Lock class="h-5 w-5" />
           </div>
@@ -114,7 +114,7 @@ onUnmounted(() => {
               :key="n"
               type="button"
               :disabled="verifying"
-              class="flex h-13 items-center justify-center rounded-2xl border border-border bg-surface text-lg font-semibold text-ink transition-colors hover:bg-surface-muted active:scale-95"
+              class="flex h-13 items-center justify-center rounded-md border border-border bg-surface text-lg font-semibold text-ink transition-colors hover:bg-surface-muted active:scale-95"
               @click="pressDigit(n)"
             >
               {{ n }}
@@ -123,7 +123,7 @@ onUnmounted(() => {
             <button
               type="button"
               :disabled="verifying"
-              class="flex h-13 items-center justify-center rounded-2xl border border-border bg-surface text-lg font-semibold text-ink transition-colors hover:bg-surface-muted active:scale-95"
+              class="flex h-13 items-center justify-center rounded-md border border-border bg-surface text-lg font-semibold text-ink transition-colors hover:bg-surface-muted active:scale-95"
               @click="pressDigit('0')"
             >
               0
@@ -132,7 +132,7 @@ onUnmounted(() => {
               type="button"
               aria-label="Delete digit"
               :disabled="verifying || digits.length === 0"
-              class="flex h-13 items-center justify-center rounded-2xl border border-border bg-surface text-ink-muted transition-colors hover:bg-surface-muted disabled:opacity-40"
+              class="flex h-13 items-center justify-center rounded-md border border-border bg-surface text-ink-muted transition-colors hover:bg-surface-muted disabled:opacity-40"
               @click="pressBackspace"
             >
               <Delete class="h-5 w-5" />

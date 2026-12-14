@@ -151,7 +151,7 @@ function modeButtonClass(target: PointAdjustmentKind): string {
 <template>
   <AppSheet :open="open" title="Bonus or deduct" @update:open="emit('update:open', $event)">
     <div class="space-y-4">
-      <div class="space-y-2 rounded-2xl border border-border bg-surface p-3">
+      <div class="space-y-2 rounded-md border border-border bg-surface p-3">
         <div class="flex items-center justify-between gap-2">
           <span class="inline-flex items-center gap-1.5 text-xs font-semibold text-ink">
             <Sparkles class="h-3.5 w-3.5 text-accent" />
@@ -270,7 +270,7 @@ function modeButtonClass(target: PointAdjustmentKind): string {
       </div>
 
       <form class="space-y-4" @submit.prevent="submitForm">
-        <div class="grid grid-cols-2 rounded-2xl bg-surface p-1">
+        <div class="grid grid-cols-2 rounded-md bg-surface p-1">
           <button
             type="button"
             :class="[
@@ -320,7 +320,7 @@ function modeButtonClass(target: PointAdjustmentKind): string {
             inputmode="numeric"
             :value="amountText"
             :disabled="busy"
-            class="w-full rounded-2xl border border-border bg-surface px-3.5 py-2.5 text-center text-lg font-bold text-ink tabular-nums outline-none focus:border-accent"
+            class="w-full rounded-md border border-border bg-surface px-3.5 py-2.5 text-center text-lg font-bold text-ink tabular-nums outline-none focus:border-accent"
             @input="handleAmountInput"
           />
         </label>
@@ -334,7 +334,7 @@ function modeButtonClass(target: PointAdjustmentKind): string {
           :disabled="busy"
         />
 
-        <div class="flex items-center justify-between rounded-2xl bg-surface px-3.5 py-2.5 text-xs">
+        <div class="flex items-center justify-between rounded-md bg-surface px-3.5 py-2.5 text-xs">
           <span class="text-ink-subtle">New balance</span>
           <span
             :class="[

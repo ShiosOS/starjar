@@ -69,7 +69,7 @@ function submitForm(): void {
     @update:open="emit('update:open', $event)"
   >
     <form v-if="item !== null" class="space-y-4" @submit.prevent="submitForm">
-      <div class="rounded-2xl border border-border bg-surface p-3.5">
+      <div class="rounded-md border border-border bg-surface p-3.5">
         <p class="text-sm font-semibold text-ink">{{ item.payload.title }}</p>
         <p v-if="item.payload.detail.length > 0" class="mt-1 text-xs text-ink-muted">
           {{ item.payload.detail }}
@@ -86,7 +86,7 @@ function submitForm(): void {
           inputmode="numeric"
           :value="amountText"
           :disabled="busy"
-          class="w-full rounded-2xl border border-border bg-surface px-3.5 py-2.5 text-center text-lg font-bold text-ink tabular-nums outline-none focus:border-accent"
+          class="w-full rounded-md border border-border bg-surface px-3.5 py-2.5 text-center text-lg font-bold text-ink tabular-nums outline-none focus:border-accent"
           @input="handleAmountInput"
         />
       </label>

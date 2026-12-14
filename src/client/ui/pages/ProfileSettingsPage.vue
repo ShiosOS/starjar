@@ -170,7 +170,7 @@ function submitProfile(): void {
     <div
       v-if="errorMessage !== null"
       role="alert"
-      class="rounded-2xl border border-danger/40 bg-danger-soft px-3.5 py-2.5 text-xs font-medium text-danger"
+      class="rounded-md border border-danger/40 bg-danger-soft px-3.5 py-2.5 text-xs font-medium text-danger"
     >
       {{ errorMessage }}
     </div>
@@ -179,7 +179,7 @@ function submitProfile(): void {
       v-if="savedNotice !== null"
       role="status"
       aria-live="polite"
-      class="rounded-2xl border border-positive/40 bg-positive-soft px-3.5 py-2.5 text-xs font-medium text-positive"
+      class="rounded-md border border-positive/40 bg-positive-soft px-3.5 py-2.5 text-xs font-medium text-positive"
     >
       {{ savedNotice }}
     </div>
@@ -190,7 +190,7 @@ function submitProfile(): void {
       </h3>
 
       <div
-        class="divide-y divide-border overflow-hidden rounded-3xl border border-border bg-surface-card shadow-sm"
+        class="divide-y divide-border overflow-hidden rounded-lg border border-border bg-surface-card"
       >
         <div class="space-y-3 p-4">
           <div class="flex items-center justify-between gap-3">
@@ -291,7 +291,7 @@ function submitProfile(): void {
           <span class="flex shrink-0 items-center gap-1.5 text-xs text-ink-subtle">
             <span
               v-if="jarSummary.jar.status === 'archived'"
-              class="rounded-full bg-warning-soft px-2 py-0.5 text-[11px] font-semibold text-warning"
+              class="rounded bg-warning-soft px-2 py-0.5 text-[11px] font-semibold text-warning"
             >
               Archived
             </span>
@@ -321,7 +321,7 @@ function submitProfile(): void {
       <h3 class="px-1 text-xs font-semibold tracking-wide text-ink-muted uppercase">This device</h3>
 
       <div
-        class="divide-y divide-border overflow-hidden rounded-3xl border border-border bg-surface-card shadow-sm"
+        class="divide-y divide-border overflow-hidden rounded-lg border border-border bg-surface-card"
       >
         <div class="p-4">
           <AppearanceCard
@@ -377,7 +377,7 @@ function submitProfile(): void {
       </h3>
 
       <div
-        class="divide-y divide-border overflow-hidden rounded-3xl border border-border bg-surface-card shadow-sm"
+        class="divide-y divide-border overflow-hidden rounded-lg border border-border bg-surface-card"
       >
         <button
           v-if="isAdmin === true"

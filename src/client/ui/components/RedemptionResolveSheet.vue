@@ -42,7 +42,7 @@ function submitForm(): void {
     @update:open="emit('update:open', $event)"
   >
     <form v-if="item !== null" class="space-y-4" @submit.prevent="submitForm">
-      <div class="rounded-2xl border border-border bg-surface p-3.5">
+      <div class="rounded-md border border-border bg-surface p-3.5">
         <div class="flex items-start justify-between gap-2">
           <p class="text-sm font-semibold text-ink">{{ item.snapshot.title }}</p>
           <span class="shrink-0 text-xs font-bold text-accent tabular-nums">

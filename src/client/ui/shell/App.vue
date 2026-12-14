@@ -351,7 +351,7 @@ onUnmounted(() => {
         class="sticky top-[max(0.5rem,env(safe-area-inset-top))] z-30 space-y-2"
       >
         <div
-          class="flex items-center justify-between gap-2 rounded-2xl border border-accent/40 bg-accent-soft/95 px-3.5 py-2.5 text-xs text-ink shadow-sm backdrop-blur-md"
+          class="flex items-center justify-between gap-2 rounded-md border border-accent/40 bg-accent-soft/95 px-3.5 py-2.5 text-xs text-ink backdrop-blur-md"
         >
           <span class="flex min-w-0 items-center gap-2 font-semibold text-accent">
             <Eye class="h-4 w-4 shrink-0" />
@@ -372,14 +372,14 @@ onUnmounted(() => {
           data-testid="preview-only-notice"
           role="status"
           aria-live="polite"
-          class="flex items-center justify-between gap-2 rounded-2xl border border-border bg-surface-card/95 px-3.5 py-2 text-xs text-ink shadow-sm backdrop-blur-md"
+          class="flex items-center justify-between gap-2 rounded-md border border-border bg-surface-card/95 px-3.5 py-2 text-xs text-ink backdrop-blur-md"
         >
           <span class="font-medium text-ink-muted">{{ state.previewNotice }}</span>
           <button
             type="button"
             aria-label="Dismiss preview notice"
             data-testid="dismiss-preview-notice-button"
-            class="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl text-ink-subtle transition hover:bg-surface-muted hover:text-ink"
+            class="flex h-7 w-7 shrink-0 items-center justify-center rounded text-ink-subtle transition hover:bg-surface-muted hover:text-ink"
             @click="controller.dismissPreviewNotice()"
           >
             <X class="h-3.5 w-3.5" />
@@ -387,15 +387,14 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <header class="space-y-3 py-4 md:border-b md:border-border/60 md:py-5">
+      <header class="space-y-3 border-b border-border py-3.5 md:border-b-0 md:py-5">
         <div class="flex items-center justify-between gap-2">
-          <div class="flex min-w-0 items-center gap-3">
-            <div
-              class="sj-brand-emblem flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-border bg-accent-soft text-accent shadow-sm"
-            >
-              <HeaderEmblem :emblem="state.resolvedTheme.headerEmblem" class="h-7 w-7" />
-            </div>
-            <h1 class="text-xl font-bold tracking-tight text-ink">Starjar</h1>
+          <div class="flex min-w-0 items-center gap-2.5">
+            <HeaderEmblem
+              :emblem="state.resolvedTheme.headerEmblem"
+              class="sj-brand-emblem h-5 w-5 shrink-0 text-accent"
+            />
+            <h1 class="text-xl font-semibold tracking-tight text-ink">Starjar</h1>
           </div>
 
           <div class="flex shrink-0 items-center gap-2">
@@ -404,13 +403,13 @@ onUnmounted(() => {
               type="button"
               data-testid="jar-switcher-pill"
               aria-label="Switch Jar"
-              class="inline-flex h-10 max-w-44 items-center gap-1.5 rounded-2xl border border-border bg-surface-card px-3 text-xs font-semibold text-ink transition hover:border-accent md:max-w-60"
+              class="inline-flex h-9 max-w-44 items-center gap-1.5 rounded-md border border-border bg-surface-card px-2.5 text-xs font-medium text-ink transition hover:border-accent md:max-w-60"
               @click="openSheet({ kind: 'jar_switcher' })"
             >
               <span class="truncate">{{ jarSwitcherLabel }}</span>
               <span
                 v-if="otherJarsPendingCount > 0"
-                class="rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-bold text-accent-ink tabular-nums"
+                class="rounded bg-accent px-1.5 py-0.5 text-[10px] font-semibold text-accent-ink tabular-nums"
               >
                 {{ otherJarsPendingCount }}
               </span>
@@ -423,14 +422,14 @@ onUnmounted(() => {
               aria-label="Settings"
               data-testid="settings-gear-button"
               :class="[
-                'flex h-10 w-10 items-center justify-center rounded-2xl border transition',
+                'flex h-9 w-9 items-center justify-center rounded-md border transition',
                 activeTab === 'settings'
                   ? 'border-accent bg-accent-soft text-accent'
-                  : 'border-border bg-surface-card text-ink-subtle hover:text-ink',
+                  : 'border-transparent text-ink-subtle hover:border-border hover:bg-surface-card hover:text-ink',
               ]"
               @click="selectTab(activeTab === 'settings' ? lastContentTab : 'settings')"
             >
-              <Settings class="h-5 w-5" />
+              <Settings class="h-4.5 w-4.5" />
             </button>
           </div>
         </div>
@@ -448,7 +447,7 @@ onUnmounted(() => {
           v-if="state.session?.kind === 'ready' && isArchivedJar"
           data-testid="archived-jar-banner"
           role="status"
-          class="flex items-center justify-between gap-2 rounded-2xl border border-warning/40 bg-warning-soft px-3.5 py-2.5 text-xs text-ink"
+          class="flex items-center justify-between gap-2 rounded-md border border-warning/40 bg-warning-soft px-3.5 py-2.5 text-xs text-ink"
         >
           <span class="flex items-center gap-2 font-semibold text-warning">
             <Archive class="h-4 w-4 shrink-0" />
@@ -475,13 +474,13 @@ onUnmounted(() => {
           v-if="showShellError"
           data-testid="shell-error-banner"
           role="alert"
-          class="flex items-center justify-between gap-3 rounded-2xl border border-danger/40 bg-danger-soft px-3.5 py-2.5 text-xs text-danger"
+          class="flex items-center justify-between gap-3 rounded-md border border-danger/40 bg-danger-soft px-3.5 py-2.5 text-xs text-danger"
         >
           <span class="min-w-0 font-medium break-words">{{ state.errorMessage }}</span>
           <button
             type="button"
             aria-label="Dismiss error"
-            class="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl text-danger transition hover:bg-surface-card/70"
+            class="flex h-7 w-7 shrink-0 items-center justify-center rounded text-danger transition hover:bg-surface-card/70"
             @click="controller.clearError()"
           >
             <X class="h-3.5 w-3.5" />
@@ -492,7 +491,7 @@ onUnmounted(() => {
           v-if="state.syncConflicts.length > 0"
           data-testid="sync-conflict-banner"
           role="alert"
-          class="space-y-2.5 rounded-2xl border border-danger/40 bg-danger-soft px-3.5 py-3 text-xs text-ink"
+          class="space-y-2.5 rounded-md border border-danger/40 bg-danger-soft px-3.5 py-3 text-xs text-ink"
         >
           <div class="flex items-center gap-2 font-semibold text-danger">
             <AlertTriangle class="h-4 w-4 shrink-0" />
@@ -506,7 +505,7 @@ onUnmounted(() => {
               v-for="conflict in state.syncConflicts"
               :key="conflict.id"
               data-testid="sync-conflict-item"
-              class="space-y-2 rounded-xl border border-danger/25 bg-surface-card p-2.5"
+              class="space-y-2 rounded-md border border-danger/25 bg-surface-card p-2.5"
             >
               <div class="space-y-0.5">
                 <p class="font-semibold text-ink">{{ conflict.summary }}</p>
@@ -540,12 +539,12 @@ onUnmounted(() => {
           v-if="updateAvailable"
           data-testid="sw-update-banner"
           role="status"
-          class="flex items-center justify-between gap-3 rounded-2xl border border-accent/40 bg-accent-soft px-3.5 py-2.5 text-xs text-ink"
+          class="flex items-center justify-between gap-3 rounded-md border border-accent/40 bg-accent-soft px-3.5 py-2.5 text-xs text-ink"
         >
           <span class="font-medium">Update ready</span>
           <button
             type="button"
-            class="rounded-xl bg-accent px-3 py-1 font-semibold text-accent-ink transition hover:opacity-90"
+            class="rounded bg-accent px-3 py-1 font-semibold text-accent-ink transition hover:opacity-90"
             @click="handleApplyUpdate"
           >
             Reload
@@ -650,9 +649,9 @@ onUnmounted(() => {
         <BottomTabBar :active-tab="activeTab" @select="selectTab($event)" />
 
         <div
-          class="space-y-4 lg:grid lg:grid-cols-[minmax(19rem,22rem)_minmax(0,1fr)] lg:items-start lg:gap-6 lg:space-y-0"
+          class="space-y-5 lg:grid lg:grid-cols-[minmax(20rem,22.5rem)_minmax(0,1fr)] lg:items-start lg:gap-10 lg:space-y-0"
         >
-          <div class="lg:sticky lg:top-6">
+          <div class="lg:sticky lg:top-6 lg:border-r lg:border-border lg:pr-9">
             <BalanceHeader
               :current-slot="displaySlot"
               :jar-role="state.previewAsEarner ? 'earner' : state.activeJarSummary?.role"
@@ -665,6 +664,7 @@ onUnmounted(() => {
               :pinned-goal="pinnedGoal"
               :emblem="state.resolvedTheme.headerEmblem"
               :mode="state.resolvedTheme.mode"
+              :balance-change="state.balanceChange"
               @open-adjust="openSheet({ kind: 'adjust', initialKind: $event })"
               @open-goal="selectTab('rewards')"
             />
@@ -828,7 +828,7 @@ onUnmounted(() => {
       class="sj-toast-enter pointer-events-none fixed inset-x-0 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-30 mx-auto max-w-md px-4 sm:px-5 md:right-6 md:bottom-6 md:left-auto md:mx-0 md:w-96 md:max-w-none md:px-0"
     >
       <div
-        class="pointer-events-auto overflow-hidden rounded-2xl border border-border bg-surface-card shadow-lg"
+        class="pointer-events-auto overflow-hidden rounded-md border border-border bg-surface-card shadow-sm"
       >
         <div class="flex items-center justify-between gap-2 px-3.5 py-2.5">
           <p class="min-w-0 truncate text-xs font-medium text-ink">
@@ -842,21 +842,21 @@ onUnmounted(() => {
               :disabled="state.busy || state.isOffline || isArchivedJar"
               @click="controller.undoLastAdjustment()"
             >
-              <RotateCcw class="mr-1 h-3.5 w-3.5" />
+              <RotateCcw class="mr-1 h-3.5 w-3.5" aria-hidden="true" />
               Undo
             </AppButton>
             <button
               type="button"
               aria-label="Dismiss undo notice"
               data-testid="dismiss-undo-toast-button"
-              class="flex h-8 w-8 items-center justify-center rounded-xl text-ink-subtle transition hover:bg-surface-muted hover:text-ink"
+              class="flex h-8 w-8 items-center justify-center rounded text-ink-subtle transition hover:bg-surface-muted hover:text-ink"
               @click="controller.dismissUndoToast()"
             >
               <X class="h-4 w-4" />
             </button>
           </div>
         </div>
-        <div class="h-1 w-full bg-surface-muted">
+        <div class="h-[2px] w-full bg-surface-muted">
           <div
             class="h-full w-full animate-undo-countdown bg-accent"
             @animationend="handleUndoToastAnimationEnd"

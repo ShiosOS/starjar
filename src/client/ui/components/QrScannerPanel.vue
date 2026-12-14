@@ -156,7 +156,7 @@ onUnmounted(() => {
 
     <p v-if="cameraError !== null" class="text-xs text-danger">{{ cameraError }}</p>
 
-    <div v-else class="relative overflow-hidden rounded-2xl bg-surface">
+    <div v-else class="relative overflow-hidden rounded-md bg-surface">
       <video ref="videoRef" playsinline muted autoplay class="aspect-square w-full object-cover" />
     </div>
   </AppCard>

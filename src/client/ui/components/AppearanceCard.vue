@@ -120,12 +120,12 @@ function isHouseholdActionDisabled(item: SavedCustomTheme): boolean {
         <Palette class="h-4 w-4 text-accent" aria-hidden="true" />
         <p class="text-sm font-semibold text-ink">Appearance</p>
       </div>
-      <div class="inline-flex rounded-xl border border-border bg-surface p-0.5">
+      <div class="inline-flex rounded-md border border-border bg-surface p-0.5">
         <button
           type="button"
           :aria-pressed="isBuiltInModeActive('light')"
           :class="[
-            'inline-flex touch-manipulation items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none',
+            'inline-flex touch-manipulation items-center gap-1 rounded px-2.5 py-1 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none',
             isBuiltInModeActive('light')
               ? 'bg-accent-soft text-accent'
               : 'text-ink-muted hover:text-ink',
@@ -139,7 +139,7 @@ function isHouseholdActionDisabled(item: SavedCustomTheme): boolean {
           type="button"
           :aria-pressed="isBuiltInModeActive('dark')"
           :class="[
-            'inline-flex touch-manipulation items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none',
+            'inline-flex touch-manipulation items-center gap-1 rounded px-2.5 py-1 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none',
             isBuiltInModeActive('dark')
               ? 'bg-accent-soft text-accent'
               : 'text-ink-muted hover:text-ink',
@@ -159,7 +159,7 @@ function isHouseholdActionDisabled(item: SavedCustomTheme): boolean {
         type="button"
         :aria-pressed="isBuiltInPresetActive(option.preset)"
         :class="[
-          'flex touch-manipulation flex-col items-center justify-center gap-1.5 rounded-2xl border px-2.5 py-2.5 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none',
+          'flex touch-manipulation flex-col items-center justify-center gap-1.5 rounded-md border px-2.5 py-2.5 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none',
           isBuiltInPresetActive(option.preset)
             ? 'border-accent bg-accent-soft text-accent'
             : 'border-border bg-surface text-ink-muted hover:text-ink',
@@ -207,7 +207,7 @@ function isHouseholdActionDisabled(item: SavedCustomTheme): boolean {
           :key="themeKey(item)"
           data-testid="custom-theme-item"
           :class="[
-            'flex items-center justify-between gap-2 rounded-2xl border px-3 py-2.5 transition-colors',
+            'flex items-center justify-between gap-2 rounded-md border px-3 py-2.5 transition-colors',
             isCustomThemeActive(item)
               ? 'border-accent bg-accent-soft ring-1 ring-accent'
               : 'border-border bg-surface',

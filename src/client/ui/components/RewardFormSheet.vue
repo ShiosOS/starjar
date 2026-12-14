@@ -149,7 +149,7 @@ function submitForm(): void {
           maxlength="500"
           :disabled="busy"
           placeholder="Choose the movie and snacks for Friday night"
-          class="w-full rounded-2xl border border-border bg-surface px-3.5 py-2.5 text-base text-ink outline-none placeholder:text-ink-subtle focus:border-accent"
+          class="w-full rounded-md border border-border bg-surface px-3.5 py-2.5 text-base text-ink outline-none placeholder:text-ink-subtle focus:border-accent"
         />
       </label>
 
@@ -180,7 +180,7 @@ function submitForm(): void {
           inputmode="numeric"
           :value="costText"
           :disabled="busy"
-          class="w-full rounded-2xl border border-border bg-surface px-3.5 py-2 text-center text-base font-bold text-ink tabular-nums outline-none focus:border-accent"
+          class="w-full rounded-md border border-border bg-surface px-3.5 py-2 text-center text-base font-bold text-ink tabular-nums outline-none focus:border-accent"
           @input="handleCostInput"
         />
       </div>
@@ -195,7 +195,7 @@ function submitForm(): void {
             placeholder="Unlimited"
             :value="stockText"
             :disabled="busy"
-            class="w-full rounded-2xl border border-border bg-surface px-3 py-2 text-base text-ink tabular-nums outline-none placeholder:text-ink-subtle focus:border-accent"
+            class="w-full rounded-md border border-border bg-surface px-3 py-2 text-base text-ink tabular-nums outline-none placeholder:text-ink-subtle focus:border-accent"
             @input="handleStockInput"
           />
         </label>
@@ -209,7 +209,7 @@ function submitForm(): void {
             placeholder="None"
             :value="cooldownText"
             :disabled="busy"
-            class="w-full rounded-2xl border border-border bg-surface px-3 py-2 text-base text-ink tabular-nums outline-none placeholder:text-ink-subtle focus:border-accent"
+            class="w-full rounded-md border border-border bg-surface px-3 py-2 text-base text-ink tabular-nums outline-none placeholder:text-ink-subtle focus:border-accent"
             @input="handleCooldownInput"
           />
         </label>
@@ -220,7 +220,7 @@ function submitForm(): void {
         type="button"
         data-testid="toggle-reward-active"
         :class="[
-          'flex w-full items-center justify-between rounded-2xl border px-3.5 py-3 text-xs font-medium transition',
+          'flex w-full items-center justify-between rounded-md border px-3.5 py-3 text-xs font-medium transition',
           active
             ? 'border-positive/40 bg-positive/10 text-ink'
             : 'border-border bg-surface text-ink-muted',
