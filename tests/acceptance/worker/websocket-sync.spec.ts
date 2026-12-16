@@ -50,11 +50,44 @@ describe("Worker WebSocket Hibernation broadcast guarantees", () => {
     ws.accept();
 
     const received: string[] = [];
+    const waiters: (() => void)[] = [];
     ws.addEventListener("message", (event) => {
       if (typeof event.data === "string") {
         received.push(event.data);
+        const pending = waiters.splice(0, waiters.length);
+        for (const notify of pending) {
+          notify();
+        }
       }
     });
+
+    async function waitForCount(expectedCount: number, timeoutMs = 2_000): Promise<void> {
+      if (received.length >= expectedCount) {
+        return;
+      }
+      await new Promise<void>((resolve, reject) => {
+        const check = (): void => {
+          if (received.length >= expectedCount) {
+            clearTimeout(timer);
+            resolve();
+          } else {
+            waiters.push(check);
+          }
+        };
+        const timer = setTimeout(() => {
+          const idx = waiters.indexOf(check);
+          if (idx >= 0) {
+            waiters.splice(idx, 1);
+          }
+          reject(
+            new Error(
+              `Timed out waiting for ${expectedCount} WebSocket message(s); received ${received.length}.`,
+            ),
+          );
+        }, timeoutMs);
+        waiters.push(check);
+      });
+    }
 
     const adjustBody = JSON.stringify({
       kind: "bonus",
@@ -77,8 +110,7 @@ describe("Worker WebSocket Hibernation broadcast guarantees", () => {
     );
     expect(firstAdjust.status).toBe(201);
 
-    // Wait a microtask tick for WS message delivery
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await waitForCount(1);
     expect(received).toEqual([
       JSON.stringify({ type: "jar_updated", jarId: "jar-primary", version: 2 }),
     ]);
@@ -145,6 +177,7 @@ describe("Worker WebSocket Hibernation broadcast guarantees", () => {
     );
     expect(unauthorizedRes.status).toBe(403);
 
+    await waitForCount(2);
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(received).toEqual([
       JSON.stringify({ type: "jar_updated", jarId: "jar-primary", version: 2 }),
@@ -153,7 +186,7 @@ describe("Worker WebSocket Hibernation broadcast guarantees", () => {
 
     // Ping/pong keepalive through Hibernation WS handler
     ws.send("ping");
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await waitForCount(3);
     expect(received[received.length - 1]).toBe("pong");
 
     ws.close(1000, "done");
