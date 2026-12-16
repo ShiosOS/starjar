@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Minus, Pencil, Plus, ScrollText, Trash2 } from "@lucide/vue";
+import { ArrowLeft, Minus, Pencil, Plus, Trash2 } from "@lucide/vue";
 import { computed, ref } from "vue";
 import type {
   HouseholdProfile,
@@ -20,6 +20,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
+  back: [];
   openCreate: [];
   openEdit: [item: DecryptedHouseRuleItem];
   delete: [ruleId: string];
@@ -37,14 +38,14 @@ function confirmDelete(ruleId: string): void {
 </script>
 
 <template>
-  <section class="space-y-3">
+  <section class="space-y-4">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-2">
-        <ScrollText class="h-4 w-4 text-accent" aria-hidden="true" />
-        <h2 class="text-sm font-semibold text-ink">House rules</h2>
-        <span class="text-xs font-medium text-ink-subtle tabular-nums">
-          {{ items.length }}
-        </span>
+        <AppButton variant="ghost" size="sm" @click="emit('back')">
+          <ArrowLeft class="mr-1 h-3.5 w-3.5" aria-hidden="true" />
+          Settings
+        </AppButton>
+        <h2 class="hidden text-[22px] font-bold tracking-tight text-ink lg:block">House rules</h2>
       </div>
       <AppButton
         v-if="isAssigner"
@@ -58,39 +59,43 @@ function confirmDelete(ruleId: string): void {
       </AppButton>
     </div>
 
-    <div
-      v-if="loading && items.length === 0"
-      class="space-y-3 border-y border-border py-3"
-      aria-busy="true"
-    >
-      <div v-for="n in 3" :key="n" class="h-16 animate-pulse rounded-md bg-surface-muted" />
+    <p class="text-sm leading-relaxed text-ink-muted">
+      Defaults appear as quick options when giving or taking
+      {{ profile.currencyName.toLowerCase() }}.
+    </p>
+
+    <div v-if="loading && items.length === 0" class="space-y-3 py-2" aria-busy="true">
+      <div v-for="n in 3" :key="n" class="h-14 animate-pulse rounded-2xl bg-surface-muted" />
     </div>
 
-    <p
+    <div
       v-else-if="items.length === 0"
-      class="border-y border-border py-7 text-center text-xs text-ink-subtle"
+      class="rounded-[18px] border border-border bg-surface-card px-5 py-8 text-center"
     >
-      <template v-if="isAssigner">
-        No rules yet. Select <strong>New rule</strong> to add one.
-      </template>
-      <template v-else>No rules listed yet.</template>
-    </p>
+      <p class="text-base font-bold text-ink">No rules yet</p>
+      <p class="mt-1 text-xs text-ink-muted">
+        <template v-if="isAssigner"> Select <strong>New rule</strong> to add one. </template>
+        <template v-else>Shared rules will appear here once added.</template>
+      </p>
+    </div>
 
     <TransitionGroup
       v-else
       tag="ul"
       name="sj-ledger"
-      class="divide-y divide-border border-y border-border"
+      class="divide-y divide-border overflow-hidden rounded-[18px] border border-border bg-surface-card"
     >
       <li
         v-for="item in items"
         :key="item.rule.id"
         data-testid="house-rule-item"
-        class="space-y-2.5 py-3.5"
+        class="space-y-2.5 p-4"
       >
         <div class="flex items-start justify-between gap-3">
           <div class="min-w-0 space-y-1">
-            <p class="text-sm font-medium break-words text-ink">{{ item.payload.title }}</p>
+            <p class="text-[15.5px] font-semibold break-words text-ink">
+              {{ item.payload.title }}
+            </p>
             <p
               v-if="item.payload.detail.length > 0"
               class="text-xs leading-relaxed break-words text-ink-muted"
@@ -103,12 +108,18 @@ function confirmDelete(ruleId: string): void {
             v-if="
               item.rule.defaultBonusPoints !== null || item.rule.defaultDeductionPoints !== null
             "
-            class="flex shrink-0 flex-wrap items-center justify-end gap-2 text-xs font-semibold tabular-nums"
+            class="flex shrink-0 flex-wrap items-center justify-end gap-1.5 text-xs font-bold tabular-nums"
           >
-            <span v-if="item.rule.defaultBonusPoints !== null" class="text-positive">
+            <span
+              v-if="item.rule.defaultBonusPoints !== null"
+              class="rounded-xl bg-positive-soft px-2.5 py-0.5 text-positive"
+            >
               +{{ item.rule.defaultBonusPoints }} {{ profile.currencyEmoji }}
             </span>
-            <span v-if="item.rule.defaultDeductionPoints !== null" class="text-danger">
+            <span
+              v-if="item.rule.defaultDeductionPoints !== null"
+              class="rounded-xl bg-danger-soft px-2.5 py-0.5 text-danger"
+            >
               -{{ item.rule.defaultDeductionPoints }} {{ profile.currencyEmoji }}
             </span>
           </div>

@@ -10,16 +10,16 @@ const props = defineProps<{
 const statusLabel = computed(() => {
   if (props.pendingQueueCount > 0) {
     const unit = props.pendingQueueCount === 1 ? "change" : "changes";
-    return `${props.pendingQueueCount} ${unit} queued · Syncs when you reconnect`;
+    return `${props.pendingQueueCount} ${unit} queued · Syncs when back online`;
   }
   if (props.cachedAt !== null) {
     const time = new Date(props.cachedAt).toLocaleTimeString([], {
       hour: "numeric",
       minute: "2-digit",
     });
-    return `Saved at ${time} · Offline changes sync when you reconnect`;
+    return `Saved ${time} · Changes sync when back online`;
   }
-  return "Offline changes sync when you reconnect";
+  return "Offline mode · Changes sync when back online";
 });
 </script>
 
@@ -27,12 +27,9 @@ const statusLabel = computed(() => {
   <div
     role="status"
     data-testid="offline-banner"
-    class="flex items-center gap-2.5 rounded-md border border-warning-border bg-warning-soft px-3.5 py-2.5 text-xs text-ink"
+    class="flex items-center gap-2 rounded-[14px] bg-stage-pill px-3.5 py-2 text-xs text-on-stage"
   >
-    <WifiOff class="h-4 w-4 shrink-0 text-warning" />
-    <div class="min-w-0">
-      <p class="font-semibold">Offline mode</p>
-      <p class="text-[11px] text-ink-muted">{{ statusLabel }}</p>
-    </div>
+    <WifiOff class="h-3.5 w-3.5 shrink-0 opacity-90" aria-hidden="true" />
+    <p class="min-w-0 truncate font-medium">{{ statusLabel }}</p>
   </div>
 </template>

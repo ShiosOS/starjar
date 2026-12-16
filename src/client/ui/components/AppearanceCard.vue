@@ -11,7 +11,7 @@ import {
   type ThemePreference,
   type ThemePreset,
 } from "../../../shared/domain/device/device-preferences";
-import HeaderEmblem from "./HeaderEmblem.vue";
+import StarJarIllustration from "./StarJarIllustration.vue";
 import AppButton from "./ui/AppButton.vue";
 
 const props = defineProps<{
@@ -46,28 +46,28 @@ function confirmDelete(item: SavedCustomTheme): void {
 interface PresetOption {
   readonly preset: ThemePreset;
   readonly label: string;
+  readonly subtitle: string;
   readonly emblem: ThemeHeaderEmblem;
-  readonly swatches: readonly [string, string, string];
 }
 
-const PRESET_METADATA: readonly { readonly preset: ThemePreset; readonly label: string }[] = [
-  { preset: "minimal", label: "Minimal" },
-  { preset: "warm", label: "Warm" },
-  { preset: "lottie", label: "Lottie" },
+const PRESET_METADATA: readonly {
+  readonly preset: ThemePreset;
+  readonly label: string;
+  readonly subtitle: string;
+}[] = [
+  { preset: "lottie", label: "Lottie", subtitle: "Fawn & plum" },
+  { preset: "minimal", label: "Minimal", subtitle: "Cork & pine" },
+  { preset: "warm", label: "Warm", subtitle: "Jam & honey" },
 ];
 
 const presetOptions = computed<readonly PresetOption[]>(() =>
-  PRESET_METADATA.map(({ preset, label }) => {
+  PRESET_METADATA.map(({ preset, label, subtitle }) => {
     const definition = resolveBuiltInThemeDefinition({ preset, mode: props.theme.mode });
     return {
       preset,
       label,
+      subtitle,
       emblem: definition.headerEmblem,
-      swatches: [
-        definition.tokens.surface,
-        definition.tokens.surfaceCard,
-        definition.tokens.accent,
-      ],
     };
   }),
 );
@@ -95,11 +95,6 @@ function isCustomThemeActive(item: SavedCustomTheme): boolean {
   );
 }
 
-function themeSwatches(item: SavedCustomTheme): readonly [string, string, string] {
-  const { tokens } = item.payload.definition;
-  return [tokens.surface, tokens.surfaceCard, tokens.accent];
-}
-
 function selectPreset(preset: ThemePreset): void {
   emit("updateTheme", { ...props.theme, preset });
 }
@@ -114,20 +109,20 @@ function isHouseholdActionDisabled(item: SavedCustomTheme): boolean {
 </script>
 
 <template>
-  <div class="space-y-3.5">
+  <div class="space-y-4">
     <div class="flex items-center justify-between gap-2">
       <div class="flex items-center gap-2">
         <Palette class="h-4 w-4 text-accent" aria-hidden="true" />
-        <p class="text-sm font-semibold text-ink">Appearance</p>
+        <p class="text-[15px] font-semibold text-ink">Look</p>
       </div>
-      <div class="inline-flex rounded-md border border-border bg-surface p-0.5">
+      <div class="inline-flex rounded-[12px] border border-border bg-surface p-0.5">
         <button
           type="button"
           :aria-pressed="isBuiltInModeActive('light')"
           :class="[
-            'inline-flex touch-manipulation items-center gap-1 rounded px-2.5 py-1 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none',
+            'inline-flex touch-manipulation items-center gap-1 rounded-[9px] px-3 py-1 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none',
             isBuiltInModeActive('light')
-              ? 'bg-accent-soft text-accent'
+              ? 'bg-accent text-accent-ink'
               : 'text-ink-muted hover:text-ink',
           ]"
           @click="selectMode('light')"
@@ -139,9 +134,9 @@ function isHouseholdActionDisabled(item: SavedCustomTheme): boolean {
           type="button"
           :aria-pressed="isBuiltInModeActive('dark')"
           :class="[
-            'inline-flex touch-manipulation items-center gap-1 rounded px-2.5 py-1 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none',
+            'inline-flex touch-manipulation items-center gap-1 rounded-[9px] px-3 py-1 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none',
             isBuiltInModeActive('dark')
-              ? 'bg-accent-soft text-accent'
+              ? 'bg-accent text-accent-ink'
               : 'text-ink-muted hover:text-ink',
           ]"
           @click="selectMode('dark')"
@@ -152,32 +147,36 @@ function isHouseholdActionDisabled(item: SavedCustomTheme): boolean {
       </div>
     </div>
 
-    <div class="grid grid-cols-3 gap-2">
+    <div class="grid grid-cols-3 gap-2.5">
       <button
         v-for="option in presetOptions"
         :key="option.preset"
         type="button"
         :aria-pressed="isBuiltInPresetActive(option.preset)"
         :class="[
-          'flex touch-manipulation flex-col items-center justify-center gap-1.5 rounded-md border px-2.5 py-2.5 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none',
+          'flex touch-manipulation flex-col items-start rounded-[18px] border bg-surface p-2 text-left transition-all focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none',
           isBuiltInPresetActive(option.preset)
-            ? 'border-accent bg-accent-soft text-accent'
-            : 'border-border bg-surface text-ink-muted hover:text-ink',
+            ? 'border-accent ring-1 ring-accent'
+            : 'border-border hover:border-accent/50',
         ]"
         @click="selectPreset(option.preset)"
       >
-        <span class="flex items-center gap-1" aria-hidden="true">
-          <span
-            v-for="(swatchColor, index) in option.swatches"
-            :key="index"
-            class="h-2.5 w-2.5 rounded-full border border-border"
-            :style="{ backgroundColor: swatchColor }"
+        <div
+          class="sj-jar-scope flex h-24 w-full items-center justify-center overflow-hidden rounded-[12px] bg-stage"
+          :data-jar-emblem="option.emblem"
+          :data-jar-mode="theme.mode"
+        >
+          <StarJarIllustration
+            :emblem="option.emblem"
+            :mode="theme.mode"
+            :balance="18"
+            size="mini"
+            :interactive="false"
+            :show-marks="false"
           />
-        </span>
-        <span class="flex items-center gap-1">
-          <HeaderEmblem :emblem="option.emblem" class="h-3.5 w-3.5 shrink-0" />
-          <span>{{ option.label }}</span>
-        </span>
+        </div>
+        <span class="mt-2 block text-xs font-bold text-ink">{{ option.label }}</span>
+        <span class="block text-[11px] text-ink-muted">{{ option.subtitle }}</span>
       </button>
     </div>
 
@@ -207,7 +206,7 @@ function isHouseholdActionDisabled(item: SavedCustomTheme): boolean {
           :key="themeKey(item)"
           data-testid="custom-theme-item"
           :class="[
-            'flex items-center justify-between gap-2 rounded-md border px-3 py-2.5 transition-colors',
+            'flex items-center justify-between gap-2 rounded-[14px] border px-3 py-2.5 transition-colors',
             isCustomThemeActive(item)
               ? 'border-accent bg-accent-soft ring-1 ring-accent'
               : 'border-border bg-surface',
@@ -219,23 +218,23 @@ function isHouseholdActionDisabled(item: SavedCustomTheme): boolean {
             :aria-pressed="isCustomThemeActive(item)"
             @click="emit('selectCustomTheme', { scope: item.scope, themeId: item.id })"
           >
-            <span class="flex shrink-0 items-center gap-1" aria-hidden="true">
-              <span
-                v-for="(swatchColor, index) in themeSwatches(item)"
-                :key="index"
-                class="h-3 w-3 rounded-full border border-border"
-                :style="{ backgroundColor: swatchColor }"
+            <div
+              class="sj-jar-scope flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-[10px] bg-stage p-1"
+              :data-jar-emblem="item.payload.definition.headerEmblem"
+              :data-jar-mode="item.payload.definition.mode"
+            >
+              <StarJarIllustration
+                :emblem="item.payload.definition.headerEmblem"
+                :mode="item.payload.definition.mode"
+                :balance="12"
+                size="mini"
+                :interactive="false"
+                :show-marks="false"
               />
-            </span>
+            </div>
             <span class="min-w-0 flex-1 space-y-0.5">
-              <span class="flex items-center gap-1.5">
-                <HeaderEmblem
-                  :emblem="item.payload.definition.headerEmblem"
-                  class="h-3.5 w-3.5 shrink-0 text-accent"
-                />
-                <span class="truncate text-xs font-semibold text-ink">
-                  {{ item.payload.name }}
-                </span>
+              <span class="block truncate text-xs font-semibold text-ink">
+                {{ item.payload.name }}
               </span>
               <span
                 class="inline-flex items-center gap-1 rounded-full bg-surface-muted px-2 py-0.5 text-[10px] font-medium text-ink-muted"

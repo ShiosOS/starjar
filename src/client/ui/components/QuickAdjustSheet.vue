@@ -12,7 +12,7 @@ import AppButton from "./ui/AppButton.vue";
 import AppInput from "./ui/AppInput.vue";
 import AppSheet from "./ui/AppSheet.vue";
 
-const PRESET_AMOUNTS = [5, 10, 25, 50] as const;
+const PRESET_AMOUNTS = [5, 10, 20, 50] as const;
 
 const props = defineProps<{
   open: boolean;
@@ -142,26 +142,26 @@ function submitForm(): void {
 
 function modeButtonClass(target: PointAdjustmentKind): string {
   if (kind.value !== target) {
-    return "text-ink-muted";
+    return "text-ink-muted hover:text-ink";
   }
   return target === "bonus" ? "bg-accent text-accent-ink" : "bg-danger text-accent-ink";
 }
 </script>
 
 <template>
-  <AppSheet :open="open" title="Bonus or deduct" @update:open="emit('update:open', $event)">
+  <AppSheet :open="open" title="Give or take" @update:open="emit('update:open', $event)">
     <div class="space-y-4">
-      <div class="space-y-2 rounded-md border border-border bg-surface p-3">
+      <div class="space-y-2.5 rounded-[18px] border border-border bg-surface-card p-3.5">
         <div class="flex items-center justify-between gap-2">
           <span class="inline-flex items-center gap-1.5 text-xs font-semibold text-ink">
-            <Sparkles class="h-3.5 w-3.5 text-accent" />
+            <Sparkles class="h-3.5 w-3.5 text-accent" aria-hidden="true" />
             <span>Quick notes</span>
-            <span class="font-normal text-ink-subtle">&middot; Instant</span>
+            <span class="font-normal text-ink-subtle">&middot; One tap</span>
           </span>
           <button
             type="button"
             data-testid="quick-notes-edit-toggle"
-            class="text-xs font-medium text-accent transition hover:underline disabled:opacity-50"
+            class="text-xs font-semibold text-accent transition hover:underline disabled:opacity-50"
             :disabled="busy || offline"
             @click="editingPresets = !editingPresets"
           >
@@ -173,13 +173,13 @@ function modeButtonClass(target: PointAdjustmentKind): string {
           <div
             v-for="preset in quickNotes"
             :key="preset.id"
-            class="inline-flex items-center overflow-hidden rounded-full border border-border bg-surface-card"
+            class="inline-flex items-center overflow-hidden rounded-full border border-border bg-surface"
           >
             <button
               type="button"
               data-testid="quick-note-chip"
               :disabled="busy || effectiveEditingPresets"
-              class="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-ink transition hover:bg-accent-soft/60 disabled:opacity-70"
+              class="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-ink transition hover:bg-accent-soft/60 disabled:opacity-70"
               @click="applyQuickNote(preset)"
             >
               <span
@@ -200,7 +200,7 @@ function modeButtonClass(target: PointAdjustmentKind): string {
               class="border-l border-border px-2 py-1.5 text-ink-subtle transition hover:bg-danger/10 hover:text-danger disabled:opacity-50"
               @click="removePreset(preset.id)"
             >
-              <X class="h-3 w-3" />
+              <X class="h-3 w-3" aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -218,7 +218,7 @@ function modeButtonClass(target: PointAdjustmentKind): string {
                 'rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition',
                 newPresetKind === 'bonus'
                   ? 'border-positive/40 bg-positive/15 text-positive'
-                  : 'border-border bg-surface-card text-ink-muted',
+                  : 'border-border bg-surface text-ink-muted',
               ]"
               @click="newPresetKind = 'bonus'"
             >
@@ -230,7 +230,7 @@ function modeButtonClass(target: PointAdjustmentKind): string {
                 'rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition',
                 newPresetKind === 'deduction'
                   ? 'border-danger/40 bg-danger/15 text-danger'
-                  : 'border-border bg-surface-card text-ink-muted',
+                  : 'border-border bg-surface text-ink-muted',
               ]"
               @click="newPresetKind = 'deduction'"
             >
@@ -242,7 +242,7 @@ function modeButtonClass(target: PointAdjustmentKind): string {
               inputmode="numeric"
               :value="newPresetAmountText"
               :disabled="busy || offline"
-              class="w-16 rounded-xl border border-border bg-surface-card px-2 py-1.5 text-center text-base font-bold text-ink tabular-nums outline-none focus:border-accent sm:text-xs"
+              class="w-16 rounded-xl border border-border bg-surface px-2 py-1.5 text-center text-base font-bold text-ink tabular-nums outline-none focus:border-accent sm:text-xs"
               @input="handleNewPresetAmountInput"
             />
           </div>
@@ -254,7 +254,7 @@ function modeButtonClass(target: PointAdjustmentKind): string {
               placeholder="Unloaded dishwasher"
               :maxlength="HOUSEHOLD_PROFILE_LIMITS.quickNoteLabel"
               :disabled="busy || offline"
-              class="min-w-0 flex-1 rounded-xl border border-border bg-surface-card px-3 py-1.5 text-base text-ink outline-none placeholder:text-ink-subtle focus:border-accent sm:text-xs"
+              class="min-w-0 flex-1 rounded-xl border border-border bg-surface px-3 py-1.5 text-base text-ink outline-none placeholder:text-ink-subtle focus:border-accent sm:text-xs"
             />
             <AppButton
               type="button"
@@ -270,60 +270,60 @@ function modeButtonClass(target: PointAdjustmentKind): string {
       </div>
 
       <form class="space-y-4" @submit.prevent="submitForm">
-        <div class="grid grid-cols-2 rounded-md bg-surface p-1">
+        <div class="grid grid-cols-2 rounded-[14px] border border-border bg-surface-card p-1">
           <button
             type="button"
             :class="[
-              'inline-flex items-center justify-center rounded-xl py-2 text-xs font-semibold transition',
+              'inline-flex items-center justify-center rounded-[10px] py-2 text-xs font-semibold transition',
               modeButtonClass('bonus'),
             ]"
             @click="kind = 'bonus'"
           >
-            <Plus class="mr-1 h-3.5 w-3.5" />
+            <Plus class="mr-1 h-3.5 w-3.5" aria-hidden="true" />
             Bonus
           </button>
           <button
             type="button"
             :class="[
-              'inline-flex items-center justify-center rounded-xl py-2 text-xs font-semibold transition',
+              'inline-flex items-center justify-center rounded-[10px] py-2 text-xs font-semibold transition',
               modeButtonClass('deduction'),
             ]"
             @click="kind = 'deduction'"
           >
-            <Minus class="mr-1 h-3.5 w-3.5" />
+            <Minus class="mr-1 h-3.5 w-3.5" aria-hidden="true" />
             Deduct
           </button>
         </div>
 
-        <div class="grid grid-cols-4 gap-2">
-          <button
-            v-for="preset in PRESET_AMOUNTS"
-            :key="preset"
-            type="button"
-            :class="[
-              'rounded-xl border py-2 text-xs font-semibold transition',
-              amountText === String(preset)
-                ? 'border-accent bg-accent-soft text-ink'
-                : 'border-border bg-surface text-ink-muted',
-            ]"
-            @click="amountText = String(preset)"
-          >
-            {{ kind === "bonus" ? "+" : "-" }}{{ preset }}
-          </button>
-        </div>
-
-        <label for="adjust-amount" class="block space-y-1.5">
-          <span class="block text-xs font-medium text-ink-muted">Amount</span>
+        <label for="adjust-amount" class="block space-y-1 text-center">
+          <span class="block text-xs font-semibold text-ink-muted">Amount</span>
           <input
             id="adjust-amount"
             type="text"
             inputmode="numeric"
             :value="amountText"
             :disabled="busy"
-            class="w-full rounded-md border border-border bg-surface px-3.5 py-2.5 text-center text-lg font-bold text-ink tabular-nums outline-none focus:border-accent"
+            class="w-full rounded-[16px] border border-border bg-surface-card px-4 py-3 text-center text-5xl leading-none font-bold tracking-tight text-ink tabular-nums outline-none focus:border-accent"
             @input="handleAmountInput"
           />
         </label>
+
+        <div class="flex flex-wrap justify-center gap-2">
+          <button
+            v-for="preset in PRESET_AMOUNTS"
+            :key="preset"
+            type="button"
+            :class="[
+              'rounded-full border px-4 py-1.5 text-xs font-semibold transition',
+              amountText === String(preset)
+                ? 'border-accent bg-accent-soft text-accent'
+                : 'border-border bg-surface-card text-ink-muted hover:text-ink',
+            ]"
+            @click="amountText = String(preset)"
+          >
+            {{ kind === "bonus" ? "+" : "-" }}{{ preset }}
+          </button>
+        </div>
 
         <AppInput
           id="adjust-note"
@@ -334,19 +334,18 @@ function modeButtonClass(target: PointAdjustmentKind): string {
           :disabled="busy"
         />
 
-        <div class="flex items-center justify-between rounded-md bg-surface px-3.5 py-2.5 text-xs">
-          <span class="text-ink-subtle">New balance</span>
+        <div
+          class="flex items-center justify-between rounded-[14px] border border-border bg-surface-card px-4 py-2.5 text-xs"
+        >
+          <span class="font-medium text-ink-muted">New balance</span>
           <span
-            :class="[
-              'font-semibold tabular-nums',
-              projectedBalance < 0 ? 'text-danger' : 'text-ink',
-            ]"
+            :class="['font-bold tabular-nums', projectedBalance < 0 ? 'text-danger' : 'text-ink']"
           >
             {{ projectedBalance }} {{ profile.currencyEmoji }} {{ profile.currencyName }}
           </span>
         </div>
 
-        <p v-if="errorMessage !== null" role="alert" class="text-xs text-danger">
+        <p v-if="errorMessage !== null" role="alert" class="text-xs font-medium text-danger">
           {{ errorMessage }}
         </p>
 
@@ -354,6 +353,7 @@ function modeButtonClass(target: PointAdjustmentKind): string {
           type="submit"
           :variant="kind === 'bonus' ? 'primary' : 'danger'"
           block
+          class="min-h-12 text-base"
           :disabled="busy || parsedAmount === null"
         >
           {{
