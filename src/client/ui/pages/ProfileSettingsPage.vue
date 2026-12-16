@@ -9,6 +9,7 @@ import {
   KeyRound,
   Lock,
   Pause,
+  ScrollText,
   Shield,
   SlidersHorizontal,
   Users,
@@ -49,6 +50,7 @@ const props = defineProps<{
   jars?: readonly DecryptedJarSummaryItem[];
   isAdmin?: boolean;
   activeMembersCount?: number;
+  rulesCount?: number;
   readOnly?: boolean;
   theme: ThemePreference;
   activeThemeSelection: ActiveThemeSelection;
@@ -65,6 +67,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   back: [];
+  openRules: [];
   saveProfile: [profile: HouseholdProfile];
   togglePause: [paused: boolean];
   enterPreview: [];
@@ -158,10 +161,10 @@ function submitProfile(): void {
 </script>
 
 <template>
-  <div class="space-y-5">
+  <div class="space-y-6 pb-4">
     <div class="flex items-center justify-between gap-2">
-      <h2 class="text-base font-bold tracking-tight text-ink">Settings</h2>
-      <AppButton variant="ghost" size="sm" @click="emit('back')">
+      <h2 class="hidden text-[22px] font-bold tracking-tight text-ink lg:block">Settings</h2>
+      <AppButton variant="ghost" size="sm" class="ml-auto lg:ml-0" @click="emit('back')">
         <ArrowLeft class="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
         Back
       </AppButton>
@@ -170,7 +173,7 @@ function submitProfile(): void {
     <div
       v-if="errorMessage !== null"
       role="alert"
-      class="rounded-md border border-danger/40 bg-danger-soft px-3.5 py-2.5 text-xs font-medium text-danger"
+      class="rounded-[14px] border border-danger/40 bg-danger-soft px-4 py-3 text-xs font-medium text-danger"
     >
       {{ errorMessage }}
     </div>
@@ -179,24 +182,24 @@ function submitProfile(): void {
       v-if="savedNotice !== null"
       role="status"
       aria-live="polite"
-      class="rounded-md border border-positive/40 bg-positive-soft px-3.5 py-2.5 text-xs font-medium text-positive"
+      class="rounded-[14px] border border-positive/40 bg-positive-soft px-4 py-3 text-xs font-medium text-positive"
     >
       {{ savedNotice }}
     </div>
 
     <section class="space-y-2">
-      <h3 class="px-1 text-xs font-semibold tracking-wide text-ink-muted uppercase">
+      <h3 class="px-1 text-xs font-semibold tracking-wide text-ink-subtle uppercase">
         {{ activeJarSectionTitle }}
       </h3>
 
       <div
-        class="divide-y divide-border overflow-hidden rounded-lg border border-border bg-surface-card"
+        class="divide-y divide-border overflow-hidden rounded-[18px] border border-border bg-surface-card"
       >
         <div class="space-y-3 p-4">
           <div class="flex items-center justify-between gap-3">
             <div class="flex min-w-0 items-center gap-2.5">
               <ArrowLeftRight class="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
-              <p class="text-sm font-semibold text-ink">Roles</p>
+              <p class="text-[15px] font-semibold text-ink">Roles</p>
             </div>
             <p class="truncate text-xs text-ink-subtle">
               {{ profile.assignerRoleLabel }}: {{ currentAssignerName }} &middot;
@@ -228,6 +231,24 @@ function submitProfile(): void {
           </div>
         </div>
 
+        <button
+          type="button"
+          data-testid="open-rules-button"
+          class="flex w-full touch-manipulation items-center justify-between gap-3 p-4 text-left transition-colors hover:bg-surface/70 focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none focus-visible:ring-inset"
+          @click="emit('openRules')"
+        >
+          <div class="flex min-w-0 items-center gap-2.5">
+            <ScrollText class="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
+            <p class="truncate text-[15px] font-semibold text-ink">House rules</p>
+          </div>
+          <span class="flex shrink-0 items-center gap-1.5 text-xs text-ink-subtle">
+            <span v-if="rulesCount !== undefined && rulesCount > 0" class="tabular-nums">
+              {{ rulesCount }}
+            </span>
+            <ChevronRight class="h-4 w-4" aria-hidden="true" />
+          </span>
+        </button>
+
         <div
           v-if="isAssigner"
           data-testid="pause-mode-card"
@@ -235,7 +256,7 @@ function submitProfile(): void {
         >
           <div class="flex min-w-0 items-center gap-2.5">
             <Pause class="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
-            <p class="text-sm font-semibold text-ink">Pause streaks</p>
+            <p class="text-[15px] font-semibold text-ink">Pause streaks</p>
           </div>
           <button
             type="button"
@@ -245,14 +266,14 @@ function submitProfile(): void {
             :aria-checked="isPaused"
             :disabled="editDisabled"
             :class="[
-              'relative inline-flex h-6 w-11 shrink-0 touch-manipulation items-center rounded-full transition-colors focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none disabled:opacity-50',
+              'relative inline-flex h-7 w-12 shrink-0 touch-manipulation items-center rounded-full transition-colors focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none disabled:opacity-50',
               isPaused ? 'bg-accent' : 'bg-border',
             ]"
             @click="emit('togglePause', !isPaused)"
           >
             <span
               :class="[
-                'inline-block h-4 w-4 rounded-full bg-white transition-transform',
+                'inline-block h-5 w-5 rounded-full bg-white shadow-xs transition-transform',
                 isPaused ? 'translate-x-6' : 'translate-x-1',
               ]"
             />
@@ -268,7 +289,7 @@ function submitProfile(): void {
         >
           <div class="flex min-w-0 items-center gap-2.5">
             <SlidersHorizontal class="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
-            <p class="truncate text-sm font-semibold text-ink">Names, roles, and currency</p>
+            <p class="truncate text-[15px] font-semibold text-ink">Names, roles, and currency</p>
           </div>
           <span class="flex shrink-0 items-center gap-1.5 text-xs text-ink-subtle">
             <span>{{ labelsValue }}</span>
@@ -286,12 +307,12 @@ function submitProfile(): void {
         >
           <div class="flex min-w-0 items-center gap-2.5">
             <Users class="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
-            <p class="truncate text-sm font-semibold text-ink">People in this Jar</p>
+            <p class="truncate text-[15px] font-semibold text-ink">People in this Jar</p>
           </div>
           <span class="flex shrink-0 items-center gap-1.5 text-xs text-ink-subtle">
             <span
               v-if="jarSummary.jar.status === 'archived'"
-              class="rounded bg-warning-soft px-2 py-0.5 text-[11px] font-semibold text-warning"
+              class="rounded-full bg-warning-soft px-2 py-0.5 text-[11px] font-semibold text-warning"
             >
               Archived
             </span>
@@ -310,7 +331,7 @@ function submitProfile(): void {
         >
           <div class="flex min-w-0 items-center gap-2.5">
             <KeyRound class="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
-            <p class="truncate text-sm font-semibold text-ink">Add another device</p>
+            <p class="truncate text-[15px] font-semibold text-ink">Add another device</p>
           </div>
           <ChevronRight class="h-4 w-4 shrink-0 text-ink-subtle" aria-hidden="true" />
         </button>
@@ -318,10 +339,12 @@ function submitProfile(): void {
     </section>
 
     <section class="space-y-2">
-      <h3 class="px-1 text-xs font-semibold tracking-wide text-ink-muted uppercase">This device</h3>
+      <h3 class="px-1 text-xs font-semibold tracking-wide text-ink-subtle uppercase">
+        This device
+      </h3>
 
       <div
-        class="divide-y divide-border overflow-hidden rounded-lg border border-border bg-surface-card"
+        class="divide-y divide-border overflow-hidden rounded-[18px] border border-border bg-surface-card"
       >
         <div class="p-4">
           <AppearanceCard
@@ -348,7 +371,7 @@ function submitProfile(): void {
         >
           <div class="flex min-w-0 items-center gap-2.5">
             <Bell class="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
-            <p class="truncate text-sm font-semibold text-ink">Notifications</p>
+            <p class="truncate text-[15px] font-semibold text-ink">Notifications</p>
           </div>
           <ChevronRight class="h-4 w-4 shrink-0 text-ink-subtle" aria-hidden="true" />
         </button>
@@ -361,7 +384,7 @@ function submitProfile(): void {
         >
           <div class="flex min-w-0 items-center gap-2.5">
             <Lock class="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
-            <p class="truncate text-sm font-semibold text-ink">Privacy lock</p>
+            <p class="truncate text-[15px] font-semibold text-ink">Privacy lock</p>
           </div>
           <span class="flex shrink-0 items-center gap-1.5 text-xs text-ink-subtle">
             <span>{{ privacyLockValue }}</span>
@@ -372,12 +395,12 @@ function submitProfile(): void {
     </section>
 
     <section class="space-y-2 pb-2">
-      <h3 class="px-1 text-xs font-semibold tracking-wide text-ink-muted uppercase">
+      <h3 class="px-1 text-xs font-semibold tracking-wide text-ink-subtle uppercase">
         {{ isAdmin === true ? "Household and data" : "Data" }}
       </h3>
 
       <div
-        class="divide-y divide-border overflow-hidden rounded-lg border border-border bg-surface-card"
+        class="divide-y divide-border overflow-hidden rounded-[18px] border border-border bg-surface-card"
       >
         <button
           v-if="isAdmin === true"
@@ -389,7 +412,7 @@ function submitProfile(): void {
         >
           <div class="flex min-w-0 items-center gap-2.5">
             <Shield class="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
-            <p class="truncate text-sm font-semibold text-ink">All household people</p>
+            <p class="truncate text-[15px] font-semibold text-ink">All household people</p>
           </div>
           <span class="flex shrink-0 items-center gap-1.5 text-xs text-ink-subtle">
             <span
@@ -410,7 +433,7 @@ function submitProfile(): void {
         >
           <div class="flex min-w-0 items-center gap-2.5">
             <Download class="h-4 w-4 shrink-0 text-ink-muted" aria-hidden="true" />
-            <p class="truncate text-sm font-semibold text-ink">Export backup</p>
+            <p class="truncate text-[15px] font-semibold text-ink">Export backup</p>
           </div>
           <ChevronRight class="h-4 w-4 shrink-0 text-ink-subtle" aria-hidden="true" />
         </button>
@@ -423,7 +446,7 @@ function submitProfile(): void {
         >
           <div class="flex min-w-0 items-center gap-2.5">
             <Wrench class="h-4 w-4 shrink-0 text-ink-muted" aria-hidden="true" />
-            <p class="truncate text-sm font-semibold text-ink">Troubleshooting</p>
+            <p class="truncate text-[15px] font-semibold text-ink">Troubleshooting</p>
           </div>
           <ChevronRight class="h-4 w-4 shrink-0 text-ink-subtle" aria-hidden="true" />
         </button>

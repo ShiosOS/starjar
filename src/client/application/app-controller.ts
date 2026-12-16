@@ -278,12 +278,13 @@ export function createAppController(deps: AppControllerDeps): AppController {
       state.session.household.balance !== next.session.household.balance
     ) {
       balanceChangeNonce += 1;
+      const delta = next.session.household.balance - state.session.household.balance;
       next = {
         ...next,
         balanceChange: {
           nonce: balanceChangeNonce,
-          direction:
-            next.session.household.balance > state.session.household.balance ? "up" : "down",
+          direction: delta > 0 ? "up" : "down",
+          delta,
         },
       };
     }

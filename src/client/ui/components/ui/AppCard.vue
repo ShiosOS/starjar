@@ -20,8 +20,8 @@ const TONE_CLASSES: Record<CardTone, string> = {
 };
 
 const cardClasses = computed(() => [
-  "rounded-lg border",
-  props.compact ? "p-3" : "p-4",
+  "rounded-[18px] border",
+  props.compact ? "p-3.5" : "p-4.5",
   TONE_CLASSES[props.tone],
 ]);
 </script>

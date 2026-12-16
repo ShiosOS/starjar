@@ -128,26 +128,240 @@
 }
 
 /* =========================================================================
-   PRINT ARCHITECTURE TOKENS
-   Clean matte radii and hairline borders across built-in and custom themes.
+   DIRECTION E STAGE, JAR & RECEIPT DESIGN TOKENS
+   Keyed by headerEmblem + themeMode so applyDefinition() works across
+   built-in presets and custom themes alike.
    ========================================================================= */
-:root,
-:root[data-card-style="clean"] {
-  --t-radius-card: 8px;
-  --t-radius-btn: 6px;
+:root {
+  --t-radius-card: 18px;
+  --t-radius-btn: 14px;
   --t-card-shadow: none;
+
+  --stage: var(--accent);
+  --stage-glow: color-mix(in srgb, var(--accent) 40%, var(--stage));
+  --on-stage: var(--accent-ink);
+  --on-stage-muted: color-mix(in srgb, var(--on-stage) 74%, transparent);
+  --stage-pill: color-mix(in srgb, var(--on-stage) 16%, transparent);
+  --stage-pill-hover: color-mix(in srgb, var(--on-stage) 24%, transparent);
+
+  --jar-white: #ffffff;
+  --jar-black: #000000;
+  --jar-ol: var(--ink);
+  --jar-g1: #ffe08a;
+  --jar-g2: #f2b53c;
+  --jar-g3: #c98a1a;
+  --jar-cork: #d6a874;
+  --jar-cork2: #b5844f;
+  --jar-cloth: var(--accent);
+  --jar-gingham: #fdf1e2;
+  --jar-twine: #c79b62;
+  --jar-leaf: #6f9458;
+  --jar-rib: var(--accent);
+  --jar-rib-ol: var(--jar-ol);
+  --jar-knob: var(--on-stage);
+  --jar-knob-hi: var(--on-stage-muted);
+  --jar-base: var(--surface-muted);
+  --jar-glass: 0.24;
+  --jar-shadow: 0.2;
+  --jar-hi: 0.72;
+  --jar-ckb: var(--border);
+
+  --receipt-bg: #fffdf8;
+  --receipt-ink: #1b1b1f;
+  --receipt-muted: #767067;
+  --receipt-dot: #d8d2c6;
 }
 
-:root[data-card-style="soft"] {
-  --t-radius-card: 10px;
-  --t-radius-btn: 6px;
-  --t-card-shadow: none;
+:root[data-theme-mode="dark"] {
+  --stage: color-mix(in srgb, var(--accent) 18%, var(--surface));
+  --stage-glow: color-mix(in srgb, var(--accent) 32%, var(--stage));
+  --on-stage: var(--ink);
+  --on-stage-muted: color-mix(in srgb, var(--on-stage) 68%, transparent);
+  --stage-pill: rgba(255, 255, 255, 0.11);
+  --stage-pill-hover: rgba(255, 255, 255, 0.18);
+  --jar-glass: 0.08;
+  --jar-shadow: 0.45;
+  --jar-hi: 0.48;
 }
 
 :root[data-card-style="porcelain"] {
-  --t-radius-card: 8px;
-  --t-radius-btn: 6px;
   --t-card-shadow: inset 0 0 0 1px color-mix(in srgb, var(--border) 32%, transparent);
+}
+
+/* Lottie: Mulberry / Plum Charcoal bell-jar cloche */
+:root[data-header-emblem="antler_star"][data-theme-mode="light"],
+.sj-jar-scope[data-jar-emblem="antler_star"][data-jar-mode="light"] {
+  --stage: #7a2f52;
+  --stage-glow: #9b4672;
+  --on-stage: #fbefe6;
+  --on-stage-muted: rgba(251, 239, 230, 0.76);
+  --stage-pill: rgba(255, 255, 255, 0.16);
+  --stage-pill-hover: rgba(255, 255, 255, 0.24);
+  --jar-ol: #2a0f1e;
+  --jar-g1: #fff0bf;
+  --jar-g2: #f6cf6a;
+  --jar-g3: #cf9b2f;
+  --jar-rib: #e29db9;
+  --jar-rib-ol: #2a0f1e;
+  --jar-knob: #fbefe6;
+  --jar-knob-hi: #cbb6a8;
+  --jar-base: #efdcc7;
+  --jar-glass: 0.24;
+  --jar-shadow: 0.2;
+  --jar-hi: 0.75;
+  --jar-ckb: #d6cbc8;
+}
+
+:root[data-header-emblem="antler_star"][data-theme-mode="dark"],
+.sj-jar-scope[data-jar-emblem="antler_star"][data-jar-mode="dark"] {
+  --stage: #1c1420;
+  --stage-glow: #3b2240;
+  --on-stage: #f6efe8;
+  --on-stage-muted: rgba(246, 239, 232, 0.68);
+  --stage-pill: rgba(255, 255, 255, 0.11);
+  --stage-pill-hover: rgba(255, 255, 255, 0.18);
+  --jar-ol: #f6efe8;
+  --jar-g1: #fff0bf;
+  --jar-g2: #f6cf6a;
+  --jar-g3: #cf9b2f;
+  --jar-rib: #b45c82;
+  --jar-rib-ol: #f6efe8;
+  --jar-knob: none;
+  --jar-knob-hi: rgba(246, 239, 232, 0.55);
+  --jar-base: #1c1420;
+  --jar-glass: 0.07;
+  --jar-shadow: 0.45;
+  --jar-hi: 0.5;
+  --jar-ckb: #544459;
+}
+
+/* Minimal: Pine Green apothecary jar */
+:root[data-header-emblem="star"][data-theme-mode="light"],
+.sj-jar-scope[data-jar-emblem="star"][data-jar-mode="light"] {
+  --stage: #1f5a4d;
+  --stage-glow: #2f7564;
+  --on-stage: #f7f1e3;
+  --on-stage-muted: rgba(247, 241, 227, 0.76);
+  --stage-pill: rgba(255, 255, 255, 0.16);
+  --stage-pill-hover: rgba(255, 255, 255, 0.24);
+  --jar-ol: #0f2a24;
+  --jar-g1: #ffe08a;
+  --jar-g2: #f2b53c;
+  --jar-g3: #c98a1a;
+  --jar-cork: #d6a874;
+  --jar-cork2: #b5844f;
+  --jar-glass: 0.26;
+  --jar-shadow: 0.2;
+  --jar-hi: 0.75;
+  --jar-ckb: #d4cdc0;
+}
+
+:root[data-header-emblem="star"][data-theme-mode="dark"],
+.sj-jar-scope[data-jar-emblem="star"][data-jar-mode="dark"] {
+  --stage: #121c1a;
+  --stage-glow: #1f3a34;
+  --on-stage: #f2efe9;
+  --on-stage-muted: rgba(242, 239, 233, 0.68);
+  --stage-pill: rgba(255, 255, 255, 0.11);
+  --stage-pill-hover: rgba(255, 255, 255, 0.18);
+  --jar-ol: #e4efe9;
+  --jar-g1: #ffe08a;
+  --jar-g2: #f2b53c;
+  --jar-g3: #c98a1a;
+  --jar-cork: #c89a66;
+  --jar-cork2: #9e703f;
+  --jar-glass: 0.08;
+  --jar-shadow: 0.45;
+  --jar-hi: 0.48;
+  --jar-ckb: #3c4a45;
+}
+
+/* Warm: Honey Gold / Espresso gingham preserve jar */
+:root[data-header-emblem="heart"][data-theme-mode="light"],
+.sj-jar-scope[data-jar-emblem="heart"][data-jar-mode="light"] {
+  --stage: #f2b54a;
+  --stage-glow: #f8cc6e;
+  --on-stage: #3a1f14;
+  --on-stage-muted: rgba(58, 31, 20, 0.72);
+  --stage-pill: rgba(58, 31, 20, 0.12);
+  --stage-pill-hover: rgba(58, 31, 20, 0.2);
+  --jar-ol: #3a1f14;
+  --jar-g1: #ff9c86;
+  --jar-g2: #e0472f;
+  --jar-g3: #a92f1b;
+  --jar-cloth: #c43d22;
+  --jar-gingham: #fdf1e2;
+  --jar-twine: #c79b62;
+  --jar-leaf: #5f7f4c;
+  --jar-glass: 0.34;
+  --jar-shadow: 0.2;
+  --jar-hi: 0.75;
+  --jar-ckb: #dfd2be;
+}
+
+:root[data-header-emblem="heart"][data-theme-mode="dark"],
+.sj-jar-scope[data-jar-emblem="heart"][data-jar-mode="dark"] {
+  --stage: #241712;
+  --stage-glow: #42261b;
+  --on-stage: #f6eee6;
+  --on-stage-muted: rgba(246, 238, 230, 0.68);
+  --stage-pill: rgba(255, 255, 255, 0.11);
+  --stage-pill-hover: rgba(255, 255, 255, 0.18);
+  --jar-ol: #f6eee6;
+  --jar-g1: #ff9c86;
+  --jar-g2: #e0472f;
+  --jar-g3: #a92f1b;
+  --jar-cloth: #c43d22;
+  --jar-gingham: #f0dec7;
+  --jar-twine: #d4a96e;
+  --jar-leaf: #7ea365;
+  --jar-glass: 0.08;
+  --jar-shadow: 0.45;
+  --jar-hi: 0.48;
+  --jar-ckb: #523e35;
+}
+
+/* Leaf: Sage botanical apothecary jar */
+:root[data-header-emblem="leaf"][data-theme-mode="light"],
+.sj-jar-scope[data-jar-emblem="leaf"][data-jar-mode="light"] {
+  --stage: #4d6b47;
+  --stage-glow: #66875f;
+  --on-stage: #f5f6ee;
+  --on-stage-muted: rgba(245, 246, 238, 0.74);
+  --stage-pill: rgba(255, 255, 255, 0.16);
+  --stage-pill-hover: rgba(255, 255, 255, 0.24);
+  --jar-ol: #1b2419;
+  --jar-g1: #ffe08a;
+  --jar-g2: #f2b53c;
+  --jar-g3: #c98a1a;
+  --jar-cork: #d6a874;
+  --jar-cork2: #b5844f;
+  --jar-leaf: #759c63;
+  --jar-glass: 0.26;
+  --jar-shadow: 0.2;
+  --jar-hi: 0.75;
+  --jar-ckb: #cfd5c7;
+}
+
+:root[data-header-emblem="leaf"][data-theme-mode="dark"],
+.sj-jar-scope[data-jar-emblem="leaf"][data-jar-mode="dark"] {
+  --stage: #172117;
+  --stage-glow: #293e28;
+  --on-stage: #f2f5ed;
+  --on-stage-muted: rgba(242, 245, 237, 0.68);
+  --stage-pill: rgba(255, 255, 255, 0.11);
+  --stage-pill-hover: rgba(255, 255, 255, 0.18);
+  --jar-ol: #e6efe2;
+  --jar-g1: #ffe08a;
+  --jar-g2: #f2b53c;
+  --jar-g3: #c98a1a;
+  --jar-cork: #c89a66;
+  --jar-cork2: #9e703f;
+  --jar-leaf: #8cb576;
+  --jar-glass: 0.08;
+  --jar-shadow: 0.45;
+  --jar-hi: 0.48;
+  --jar-ckb: #3c4b3a;
 }
 
 @theme inline {
@@ -168,6 +382,12 @@
   --color-warning: var(--warning);
   --color-warning-soft: var(--warning-soft);
   --color-warning-border: var(--warning-border);
+  --color-stage: var(--stage);
+  --color-stage-glow: var(--stage-glow);
+  --color-on-stage: var(--on-stage);
+  --color-on-stage-muted: var(--on-stage-muted);
+  --color-stage-pill: var(--stage-pill);
+  --color-stage-pill-hover: var(--stage-pill-hover);
 }
 
 @layer base {
@@ -184,319 +404,26 @@
 
   body {
     margin: 0;
-    background-color: var(--surface);
+    background-color: var(--stage);
     color: var(--ink);
     caret-color: var(--accent);
     font-family:
+      "Bricolage Grotesque",
       "Plus Jakarta Sans",
       -apple-system,
       BlinkMacSystemFont,
       system-ui,
       sans-serif;
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    font-feature-settings: "tnum" 1;
     overscroll-behavior-y: none;
     -webkit-tap-highlight-color: transparent;
     transition:
-      background-color 150ms ease,
-      color 150ms ease;
-  }
-
-  :root[data-font-style="serif"] h1,
-  :root[data-font-style="serif"] h2,
-  :root[data-font-style="serif"] h3,
-  :root[data-font-style="serif"] .sj-balance-num {
-    font-family: "Fraunces", "Iowan Old Style", Georgia, serif;
-    letter-spacing: -0.02em;
-  }
-
-  :root[data-font-style="rounded"] h1,
-  :root[data-font-style="rounded"] h2,
-  :root[data-font-style="rounded"] h3 {
-    font-family: "Quicksand", "Plus Jakarta Sans", ui-rounded, system-ui, sans-serif;
-    letter-spacing: -0.015em;
+      background-color 180ms ease,
+      color 180ms ease;
   }
 
   .tabular-nums {
     font-variant-numeric: lining-nums tabular-nums;
-  }
-
-  /* =========================================================================
-     THEME-MATCHED VECTOR BACKDROPS (Mask-colored by live CSS palette tokens)
-     ========================================================================= */
-  .sj-app-backdrop {
-    position: fixed;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    pointer-events: none;
-    z-index: 0;
-    overflow: hidden;
-  }
-
-  .sj-app-backdrop::before,
-  .sj-app-backdrop::after,
-  .sj-app-backdrop-detail {
-    content: "";
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-  }
-
-  /* -------------------------------------------------------------------------
-     MINIMAL ("none"): Celestial Almanac & Architectural Stationery Grid
-     ------------------------------------------------------------------------- */
-  :root[data-backdrop-pattern="none"] .sj-app-backdrop {
-    background:
-      radial-gradient(
-        ellipse 64% 44% at 86% 6%,
-        color-mix(in srgb, var(--accent) 10%, transparent),
-        transparent 72%
-      ),
-      radial-gradient(
-        ellipse 56% 42% at 14% 92%,
-        color-mix(in srgb, var(--warning) 6%, transparent),
-        transparent 74%
-      );
-  }
-
-  :root[data-backdrop-pattern="none"][data-theme-mode="dark"] .sj-app-backdrop {
-    background:
-      radial-gradient(
-        ellipse 66% 46% at 86% 6%,
-        color-mix(in srgb, var(--accent) 15%, transparent),
-        transparent 72%
-      ),
-      radial-gradient(
-        ellipse 56% 42% at 14% 92%,
-        color-mix(in srgb, var(--warning) 7%, transparent),
-        transparent 74%
-      );
-  }
-
-  :root[data-backdrop-pattern="none"] .sj-app-backdrop::before {
-    background-color: color-mix(in srgb, var(--border) 54%, transparent);
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'%3E%3Cpath d='M10.5 14 H17.5 M14 10.5 V17.5 M66.5 70 H73.5 M70 66.5 V73.5' stroke='%23000' stroke-width='1.15' stroke-linecap='round' fill='none'/%3E%3Ccircle cx='42' cy='14' r='1.05' fill='%23000'/%3E%3Ccircle cx='70' cy='14' r='1.05' fill='%23000'/%3E%3Ccircle cx='98' cy='14' r='1.05' fill='%23000'/%3E%3Ccircle cx='126' cy='14' r='1.05' fill='%23000'/%3E%3Ccircle cx='14' cy='42' r='1.05' fill='%23000'/%3E%3Ccircle cx='42' cy='42' r='1.05' fill='%23000'/%3E%3Ccircle cx='70' cy='42' r='1.05' fill='%23000'/%3E%3Ccircle cx='98' cy='42' r='1.05' fill='%23000'/%3E%3Ccircle cx='126' cy='42' r='1.05' fill='%23000'/%3E%3Ccircle cx='14' cy='70' r='1.05' fill='%23000'/%3E%3Ccircle cx='42' cy='70' r='1.05' fill='%23000'/%3E%3Ccircle cx='98' cy='70' r='1.05' fill='%23000'/%3E%3Ccircle cx='126' cy='70' r='1.05' fill='%23000'/%3E%3Ccircle cx='14' cy='98' r='1.05' fill='%23000'/%3E%3Ccircle cx='42' cy='98' r='1.05' fill='%23000'/%3E%3Ccircle cx='70' cy='98' r='1.05' fill='%23000'/%3E%3Ccircle cx='98' cy='98' r='1.05' fill='%23000'/%3E%3Ccircle cx='126' cy='98' r='1.05' fill='%23000'/%3E%3Ccircle cx='14' cy='126' r='1.05' fill='%23000'/%3E%3Ccircle cx='42' cy='126' r='1.05' fill='%23000'/%3E%3Ccircle cx='70' cy='126' r='1.05' fill='%23000'/%3E%3Ccircle cx='98' cy='126' r='1.05' fill='%23000'/%3E%3Ccircle cx='126' cy='126' r='1.05' fill='%23000'/%3E%3C/svg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'%3E%3Cpath d='M10.5 14 H17.5 M14 10.5 V17.5 M66.5 70 H73.5 M70 66.5 V73.5' stroke='%23000' stroke-width='1.15' stroke-linecap='round' fill='none'/%3E%3Ccircle cx='42' cy='14' r='1.05' fill='%23000'/%3E%3Ccircle cx='70' cy='14' r='1.05' fill='%23000'/%3E%3Ccircle cx='98' cy='14' r='1.05' fill='%23000'/%3E%3Ccircle cx='126' cy='14' r='1.05' fill='%23000'/%3E%3Ccircle cx='14' cy='42' r='1.05' fill='%23000'/%3E%3Ccircle cx='42' cy='42' r='1.05' fill='%23000'/%3E%3Ccircle cx='70' cy='42' r='1.05' fill='%23000'/%3E%3Ccircle cx='98' cy='42' r='1.05' fill='%23000'/%3E%3Ccircle cx='126' cy='42' r='1.05' fill='%23000'/%3E%3Ccircle cx='14' cy='70' r='1.05' fill='%23000'/%3E%3Ccircle cx='42' cy='70' r='1.05' fill='%23000'/%3E%3Ccircle cx='98' cy='70' r='1.05' fill='%23000'/%3E%3Ccircle cx='126' cy='70' r='1.05' fill='%23000'/%3E%3Ccircle cx='14' cy='98' r='1.05' fill='%23000'/%3E%3Ccircle cx='42' cy='98' r='1.05' fill='%23000'/%3E%3Ccircle cx='70' cy='98' r='1.05' fill='%23000'/%3E%3Ccircle cx='98' cy='98' r='1.05' fill='%23000'/%3E%3Ccircle cx='126' cy='98' r='1.05' fill='%23000'/%3E%3Ccircle cx='14' cy='126' r='1.05' fill='%23000'/%3E%3Ccircle cx='42' cy='126' r='1.05' fill='%23000'/%3E%3Ccircle cx='70' cy='126' r='1.05' fill='%23000'/%3E%3Ccircle cx='98' cy='126' r='1.05' fill='%23000'/%3E%3Ccircle cx='126' cy='126' r='1.05' fill='%23000'/%3E%3C/svg%3E");
-    -webkit-mask-size: 140px 140px;
-    mask-size: 140px 140px;
-    -webkit-mask-repeat: repeat;
-    mask-repeat: repeat;
-  }
-
-  :root[data-backdrop-pattern="none"][data-theme-mode="dark"] .sj-app-backdrop::before {
-    background-color: color-mix(in srgb, var(--border) 48%, transparent);
-  }
-
-  :root[data-backdrop-pattern="none"] .sj-app-backdrop::after {
-    background-color: color-mix(in srgb, var(--accent) 11%, transparent);
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='280' height='280' viewBox='0 0 280 280'%3E%3Cg stroke='%23000' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round' fill='none'%3E%3Cpath d='M48 40 V64 M36 52 H60 M39.5 43.5 L56.5 60.5 M56.5 43.5 L39.5 60.5'/%3E%3Ccircle cx='48' cy='52' r='2.2'/%3E%3Cpath d='M216 188 V212 M204 200 H228 M207.5 191.5 L224.5 208.5 M224.5 191.5 L207.5 208.5'/%3E%3Ccircle cx='216' cy='200' r='2.2'/%3E%3Ccircle cx='186' cy='62' r='10' stroke-dasharray='3.5 3.5'/%3E%3Ccircle cx='66' cy='214' r='8.5' stroke-dasharray='3 3'/%3E%3Cpath d='M126 128 V142 M119 135 H133'/%3E%3Cpath d='M244 114 V124 M239 119 H249'/%3E%3Cpath d='M110 242 V252 M105 247 H115'/%3E%3Cpath d='M154 24 A104 104 0 0 1 256 128' stroke-dasharray='4 6'/%3E%3C/g%3E%3C/svg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='280' height='280' viewBox='0 0 280 280'%3E%3Cg stroke='%23000' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round' fill='none'%3E%3Cpath d='M48 40 V64 M36 52 H60 M39.5 43.5 L56.5 60.5 M56.5 43.5 L39.5 60.5'/%3E%3Ccircle cx='48' cy='52' r='2.2'/%3E%3Cpath d='M216 188 V212 M204 200 H228 M207.5 191.5 L224.5 208.5 M224.5 191.5 L207.5 208.5'/%3E%3Ccircle cx='216' cy='200' r='2.2'/%3E%3Ccircle cx='186' cy='62' r='10' stroke-dasharray='3.5 3.5'/%3E%3Ccircle cx='66' cy='214' r='8.5' stroke-dasharray='3 3'/%3E%3Cpath d='M126 128 V142 M119 135 H133'/%3E%3Cpath d='M244 114 V124 M239 119 H249'/%3E%3Cpath d='M110 242 V252 M105 247 H115'/%3E%3Cpath d='M154 24 A104 104 0 0 1 256 128' stroke-dasharray='4 6'/%3E%3C/g%3E%3C/svg%3E");
-    -webkit-mask-size: 280px 280px;
-    mask-size: 280px 280px;
-    -webkit-mask-repeat: repeat;
-    mask-repeat: repeat;
-  }
-
-  :root[data-backdrop-pattern="none"][data-theme-mode="dark"] .sj-app-backdrop::after {
-    background-color: color-mix(in srgb, var(--accent) 13%, transparent);
-  }
-
-  :root[data-backdrop-pattern="none"] .sj-app-backdrop-detail {
-    background-color: color-mix(in srgb, var(--warning) 12%, transparent);
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='280' height='280' viewBox='0 0 280 280'%3E%3Cg fill='%23000'%3E%3Cpolygon points='132,38 134,44 140,44 135,48 137,54 132,50 127,54 129,48 124,44 130,44'/%3E%3Cpolygon points='54,144 55.6,149 61,149 56.6,152 58.2,157 54,154 49.8,157 51.4,152 47,149 52.4,149'/%3E%3Cpolygon points='224,124 225.8,129.5 231.5,129.5 227,133 228.5,138.5 224,135 219.5,138.5 221,133 216.5,129.5 222.2,129.5'/%3E%3Cpolygon points='168,236 169.6,241 175,241 170.6,244 172.2,249 168,246 163.8,249 165.4,244 161,241 166.4,241'/%3E%3Ccircle cx='96' cy='86' r='1.7'/%3E%3Ccircle cx='248' cy='52' r='1.4'/%3E%3Ccircle cx='186' cy='156' r='1.6'/%3E%3Ccircle cx='24' cy='248' r='1.5'/%3E%3C/g%3E%3C/svg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='280' height='280' viewBox='0 0 280 280'%3E%3Cg fill='%23000'%3E%3Cpolygon points='132,38 134,44 140,44 135,48 137,54 132,50 127,54 129,48 124,44 130,44'/%3E%3Cpolygon points='54,144 55.6,149 61,149 56.6,152 58.2,157 54,154 49.8,157 51.4,152 47,149 52.4,149'/%3E%3Cpolygon points='224,124 225.8,129.5 231.5,129.5 227,133 228.5,138.5 224,135 219.5,138.5 221,133 216.5,129.5 222.2,129.5'/%3E%3Cpolygon points='168,236 169.6,241 175,241 170.6,244 172.2,249 168,246 163.8,249 165.4,244 161,241 166.4,241'/%3E%3Ccircle cx='96' cy='86' r='1.7'/%3E%3Ccircle cx='248' cy='52' r='1.4'/%3E%3Ccircle cx='186' cy='156' r='1.6'/%3E%3Ccircle cx='24' cy='248' r='1.5'/%3E%3C/g%3E%3C/svg%3E");
-    -webkit-mask-size: 280px 280px;
-    mask-size: 280px 280px;
-    -webkit-mask-repeat: repeat;
-    mask-repeat: repeat;
-  }
-
-  :root[data-backdrop-pattern="none"][data-theme-mode="dark"] .sj-app-backdrop-detail {
-    background-color: color-mix(in srgb, var(--warning) 14%, transparent);
-  }
-
-  /* Custom Leafarium / Herbarium override when leaf emblem shares none pattern */
-  :root[data-backdrop-pattern="none"][data-header-emblem="leaf"] .sj-app-backdrop::after {
-    background-color: color-mix(in srgb, var(--positive) 12%, transparent);
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240' viewBox='0 0 240 240'%3E%3Cg stroke='%23000' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round' fill='none'%3E%3Cpath d='M36 74 Q50 48 68 24'/%3E%3Cpath d='M44 58 C34 54 32 45 40 43 C45 42 47 50 44 58 Z' fill='%23000' stroke='none'/%3E%3Cpath d='M52 46 C62 47 67 39 60 35 C55 32 51 39 52 46 Z' fill='%23000' stroke='none'/%3E%3Cpath d='M188 142 Q170 166 156 192'/%3E%3Cpath d='M178 158 C188 162 190 171 182 173 C177 174 175 166 178 158 Z' fill='%23000' stroke='none'/%3E%3Cpath d='M168 172 C158 171 154 179 160 183 C165 186 169 179 168 172 Z' fill='%23000' stroke='none'/%3E%3Cpath d='M52 192 C60 182 72 184 70 194 C68 202 56 202 52 192 Z'/%3E%3C/g%3E%3C/svg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240' viewBox='0 0 240 240'%3E%3Cg stroke='%23000' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round' fill='none'%3E%3Cpath d='M36 74 Q50 48 68 24'/%3E%3Cpath d='M44 58 C34 54 32 45 40 43 C45 42 47 50 44 58 Z' fill='%23000' stroke='none'/%3E%3Cpath d='M52 46 C62 47 67 39 60 35 C55 32 51 39 52 46 Z' fill='%23000' stroke='none'/%3E%3Cpath d='M188 142 Q170 166 156 192'/%3E%3Cpath d='M178 158 C188 162 190 171 182 173 C177 174 175 166 178 158 Z' fill='%23000' stroke='none'/%3E%3Cpath d='M168 172 C158 171 154 179 160 183 C165 186 169 179 168 172 Z' fill='%23000' stroke='none'/%3E%3Cpath d='M52 192 C60 182 72 184 70 194 C68 202 56 202 52 192 Z'/%3E%3C/g%3E%3C/svg%3E");
-    -webkit-mask-size: 240px 240px;
-    mask-size: 240px 240px;
-  }
-
-  :root[data-backdrop-pattern="none"][data-header-emblem="leaf"][data-theme-mode="dark"]
-    .sj-app-backdrop::after {
-    background-color: color-mix(in srgb, var(--positive) 14%, transparent);
-  }
-
-  :root[data-backdrop-pattern="none"][data-header-emblem="leaf"] .sj-app-backdrop-detail {
-    background-color: color-mix(in srgb, var(--accent) 11%, transparent);
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240' viewBox='0 0 240 240'%3E%3Cg fill='%23000'%3E%3Ccircle cx='148' cy='54' r='2'/%3E%3Ccircle cx='156' cy='60' r='1.5'/%3E%3Ccircle cx='144' cy='63' r='1.3'/%3E%3Ccircle cx='96' cy='128' r='1.8'/%3E%3Ccircle cx='104' cy='134' r='1.3'/%3E%3Ccircle cx='34' cy='138' r='1.5'/%3E%3Ccircle cx='212' cy='214' r='1.8'/%3E%3Ccircle cx='204' cy='221' r='1.3'/%3E%3C/g%3E%3C/svg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240' viewBox='0 0 240 240'%3E%3Cg fill='%23000'%3E%3Ccircle cx='148' cy='54' r='2'/%3E%3Ccircle cx='156' cy='60' r='1.5'/%3E%3Ccircle cx='144' cy='63' r='1.3'/%3E%3Ccircle cx='96' cy='128' r='1.8'/%3E%3Ccircle cx='104' cy='134' r='1.3'/%3E%3Ccircle cx='34' cy='138' r='1.5'/%3E%3Ccircle cx='212' cy='214' r='1.8'/%3E%3Ccircle cx='204' cy='221' r='1.3'/%3E%3C/g%3E%3C/svg%3E");
-    -webkit-mask-size: 240px 240px;
-    mask-size: 240px 240px;
-  }
-
-  /* -------------------------------------------------------------------------
-     WARM ("starlight"): Woven Preserve-Cloth Linen & Botanical Pantry Print
-     ------------------------------------------------------------------------- */
-  :root[data-backdrop-pattern="starlight"] .sj-app-backdrop {
-    background:
-      radial-gradient(
-        ellipse 66% 44% at 14% 8%,
-        color-mix(in srgb, var(--accent) 13%, transparent),
-        transparent 72%
-      ),
-      radial-gradient(
-        ellipse 58% 44% at 86% 90%,
-        color-mix(in srgb, var(--warning) 11%, transparent),
-        transparent 74%
-      );
-  }
-
-  :root[data-backdrop-pattern="starlight"][data-theme-mode="dark"] .sj-app-backdrop {
-    background:
-      radial-gradient(
-        ellipse 66% 44% at 14% 8%,
-        color-mix(in srgb, var(--accent) 18%, transparent),
-        transparent 72%
-      ),
-      radial-gradient(
-        ellipse 58% 44% at 86% 90%,
-        color-mix(in srgb, var(--warning) 12%, transparent),
-        transparent 74%
-      );
-  }
-
-  :root[data-backdrop-pattern="starlight"] .sj-app-backdrop::before {
-    background-color: color-mix(in srgb, var(--border) 42%, transparent);
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Cg stroke='%23000' fill='none'%3E%3Cpath d='M0 10 H40 M0 30 H40 M10 0 V40 M30 0 V40' stroke-width='0.85'/%3E%3Cpath d='M0 20 H40 M20 0 V40' stroke-width='0.65' stroke-dasharray='2 4'/%3E%3C/g%3E%3C/svg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Cg stroke='%23000' fill='none'%3E%3Cpath d='M0 10 H40 M0 30 H40 M10 0 V40 M30 0 V40' stroke-width='0.85'/%3E%3Cpath d='M0 20 H40 M20 0 V40' stroke-width='0.65' stroke-dasharray='2 4'/%3E%3C/g%3E%3C/svg%3E");
-    -webkit-mask-size: 40px 40px;
-    mask-size: 40px 40px;
-    -webkit-mask-repeat: repeat;
-    mask-repeat: repeat;
-  }
-
-  :root[data-backdrop-pattern="starlight"][data-theme-mode="dark"] .sj-app-backdrop::before {
-    background-color: color-mix(in srgb, var(--border) 38%, transparent);
-  }
-
-  :root[data-backdrop-pattern="starlight"] .sj-app-backdrop::after {
-    background-color: color-mix(in srgb, var(--accent) 11%, transparent);
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240' viewBox='0 0 240 240'%3E%3Cg stroke='%23000' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round' fill='none'%3E%3Cpath d='M36 70 Q46 46 62 24'/%3E%3Cpath d='M43 56 C34 52 33 44 41 42 C46 41 47 49 43 56 Z' fill='%23000' stroke='none'/%3E%3Cpath d='M50 45 C59 46 64 38 57 34 C53 31 49 38 50 45 Z' fill='%23000' stroke='none'/%3E%3Cpath d='M56 33 C48 29 48 21 55 21 C59 21 60 27 56 33 Z' fill='%23000' stroke='none'/%3E%3Cpath d='M188 152 Q176 176 162 198'/%3E%3Cpath d='M180 166 C189 170 190 178 182 180 C177 181 176 173 180 166 Z' fill='%23000' stroke='none'/%3E%3Cpath d='M173 177 C164 176 159 184 166 188 C170 191 174 184 173 177 Z' fill='%23000' stroke='none'/%3E%3Cpath d='M176 62 C176 62 169 56.5 169 52 C169 49.5 171 47.8 173.4 47.8 C174.8 47.8 175.6 48.6 176 49.6 C176.4 48.6 177.2 47.8 178.6 47.8 C181 47.8 183 49.5 183 52 C183 56.5 176 62 176 62 Z' fill='%23000' stroke='none'/%3E%3Cpath d='M62 194 C62 194 56 189.2 56 185.2 C56 183 57.7 181.5 59.8 181.5 C61 181.5 61.7 182.2 62 183 C62.3 182.2 63 181.5 64.2 181.5 C66.3 181.5 68 183 68 185.2 C68 189.2 62 194 62 194 Z' fill='%23000' stroke='none'/%3E%3C/g%3E%3C/svg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240' viewBox='0 0 240 240'%3E%3Cg stroke='%23000' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round' fill='none'%3E%3Cpath d='M36 70 Q46 46 62 24'/%3E%3Cpath d='M43 56 C34 52 33 44 41 42 C46 41 47 49 43 56 Z' fill='%23000' stroke='none'/%3E%3Cpath d='M50 45 C59 46 64 38 57 34 C53 31 49 38 50 45 Z' fill='%23000' stroke='none'/%3E%3Cpath d='M56 33 C48 29 48 21 55 21 C59 21 60 27 56 33 Z' fill='%23000' stroke='none'/%3E%3Cpath d='M188 152 Q176 176 162 198'/%3E%3Cpath d='M180 166 C189 170 190 178 182 180 C177 181 176 173 180 166 Z' fill='%23000' stroke='none'/%3E%3Cpath d='M173 177 C164 176 159 184 166 188 C170 191 174 184 173 177 Z' fill='%23000' stroke='none'/%3E%3Cpath d='M176 62 C176 62 169 56.5 169 52 C169 49.5 171 47.8 173.4 47.8 C174.8 47.8 175.6 48.6 176 49.6 C176.4 48.6 177.2 47.8 178.6 47.8 C181 47.8 183 49.5 183 52 C183 56.5 176 62 176 62 Z' fill='%23000' stroke='none'/%3E%3Cpath d='M62 194 C62 194 56 189.2 56 185.2 C56 183 57.7 181.5 59.8 181.5 C61 181.5 61.7 182.2 62 183 C62.3 182.2 63 181.5 64.2 181.5 C66.3 181.5 68 183 68 185.2 C68 189.2 62 194 62 194 Z' fill='%23000' stroke='none'/%3E%3C/g%3E%3C/svg%3E");
-    -webkit-mask-size: 240px 240px;
-    mask-size: 240px 240px;
-    -webkit-mask-repeat: repeat;
-    mask-repeat: repeat;
-  }
-
-  :root[data-backdrop-pattern="starlight"][data-theme-mode="dark"] .sj-app-backdrop::after {
-    background-color: color-mix(in srgb, var(--accent) 13%, transparent);
-  }
-
-  :root[data-backdrop-pattern="starlight"] .sj-app-backdrop-detail {
-    background-color: color-mix(in srgb, var(--warning) 13%, transparent);
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240' viewBox='0 0 240 240'%3E%3Cg fill='%23000'%3E%3Cpolygon points='116,38 117.6,43 123,43 118.6,46 120.2,51 116,48 111.8,51 113.4,46 109,43 114.4,43'/%3E%3Cpolygon points='40,122 41.4,126.5 46,126.5 42.3,129.2 43.7,133.5 40,130.8 36.3,133.5 37.7,129.2 34,126.5 38.6,126.5'/%3E%3Cpolygon points='202,102 203.6,107 209,107 204.6,110 206.2,115 202,112 197.8,115 199.4,110 195,107 200.4,107'/%3E%3Cpolygon points='128,202 129.4,206.5 134,206.5 130.3,209.2 131.7,213.5 128,210.8 124.3,213.5 125.7,209.2 122,206.5 126.6,206.5'/%3E%3Cpath d='M104 114 Q118 106 132 114' stroke='%23000' stroke-width='1.2' stroke-dasharray='3 3' stroke-linecap='round' fill='none'/%3E%3Ccircle cx='88' cy='76' r='1.5'/%3E%3Ccircle cx='144' cy='154' r='1.5'/%3E%3C/g%3E%3C/svg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240' viewBox='0 0 240 240'%3E%3Cg fill='%23000'%3E%3Cpolygon points='116,38 117.6,43 123,43 118.6,46 120.2,51 116,48 111.8,51 113.4,46 109,43 114.4,43'/%3E%3Cpolygon points='40,122 41.4,126.5 46,126.5 42.3,129.2 43.7,133.5 40,130.8 36.3,133.5 37.7,129.2 34,126.5 38.6,126.5'/%3E%3Cpolygon points='202,102 203.6,107 209,107 204.6,110 206.2,115 202,112 197.8,115 199.4,110 195,107 200.4,107'/%3E%3Cpolygon points='128,202 129.4,206.5 134,206.5 130.3,209.2 131.7,213.5 128,210.8 124.3,213.5 125.7,209.2 122,206.5 126.6,206.5'/%3E%3Cpath d='M104 114 Q118 106 132 114' stroke='%23000' stroke-width='1.2' stroke-dasharray='3 3' stroke-linecap='round' fill='none'/%3E%3Ccircle cx='88' cy='76' r='1.5'/%3E%3Ccircle cx='144' cy='154' r='1.5'/%3E%3C/g%3E%3C/svg%3E");
-    -webkit-mask-size: 240px 240px;
-    mask-size: 240px 240px;
-    -webkit-mask-repeat: repeat;
-    mask-repeat: repeat;
-  }
-
-  :root[data-backdrop-pattern="starlight"][data-theme-mode="dark"] .sj-app-backdrop-detail {
-    background-color: color-mix(in srgb, var(--warning) 14%, transparent);
-  }
-
-  /* -------------------------------------------------------------------------
-     LOTTIE ("fawn_spots"): Porcelain BJD Atelier & Spotted Fawn Endpaper
-     ------------------------------------------------------------------------- */
-  :root[data-backdrop-pattern="fawn_spots"] .sj-app-backdrop {
-    background:
-      radial-gradient(
-        ellipse 64% 46% at 86% 8%,
-        color-mix(in srgb, var(--accent) 14%, transparent),
-        transparent 72%
-      ),
-      radial-gradient(
-        ellipse 56% 42% at 14% 92%,
-        color-mix(in srgb, var(--warning) 10%, transparent),
-        transparent 74%
-      );
-  }
-
-  :root[data-backdrop-pattern="fawn_spots"][data-theme-mode="dark"] .sj-app-backdrop {
-    background:
-      radial-gradient(
-        ellipse 66% 48% at 86% 8%,
-        color-mix(in srgb, var(--accent) 20%, transparent),
-        transparent 72%
-      ),
-      radial-gradient(
-        ellipse 56% 42% at 14% 92%,
-        color-mix(in srgb, var(--warning) 12%, transparent),
-        transparent 74%
-      );
-  }
-
-  :root[data-backdrop-pattern="fawn_spots"] .sj-app-backdrop::before {
-    background-color: color-mix(in srgb, var(--warning) 15%, transparent);
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240' viewBox='0 0 240 240'%3E%3Cg fill='%23000'%3E%3Cellipse cx='48' cy='42' rx='9.5' ry='5.8' transform='rotate(-14 48 42)'/%3E%3Cellipse cx='68' cy='53' rx='5.4' ry='3.3' transform='rotate(8 68 53)'/%3E%3Cellipse cx='30' cy='56' rx='4.2' ry='2.6'/%3E%3Cellipse cx='178' cy='86' rx='9' ry='5.4' transform='rotate(12 178 86)'/%3E%3Cellipse cx='197' cy='76' rx='4.8' ry='3' transform='rotate(-10 197 76)'/%3E%3Cellipse cx='102' cy='168' rx='10' ry='6' transform='rotate(-10 102 168)'/%3E%3Cellipse cx='124' cy='180' rx='5.6' ry='3.4' transform='rotate(10 124 180)'/%3E%3Cellipse cx='208' cy='204' rx='6.2' ry='3.8' transform='rotate(-8 208 204)'/%3E%3Cellipse cx='42' cy='214' rx='5' ry='3.1' transform='rotate(14 42 214)'/%3E%3C/g%3E%3C/svg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240' viewBox='0 0 240 240'%3E%3Cg fill='%23000'%3E%3Cellipse cx='48' cy='42' rx='9.5' ry='5.8' transform='rotate(-14 48 42)'/%3E%3Cellipse cx='68' cy='53' rx='5.4' ry='3.3' transform='rotate(8 68 53)'/%3E%3Cellipse cx='30' cy='56' rx='4.2' ry='2.6'/%3E%3Cellipse cx='178' cy='86' rx='9' ry='5.4' transform='rotate(12 178 86)'/%3E%3Cellipse cx='197' cy='76' rx='4.8' ry='3' transform='rotate(-10 197 76)'/%3E%3Cellipse cx='102' cy='168' rx='10' ry='6' transform='rotate(-10 102 168)'/%3E%3Cellipse cx='124' cy='180' rx='5.6' ry='3.4' transform='rotate(10 124 180)'/%3E%3Cellipse cx='208' cy='204' rx='6.2' ry='3.8' transform='rotate(-8 208 204)'/%3E%3Cellipse cx='42' cy='214' rx='5' ry='3.1' transform='rotate(14 42 214)'/%3E%3C/g%3E%3C/svg%3E");
-    -webkit-mask-size: 240px 240px;
-    mask-size: 240px 240px;
-    -webkit-mask-repeat: repeat;
-    mask-repeat: repeat;
-  }
-
-  :root[data-backdrop-pattern="fawn_spots"][data-theme-mode="dark"] .sj-app-backdrop::before {
-    background-color: color-mix(in srgb, var(--warning) 14%, transparent);
-  }
-
-  :root[data-backdrop-pattern="fawn_spots"] .sj-app-backdrop::after {
-    background-color: color-mix(in srgb, var(--accent) 12%, transparent);
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240' viewBox='0 0 240 240'%3E%3Cg stroke='%23000' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round' fill='none'%3E%3Cellipse cx='156' cy='96' rx='5' ry='3.1' transform='rotate(-12 156 96)' fill='%23000' stroke='none'/%3E%3Cellipse cx='84' cy='178' rx='4.8' ry='3' transform='rotate(10 84 178)' fill='%23000' stroke='none'/%3E%3Cellipse cx='194' cy='48' rx='4.4' ry='2.7' transform='rotate(14 194 48)' fill='%23000' stroke='none'/%3E%3Cpath d='M64 114 C57 109 57 119 64 114 C71 109 71 119 64 114 M64 114 L60 122 M64 114 L68 122'/%3E%3Cpath d='M180 144 C173 139 173 149 180 144 C187 139 187 149 180 144 M180 144 L176 152 M180 144 L184 152'/%3E%3Cpath d='M124 42 V52 M119 47 H129'/%3E%3Cpath d='M36 158 V168 M31 163 H41'/%3E%3Ccircle cx='124' cy='214' r='1.8' fill='%23000' stroke='none'/%3E%3C/g%3E%3C/svg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240' viewBox='0 0 240 240'%3E%3Cg stroke='%23000' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round' fill='none'%3E%3Cellipse cx='156' cy='96' rx='5' ry='3.1' transform='rotate(-12 156 96)' fill='%23000' stroke='none'/%3E%3Cellipse cx='84' cy='178' rx='4.8' ry='3' transform='rotate(10 84 178)' fill='%23000' stroke='none'/%3E%3Cellipse cx='194' cy='48' rx='4.4' ry='2.7' transform='rotate(14 194 48)' fill='%23000' stroke='none'/%3E%3Cpath d='M64 114 C57 109 57 119 64 114 C71 109 71 119 64 114 M64 114 L60 122 M64 114 L68 122'/%3E%3Cpath d='M180 144 C173 139 173 149 180 144 C187 139 187 149 180 144 M180 144 L176 152 M180 144 L184 152'/%3E%3Cpath d='M124 42 V52 M119 47 H129'/%3E%3Cpath d='M36 158 V168 M31 163 H41'/%3E%3Ccircle cx='124' cy='214' r='1.8' fill='%23000' stroke='none'/%3E%3C/g%3E%3C/svg%3E");
-    -webkit-mask-size: 240px 240px;
-    mask-size: 240px 240px;
-    -webkit-mask-repeat: repeat;
-    mask-repeat: repeat;
-  }
-
-  :root[data-backdrop-pattern="fawn_spots"][data-theme-mode="dark"] .sj-app-backdrop::after {
-    background-color: color-mix(in srgb, var(--accent) 14%, transparent);
-  }
-
-  :root[data-backdrop-pattern="fawn_spots"] .sj-app-backdrop-detail {
-    background-color: color-mix(in srgb, var(--accent) 12%, transparent);
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='152' height='152' viewBox='-50 -52 100 104'%3E%3Cg stroke='%23000' stroke-width='1.45' stroke-linecap='round' stroke-linejoin='round' fill='none'%3E%3Cpath d='M-36 32 V-8 C-36 -30 -20 -44 0 -44 C20 -44 36 -30 36 -8 V32' stroke-opacity='0.55'/%3E%3Cpath d='M-40 32 H40' stroke-opacity='0.55'/%3E%3Cpath d='M0 -48 V-40 M-4 -44 H4'/%3E%3Cpath d='M-7 -12 C-12 -20 -19 -24 -25 -26 M-14 -19 L-12 -28 M-20 -22 L-27 -20'/%3E%3Cpath d='M7 -12 C12 -20 19 -24 25 -26 M14 -19 L12 -28 M20 -22 L27 -20'/%3E%3Cpath d='M-10 -8 C-19 -13 -25 -12 -25 -8 C-24 -3 -17 -1 -10 -4'/%3E%3Cpath d='M10 -8 C19 -13 25 -12 25 -8 C24 -3 17 -1 10 -4'/%3E%3Cpath d='M0 -13 C9 -13 13 -6 10 2 C8 8 4 13 0 13 C-4 13 -8 8 -10 2 C-13 -6 -9 -13 0 -13 Z'/%3E%3Cpath d='M-9 18 C-4 15 4 15 9 18'/%3E%3Ccircle cx='0' cy='16' r='2.5' fill='%23000' stroke='none'/%3E%3Cellipse cx='0' cy='6' rx='2.2' ry='1.4' fill='%23000' stroke='none'/%3E%3C/g%3E%3C/svg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='152' height='152' viewBox='-50 -52 100 104'%3E%3Cg stroke='%23000' stroke-width='1.45' stroke-linecap='round' stroke-linejoin='round' fill='none'%3E%3Cpath d='M-36 32 V-8 C-36 -30 -20 -44 0 -44 C20 -44 36 -30 36 -8 V32' stroke-opacity='0.55'/%3E%3Cpath d='M-40 32 H40' stroke-opacity='0.55'/%3E%3Cpath d='M0 -48 V-40 M-4 -44 H4'/%3E%3Cpath d='M-7 -12 C-12 -20 -19 -24 -25 -26 M-14 -19 L-12 -28 M-20 -22 L-27 -20'/%3E%3Cpath d='M7 -12 C12 -20 19 -24 25 -26 M14 -19 L12 -28 M20 -22 L27 -20'/%3E%3Cpath d='M-10 -8 C-19 -13 -25 -12 -25 -8 C-24 -3 -17 -1 -10 -4'/%3E%3Cpath d='M10 -8 C19 -13 25 -12 25 -8 C24 -3 17 -1 10 -4'/%3E%3Cpath d='M0 -13 C9 -13 13 -6 10 2 C8 8 4 13 0 13 C-4 13 -8 8 -10 2 C-13 -6 -9 -13 0 -13 Z'/%3E%3Cpath d='M-9 18 C-4 15 4 15 9 18'/%3E%3Ccircle cx='0' cy='16' r='2.5' fill='%23000' stroke='none'/%3E%3Cellipse cx='0' cy='6' rx='2.2' ry='1.4' fill='%23000' stroke='none'/%3E%3C/g%3E%3C/svg%3E");
-    -webkit-mask-size: 108px 108px;
-    mask-size: 108px 108px;
-    -webkit-mask-repeat: no-repeat;
-    mask-repeat: no-repeat;
-    -webkit-mask-position: right 1rem bottom 4.75rem;
-    mask-position: right 1rem bottom 4.75rem;
-  }
-
-  :root[data-backdrop-pattern="fawn_spots"][data-theme-mode="dark"] .sj-app-backdrop-detail {
-    background-color: color-mix(in srgb, var(--warning) 13%, transparent);
-  }
-
-  @media (min-width: 768px) {
-    :root[data-backdrop-pattern="fawn_spots"] .sj-app-backdrop-detail {
-      background-color: color-mix(in srgb, var(--accent) 16%, transparent);
-      -webkit-mask-size: 152px 152px;
-      mask-size: 152px 152px;
-      -webkit-mask-position: right 2.5rem bottom 2rem;
-      mask-position: right 2.5rem bottom 2rem;
-    }
-
-    :root[data-backdrop-pattern="fawn_spots"][data-theme-mode="dark"] .sj-app-backdrop-detail {
-      background-color: color-mix(in srgb, var(--warning) 17%, transparent);
-    }
   }
 
   /* Interactive pointer cursors */
@@ -541,8 +468,118 @@
 }
 
 /* =========================================================================
-   CARDS, VOUCHERS & CONTROLS (FLAT LETTERPRESS)
+   DIRECTION E STAGE, SHEET, RECEIPT & CONTROLS
    ========================================================================= */
+.sj-stage-glow {
+  position: absolute;
+  left: 50%;
+  top: 230px;
+  width: 620px;
+  height: 620px;
+  margin-left: -310px;
+  margin-top: -310px;
+  border-radius: 9999px;
+  background: radial-gradient(closest-side, var(--stage-glow), transparent);
+  opacity: 0.9;
+  pointer-events: none;
+}
+
+.sj-sheet {
+  background-color: var(--surface);
+  border-radius: 30px 30px 0 0;
+  box-shadow: 0 -18px 40px rgba(0, 0, 0, 0.18);
+}
+
+@media (min-width: 1024px) {
+  .sj-sheet {
+    border-radius: 30px 0 0 30px;
+    box-shadow: -18px 0 40px rgba(0, 0, 0, 0.16);
+  }
+}
+
+.sj-check-circle {
+  width: 25px;
+  height: 25px;
+  border-radius: 9999px;
+  border: 2px solid var(--jar-ckb);
+  flex: none;
+  display: grid;
+  place-items: center;
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease,
+    transform 150ms ease;
+}
+
+.sj-check-wait {
+  border-style: dashed;
+  border-color: var(--accent);
+}
+
+.sj-check-coin {
+  width: 25px;
+  height: 25px;
+  border-radius: 9999px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(160deg, var(--jar-g1), var(--jar-g2));
+  box-shadow: inset 0 -2px 0 var(--jar-g3);
+  color: #261810;
+}
+
+.sj-receipt {
+  background-color: var(--receipt-bg);
+  color: var(--receipt-ink);
+  transform: rotate(-1.2deg);
+  filter: drop-shadow(0 18px 30px rgba(0, 0, 0, 0.25));
+  -webkit-mask: conic-gradient(
+      from -45deg at bottom,
+      transparent,
+      #000000 1deg 89deg,
+      transparent 90deg
+    )
+    50% / 16px 100%;
+  mask: conic-gradient(from -45deg at bottom, transparent, #000000 1deg 89deg, transparent 90deg)
+    50% / 16px 100%;
+}
+
+.sj-receipt-muted {
+  color: var(--receipt-muted);
+}
+
+.sj-receipt-leader {
+  flex: 1 1 0%;
+  min-width: 1rem;
+  border-bottom: 2px dotted var(--receipt-dot);
+  transform: translateY(-4px);
+}
+
+.sj-receipt-total {
+  border-top: 2px dashed var(--receipt-ink);
+}
+
+.sj-receipt-barcode {
+  height: 32px;
+  width: 72%;
+  margin: 18px auto 0;
+  background: repeating-linear-gradient(
+    90deg,
+    var(--receipt-ink) 0 2px,
+    transparent 2px 4px,
+    var(--receipt-ink) 4px 7px,
+    transparent 7px 9px,
+    var(--receipt-ink) 9px 10px,
+    transparent 10px 13px
+  );
+}
+
+.sj-lock-backdrop {
+  background: color-mix(in srgb, var(--stage) 82%, #0a060a);
+  backdrop-filter: blur(20px);
+  color: var(--on-stage);
+}
+
 [data-starjar-card] {
   position: relative;
   border-radius: var(--t-radius-card);
@@ -606,11 +643,6 @@
   0% {
     opacity: 0.35;
     transform: translateY(28%);
-    color: var(--positive);
-  }
-  45% {
-    opacity: 1;
-    color: var(--positive);
   }
   100% {
     opacity: 1;
@@ -622,15 +654,29 @@
   0% {
     opacity: 0.35;
     transform: translateY(-28%);
-    color: var(--danger);
-  }
-  45% {
-    opacity: 1;
-    color: var(--danger);
   }
   100% {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+@keyframes sj-delta-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.92);
+  }
+  18% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  75% {
+    opacity: 1;
+    transform: translateY(-6px);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-14px);
   }
 }
 
@@ -682,17 +728,45 @@
   }
 }
 
-@keyframes sj-drop-token {
+@keyframes sj-token-pop {
   0% {
     opacity: 0;
-    transform: translateY(-22px) scale(0.75);
+    transform: translateY(-22px) scale(0.2);
   }
-  22% {
-    opacity: 0.95;
+  55% {
+    opacity: 1;
+    transform: translateY(2px) scale(1.14);
   }
   100% {
-    opacity: 0;
-    transform: translateY(18px) scale(0.9);
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes sj-fawn-lift {
+  0% {
+    transform: translateY(6px);
+  }
+  55% {
+    transform: translateY(-3px);
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+
+@keyframes sj-cloche-twinkle {
+  0% {
+    opacity: 0.7;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.38);
+  }
+  100% {
+    opacity: 0.9;
+    transform: scale(1);
   }
 }
 
@@ -801,6 +875,10 @@
   animation: sj-balance-roll-down 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+.sj-delta-rise {
+  animation: sj-delta-rise 1.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 .sj-jar-clink-up {
   transform-origin: 50% 90%;
   animation: sj-jar-clink-up 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
@@ -816,16 +894,22 @@
   animation: sj-jar-tap-rock 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.sj-drop-token-1 {
-  animation: sj-drop-token 620ms cubic-bezier(0.22, 1, 0.36, 1) both;
+.sj-jar-token-pop {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: sj-token-pop 440ms cubic-bezier(0.22, 1, 0.36, 1) var(--pop-delay, 0ms) both;
 }
 
-.sj-drop-token-2 {
-  animation: sj-drop-token 620ms cubic-bezier(0.22, 1, 0.36, 1) 70ms both;
+.sj-fawn-lift {
+  transform-box: fill-box;
+  transform-origin: 50% 80%;
+  animation: sj-fawn-lift 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.sj-drop-token-3 {
-  animation: sj-drop-token 620ms cubic-bezier(0.22, 1, 0.36, 1) 140ms both;
+.sj-cloche-twinkle {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: sj-cloche-twinkle 620ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .sj-goal-ready-sheen {

@@ -4468,12 +4468,16 @@ describe("Per-Jar live sync, push scoping, deep-links, and per-Jar mute (#66)", 
     expect(h.controller.getState().balanceChange).toBeNull();
 
     expect(await h.controller.adjustPoints({ kind: "bonus", amount: 10, note: "Gain" })).toBe(true);
-    expect(h.controller.getState().balanceChange).toEqual({ direction: "up", nonce: 1 });
+    expect(h.controller.getState().balanceChange).toEqual({ direction: "up", nonce: 1, delta: 10 });
 
     expect(await h.controller.adjustPoints({ kind: "deduction", amount: 5, note: "Spend" })).toBe(
       true,
     );
-    expect(h.controller.getState().balanceChange).toEqual({ direction: "down", nonce: 2 });
+    expect(h.controller.getState().balanceChange).toEqual({
+      direction: "down",
+      nonce: 2,
+      delta: -5,
+    });
 
     const created = await h.controller.createNewJar({
       earnerMemberId: "member_charlie",

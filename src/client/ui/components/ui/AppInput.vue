@@ -45,7 +45,7 @@ function handleInput(event: Event): void {
 
 <template>
   <label :for="id" class="block space-y-1.5">
-    <span class="block text-xs font-medium text-ink-muted">{{ label }}</span>
+    <span class="block text-xs font-semibold text-ink-muted">{{ label }}</span>
     <input
       :id="id"
       :type="type"
@@ -56,7 +56,7 @@ function handleInput(event: Event): void {
       :maxlength="maxlength"
       :disabled="disabled"
       :class="[
-        'w-full rounded-md border border-border bg-surface-card px-3 py-2 text-base text-ink outline-none placeholder:text-ink-subtle focus:border-accent disabled:opacity-50 sm:text-sm',
+        'w-full rounded-[14px] border border-border bg-surface-card px-3.5 py-2.5 text-base text-ink outline-none placeholder:text-ink-subtle focus:border-accent disabled:opacity-50 sm:text-sm',
         monospace ? 'font-mono tracking-wide' : '',
       ]"
       @input="handleInput"

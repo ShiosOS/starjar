@@ -1,7 +1,11 @@
 <script setup lang="ts">
-import { ChevronRight, Pause, Pin, WifiOff } from "@lucide/vue";
+import { ChevronRight, Pause, WifiOff } from "@lucide/vue";
 import { computed } from "vue";
 import type { PointAdjustmentKind } from "../../../shared/domain/activity/activity-entry";
+import type {
+  ThemeHeaderEmblem,
+  ThemeMode,
+} from "../../../shared/domain/device/device-preferences";
 import {
   earnerDisplayName,
   memberDisplayName,
@@ -11,10 +15,6 @@ import {
 } from "../../../shared/domain/household/household";
 import type { MemberSlot } from "../../../shared/domain/household/member-slot";
 import type { JarRole } from "../../../shared/domain/jars/jar";
-import type {
-  ThemeHeaderEmblem,
-  ThemeMode,
-} from "../../../shared/domain/device/device-preferences";
 import type { BalanceChangeMotion } from "../../application/controller-types";
 import type { DecryptedRewardItem } from "../../application/ports";
 import StarJarIllustration from "./StarJarIllustration.vue";
@@ -30,16 +30,24 @@ const props = withDefaults(
     offline?: boolean;
     readOnly?: boolean;
     pinnedGoal: DecryptedRewardItem | null;
+    rewards?: readonly DecryptedRewardItem[];
     emblem?: ThemeHeaderEmblem;
     mode?: ThemeMode;
     balanceChange?: BalanceChangeMotion | null;
+    compactMobile?: boolean;
+    compactTitle?: string;
+    compactSubtitle?: string;
   }>(),
   {
     jarRole: undefined,
     currentMemberEmail: undefined,
+    rewards: () => [],
     emblem: "star",
     mode: "dark",
     balanceChange: null,
+    compactMobile: false,
+    compactTitle: "",
+    compactSubtitle: "",
   },
 );
 
@@ -59,21 +67,27 @@ const activeMemberName = computed(() => {
   }
   return memberDisplayName(props.profile, props.currentSlot);
 });
+
 const activeRoleLabel = computed(() => {
   if (props.jarRole === "organizer") {
     return "Co-Organizer";
   }
   return roleLabelForMember(props.profile, props.household.assignerSlot, props.currentSlot);
 });
+
 const earnerName = computed(() => earnerDisplayName(props.profile, props.household.assignerSlot));
-const balanceCaption = computed(() =>
-  isAssigner.value ? `${earnerName.value}'s balance` : "Your balance",
+const currencyLower = computed(() => props.profile.currencyName.toLowerCase());
+
+const unitCaption = computed(() =>
+  isAssigner.value ? `${earnerName.value}'s ${currencyLower.value}` : currencyLower.value,
 );
+
 const showConnectionPill = computed(() => props.offline || !props.liveConnected);
 
 const balanceAnimKey = computed(() =>
   props.balanceChange !== null ? `bal-${props.balanceChange.nonce}` : "initial",
 );
+
 const balanceRollClass = computed(() => {
   if (props.balanceChange === null) {
     return "";
@@ -81,168 +95,164 @@ const balanceRollClass = computed(() => {
   return props.balanceChange.direction === "up" ? "sj-balance-roll-up" : "sj-balance-roll-down";
 });
 
-const goalClampedBalance = computed(() => Math.max(0, props.household.balance));
+const deltaBadgeText = computed(() => {
+  if (props.balanceChange === null) {
+    return "";
+  }
+  return props.balanceChange.delta > 0
+    ? `+${props.balanceChange.delta}`
+    : `${props.balanceChange.delta}`;
+});
+
 const goalReady = computed(
   () => props.pinnedGoal !== null && props.household.balance >= props.pinnedGoal.reward.cost,
 );
-const goalProgressPercent = computed(() => {
-  if (props.pinnedGoal === null || props.pinnedGoal.reward.cost <= 0) {
+
+const goalRemaining = computed(() => {
+  if (props.pinnedGoal === null) {
     return 0;
   }
-  if (goalReady.value) {
-    return 100;
-  }
-  return Math.min(99, Math.round((goalClampedBalance.value / props.pinnedGoal.reward.cost) * 100));
+  return Math.max(0, props.pinnedGoal.reward.cost - props.household.balance);
 });
 </script>
 
 <template>
-  <section data-starjar-hero class="space-y-5 border-b border-border pb-5 lg:border-b-0 lg:pb-0">
-    <div class="flex items-center justify-between gap-4">
-      <div class="min-w-0 flex-1">
-        <p class="truncate text-xs font-medium text-ink-subtle">
+  <section
+    data-starjar-hero
+    class="relative z-10 px-5 pt-2 pb-4 text-on-stage sm:px-6 lg:px-8 lg:pt-4 lg:pb-8"
+  >
+    <div v-if="compactMobile" class="pb-1 lg:hidden">
+      <div class="flex items-baseline justify-between gap-3">
+        <h1 class="text-[28px] leading-tight font-bold tracking-[-0.03em] text-on-stage">
+          {{ compactTitle }}
+        </h1>
+        <span
+          class="rounded-full bg-stage-pill px-3 py-1 text-xs font-semibold text-on-stage tabular-nums"
+        >
+          {{ household.balance }} {{ currencyLower }}
+        </span>
+      </div>
+      <p v-if="compactSubtitle.length > 0" class="mt-1 text-sm text-on-stage-muted">
+        {{ compactSubtitle }}
+      </p>
+    </div>
+
+    <div :class="compactMobile ? 'hidden lg:block' : 'block'">
+      <div class="relative z-10 max-w-[10.75rem] sm:max-w-[13.5rem] lg:max-w-none">
+        <p class="truncate text-xs font-medium text-on-stage-muted">
           <template v-if="activeMemberName === activeRoleLabel">
             {{ activeMemberName }}
           </template>
           <template v-else>{{ activeMemberName }} &middot; {{ activeRoleLabel }}</template>
         </p>
 
-        <p class="mt-2 flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+        <div class="mt-1 flex items-start gap-2">
           <span class="sj-balance-slot">
             <span
               :key="balanceAnimKey"
               data-testid="balance-value"
               :class="[
-                'sj-balance-num text-5xl leading-none font-medium tracking-tight tabular-nums sm:text-[3.25rem]',
+                'text-[4.25rem] leading-[0.9] font-bold tracking-[-0.04em] tabular-nums sm:text-[5rem] lg:text-[6rem]',
                 balanceRollClass,
-                inDebt ? 'text-danger' : 'text-ink',
+                inDebt ? 'opacity-85' : 'text-on-stage',
               ]"
             >
               {{ household.balance }}
             </span>
           </span>
-          <span class="text-sm font-medium text-ink-muted">
-            {{ profile.currencyEmoji }} {{ profile.currencyName }}
+
+          <span
+            v-if="balanceChange !== null"
+            :key="`delta-${balanceChange.nonce}`"
+            aria-hidden="true"
+            class="sj-delta-rise mt-1 inline-flex shrink-0 items-center rounded-full bg-stage-pill px-2.5 py-0.5 text-sm font-bold text-on-stage tabular-nums"
+          >
+            {{ deltaBadgeText }}
           </span>
+        </div>
+
+        <p class="mt-1.5 text-sm font-medium text-on-stage-muted">
+          {{ unitCaption }}
+          <span v-if="inDebt" class="font-semibold text-on-stage"> &middot; In debt</span>
         </p>
 
-        <p class="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-ink-subtle">
-          <span>{{ balanceCaption }}</span>
-          <span v-if="inDebt" class="font-medium text-danger">&middot; In debt</span>
-        </p>
+        <button
+          v-if="pinnedGoal !== null"
+          type="button"
+          data-testid="pinned-goal-bar"
+          :aria-label="
+            goalReady
+              ? `Open Rewards to redeem ${pinnedGoal.payload.title}`
+              : `View goal ${pinnedGoal.payload.title} in Rewards`
+          "
+          class="mt-1 inline-flex max-w-full touch-manipulation items-center gap-1 text-left text-xs font-medium text-on-stage transition hover:opacity-85 sm:text-sm"
+          @click="emit('openGoal')"
+        >
+          <span class="truncate">
+            <template v-if="goalReady">Ready for {{ pinnedGoal.payload.title }}</template>
+            <template v-else>{{ goalRemaining }} to {{ pinnedGoal.payload.title }}</template>
+          </span>
+          <ChevronRight class="h-3.5 w-3.5 shrink-0 opacity-75" aria-hidden="true" />
+        </button>
 
-        <div v-if="isPaused || showConnectionPill" class="mt-2.5 flex flex-wrap items-center gap-2">
+        <div v-if="isPaused || showConnectionPill" class="mt-2 flex flex-wrap items-center gap-1.5">
           <span
             v-if="isPaused"
             data-testid="paused-badge"
-            class="inline-flex items-center gap-1 rounded border border-warning/40 bg-warning-soft px-2 py-0.5 text-[11px] font-medium text-warning"
+            class="inline-flex items-center gap-1 rounded-full bg-stage-pill px-2.5 py-0.5 text-[11px] font-semibold text-on-stage"
           >
             <Pause class="h-3 w-3" aria-hidden="true" />
             Paused
           </span>
           <span
             v-if="showConnectionPill"
-            :class="[
-              'inline-flex items-center gap-1 rounded border border-border bg-surface-card px-2 py-0.5 text-[11px] font-medium',
-              offline ? 'text-warning' : 'text-ink-subtle',
-            ]"
+            class="inline-flex items-center gap-1 rounded-full bg-stage-pill px-2.5 py-0.5 text-[11px] font-semibold text-on-stage"
           >
             <WifiOff class="h-3 w-3" aria-hidden="true" />
             {{ offline ? "Offline" : "Reconnecting" }}
           </span>
         </div>
-      </div>
 
-      <StarJarIllustration :emblem="emblem" :mode="mode" :balance-change="balanceChange" />
-    </div>
-
-    <button
-      v-if="pinnedGoal !== null"
-      type="button"
-      data-testid="pinned-goal-bar"
-      :aria-label="
-        goalReady
-          ? `Open Rewards to redeem ${pinnedGoal.payload.title}`
-          : `View goal ${pinnedGoal.payload.title} in Rewards`
-      "
-      class="group block w-full touch-manipulation space-y-2 text-left transition-colors focus-visible:outline-none"
-      @click="emit('openGoal')"
-    >
-      <div class="flex items-center justify-between gap-3 text-xs">
-        <span
-          :class="[
-            'flex min-w-0 items-center gap-1.5',
-            goalReady ? 'font-medium text-positive' : 'font-normal text-ink-muted',
-          ]"
-        >
-          <Pin
-            :class="['h-3.5 w-3.5 shrink-0', goalReady ? 'text-positive' : 'text-accent']"
-            aria-hidden="true"
-          />
-          <span class="truncate">
-            <template v-if="goalReady">Ready to redeem {{ pinnedGoal.payload.title }}</template>
-            <template v-else>
-              {{ goalClampedBalance }} / {{ pinnedGoal.reward.cost }}
-              {{ profile.currencyEmoji }} toward {{ pinnedGoal.payload.title }}
-            </template>
-          </span>
-        </span>
-        <span class="flex shrink-0 items-center gap-1 tabular-nums">
-          <span :class="['text-xs font-medium', goalReady ? 'text-positive' : 'text-ink-subtle']">
-            {{ goalProgressPercent }}%
-          </span>
-          <ChevronRight
-            :class="[
-              'h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5',
-              goalReady ? 'text-positive' : 'text-ink-subtle',
-            ]"
-            aria-hidden="true"
-          />
-        </span>
+        <div v-if="isAssigner" class="mt-3 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            data-starjar-hero-bonus
+            :disabled="readOnly === true"
+            class="inline-flex min-h-9 touch-manipulation items-center gap-1 rounded-[12px] bg-stage-pill px-3.5 py-1.5 text-xs font-semibold text-on-stage transition hover:bg-stage-pill-hover active:scale-[0.98] disabled:opacity-45 lg:min-h-10 lg:rounded-[14px] lg:px-4 lg:text-sm"
+            @click="emit('openAdjust', 'bonus')"
+          >
+            <span aria-hidden="true">+</span>
+            <span>Bonus</span>
+          </button>
+          <button
+            type="button"
+            data-starjar-hero-deduct
+            :disabled="readOnly === true"
+            class="inline-flex min-h-9 touch-manipulation items-center gap-1 rounded-[12px] bg-stage-pill px-3.5 py-1.5 text-xs font-semibold text-on-stage transition hover:bg-stage-pill-hover active:scale-[0.98] disabled:opacity-45 lg:min-h-10 lg:rounded-[14px] lg:px-4 lg:text-sm"
+            @click="emit('openAdjust', 'deduction')"
+          >
+            <span aria-hidden="true">-</span>
+            <span>Deduct</span>
+          </button>
+        </div>
       </div>
 
       <div
-        class="h-[2px] w-full overflow-hidden bg-surface-muted"
-        role="progressbar"
-        :aria-valuenow="goalProgressPercent"
-        aria-valuemin="0"
-        aria-valuemax="100"
-        :aria-label="`Goal progress toward ${pinnedGoal.payload.title}`"
+        :class="[
+          'flex justify-end lg:mt-4 lg:pr-2',
+          isAssigner ? '-mt-20 sm:-mt-24' : '-mt-28 sm:-mt-32',
+        ]"
       >
-        <div
-          :class="[
-            'h-full transition-[width,background-color] duration-500 ease-out',
-            goalReady ? 'sj-goal-ready-sheen bg-positive' : 'bg-accent',
-          ]"
-          :style="{ width: `${goalProgressPercent}%` }"
+        <StarJarIllustration
+          :emblem="emblem"
+          :mode="mode"
+          :balance="household.balance"
+          :rewards="rewards"
+          :pinned-reward-id="pinnedGoal?.reward.id ?? null"
+          :balance-change="balanceChange"
+          size="hero"
         />
       </div>
-    </button>
-
-    <div
-      v-if="isAssigner"
-      class="grid grid-cols-2 divide-x divide-border overflow-hidden rounded-md border border-border bg-surface-card"
-    >
-      <button
-        type="button"
-        data-starjar-hero-bonus
-        :disabled="readOnly === true"
-        class="inline-flex min-h-11 touch-manipulation items-center justify-center gap-1.5 px-3 py-2 text-sm font-medium text-ink transition hover:bg-positive-soft hover:text-positive disabled:opacity-45"
-        @click="emit('openAdjust', 'bonus')"
-      >
-        <span aria-hidden="true" class="font-semibold text-positive">+</span>
-        <span>Bonus</span>
-      </button>
-      <button
-        type="button"
-        data-starjar-hero-deduct
-        :disabled="readOnly === true"
-        class="inline-flex min-h-11 touch-manipulation items-center justify-center gap-1.5 px-3 py-2 text-sm font-medium text-ink transition hover:bg-danger-soft hover:text-danger disabled:opacity-45"
-        @click="emit('openAdjust', 'deduction')"
-      >
-        <span aria-hidden="true" class="font-semibold text-danger">-</span>
-        <span>Deduct</span>
-      </button>
     </div>
   </section>
 </template>

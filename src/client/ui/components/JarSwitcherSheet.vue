@@ -49,8 +49,8 @@ function handleSelect(jarId: string): void {
 <template>
   <AppSheet
     :open="open"
-    title="Your Jars"
-    description="Switch between Jars or start a new one."
+    title="Switch jar"
+    description="Choose a shared jar or start a new one."
     @update:open="emit('update:open', $event)"
   >
     <div class="space-y-4">
@@ -64,18 +64,22 @@ function handleSelect(jarId: string): void {
               type="button"
               :data-testid="`jar-option-${item.jar.id}`"
               :class="[
-                'flex w-full items-center justify-between gap-3 rounded-md border px-3.5 py-3 text-left transition',
+                'flex w-full items-center justify-between gap-3 rounded-[16px] border px-3.5 py-3 text-left transition',
                 item.jar.id === activeJarId
                   ? 'border-accent bg-accent-soft'
-                  : 'border-border bg-surface hover:border-accent/50',
+                  : 'border-border bg-surface-card hover:border-accent/50',
               ]"
               @click="handleSelect(item.jar.id)"
             >
               <div class="flex min-w-0 items-center gap-3">
                 <div
-                  class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-surface-card text-base"
+                  class="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-surface text-base"
                 >
-                  <KeyRound v-if="item.needsPairing" class="h-4 w-4 text-warning" />
+                  <KeyRound
+                    v-if="item.needsPairing"
+                    class="h-4 w-4 text-warning"
+                    aria-hidden="true"
+                  />
                   <span v-else>{{ item.profile?.currencyEmoji ?? "⭐" }}</span>
                 </div>
                 <div class="min-w-0">
@@ -103,7 +107,11 @@ function handleSelect(jarId: string): void {
                 >
                   {{ item.pendingApprovalsCount }}
                 </span>
-                <Check v-if="item.jar.id === activeJarId" class="h-4 w-4 text-accent" />
+                <Check
+                  v-if="item.jar.id === activeJarId"
+                  class="h-4 w-4 text-accent"
+                  aria-hidden="true"
+                />
               </div>
             </button>
           </li>
@@ -118,16 +126,16 @@ function handleSelect(jarId: string): void {
           @click="showArchived = !showArchived"
         >
           <span class="flex items-center gap-1.5">
-            <Archive class="h-3.5 w-3.5" />
+            <Archive class="h-3.5 w-3.5" aria-hidden="true" />
             <span>Archived</span>
             <span
-              class="rounded-full bg-surface px-2 py-0.5 text-[11px] font-semibold tabular-nums"
+              class="rounded-full bg-surface-card px-2 py-0.5 text-[11px] font-semibold tabular-nums"
             >
               {{ archivedJars.length }}
             </span>
           </span>
-          <ChevronDown v-if="showArchived" class="h-4 w-4" />
-          <ChevronRight v-else class="h-4 w-4" />
+          <ChevronDown v-if="showArchived" class="h-4 w-4" aria-hidden="true" />
+          <ChevronRight v-else class="h-4 w-4" aria-hidden="true" />
         </button>
 
         <ul v-if="showArchived" class="space-y-2">
@@ -136,25 +144,29 @@ function handleSelect(jarId: string): void {
               type="button"
               :data-testid="`jar-option-${item.jar.id}`"
               :class="[
-                'flex w-full items-center justify-between gap-3 rounded-md border px-3.5 py-2.5 text-left opacity-80 transition',
+                'flex w-full items-center justify-between gap-3 rounded-[16px] border px-3.5 py-2.5 text-left opacity-80 transition',
                 item.jar.id === activeJarId
                   ? 'border-accent bg-accent-soft'
-                  : 'border-border bg-surface hover:border-accent/50',
+                  : 'border-border bg-surface-card hover:border-accent/50',
               ]"
               @click="handleSelect(item.jar.id)"
             >
               <div class="flex min-w-0 items-center gap-3">
                 <div
-                  class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-surface-card text-sm"
+                  class="flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] bg-surface text-sm"
                 >
-                  <Archive class="h-4 w-4 text-ink-subtle" />
+                  <Archive class="h-4 w-4 text-ink-subtle" aria-hidden="true" />
                 </div>
                 <div class="min-w-0">
                   <p class="truncate text-sm font-semibold text-ink">{{ jarDisplayTitle(item) }}</p>
                   <p class="text-xs text-ink-subtle">Archived &middot; Read-only</p>
                 </div>
               </div>
-              <Check v-if="item.jar.id === activeJarId" class="h-4 w-4 text-accent" />
+              <Check
+                v-if="item.jar.id === activeJarId"
+                class="h-4 w-4 text-accent"
+                aria-hidden="true"
+              />
             </button>
           </li>
         </ul>
@@ -164,10 +176,11 @@ function handleSelect(jarId: string): void {
         <AppButton
           block
           data-testid="new-jar-button"
+          class="min-h-11"
           :disabled="busy || offline"
           @click="emit('openCreate')"
         >
-          <Plus class="mr-1.5 h-4 w-4" />
+          <Plus class="mr-1.5 h-4 w-4" aria-hidden="true" />
           New Jar
         </AppButton>
       </div>

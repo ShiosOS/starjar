@@ -72,6 +72,7 @@ export type SessionView =
 export interface BalanceChangeMotion {
   readonly nonce: number;
   readonly direction: "up" | "down";
+  readonly delta: number;
 }
 
 export interface AppStateSnapshot {
